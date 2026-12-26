@@ -3,6 +3,79 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.22-202 - December 26, 2026
+
+### Reconnecting
+
+- **tmux control mode** tabs over plain SSH no longer freeze or close when you return to the app.
+- **Rex and Rootplex** tabs over plain SSH no longer get stuck on Waiting or Reconnecting after a network change or a return to the app.
+- **tssh** recovers almost immediately when you return to the app or change networks, even through jump hosts. In our tests, a tmux tab came back in 0.2 seconds instead of 4, and switching networks took 0.5 seconds instead of about 3. No server update needed.
+- **Tailscale** sessions in **rootshell Only** mode come back almost immediately after your iPhone or iPad wakes up. This could previously take 15 seconds or more.
+- Slow connections get more time before rootshell redials. When automatic retries stop, the status pill at the top shows a **Reconnect** button.
+
+### Pane Swipes
+
+- **Swipes switch tabs by default.** To move between split panes, choose **Panes** in Settings > Terminal > Swipe Gestures.
+- Pane swipes follow your finger. A small map shows which pane will get focus. Let go early to spring back. If you’re zoomed in, the next pane stays zoomed.
+- Hold **Shift** on a hardware keyboard during a pane swipe to switch tabs instead.
+
+### VPN Widgets on iPhone and iPad
+
+- The redesigned widgets have a single **power button** and come in new Lock Screen sizes. The medium widget also shows uptime, data usage, and the route.
+- Turn **Tailscale** on or off from the widget or Control Center in both **Whole Device** and **rootshell Only** modes.
+- An active VPN no longer shows as disconnected after ten minutes with the app closed. The widget shows when a connection fails. Tap while connecting to cancel.
+
+### ssh and scp in the iOS Local Shell
+
+- `ssh` and `scp` work in pipes, redirects, and `$(...)`. For example, `ssh host cmd > file` now writes the file **on your device**. Previously, the whole line ran on the server.
+- These commands **can’t prompt** in pipes, redirects, or `$(...)`. They need a trusted host and a key or password that works without Face ID or touch.
+- `ssh` returns the remote exit status, so `&&` and `||` work.
+- Added support for `-N`, `-D`, `-T`, `-n`, `-4`, `-6`, `-G`, `-Q`, `-V`, options after the host, and `ssh://` and `scp://` addresses.
+- `scp -l` now limits transfer speed in Kbit/s. Interrupted transfers report an error.
+- **Unsupported options** such as `ServerAliveInterval` and `StrictHostKeyChecking=no` now stop the command with an error. This also applies to `mosh` and `tssh`.
+- `scp` and `croc` resolve relative paths correctly after `cd`. The `~` shortcut works in `scp`, `croc`, `imgcat`, `git`, and `rex cp`.
+
+### YubiKey
+
+- **PIV keys** set to **Every Use** now ask for the PIN every time.
+- Saved passwords are no longer offered in security key PIN fields.
+
+### File Manager Keyboard Shortcuts
+
+- **Left Arrow** goes to the enclosing folder and **Right Arrow** opens the selected folder. Page Up, Page Down, Home, and End work, and folders remember your place.
+- **Shift-Tab** now switches panes instead of going up a folder.
+
+### Rex and Rootplex
+
+- **Auto-hide Server Tab** in Settings > Multiplexers > rootplex & Rex hides the server’s own tab while its sessions are open. It’s off by default.
+- **Font sizes** set by pinching are kept when you relaunch the app.
+- **Key bindings** can use the mouse wheel or trackpad with a modifier held down and can change font size. Thanks to @unphased.
+
+### Multiplexer Settings
+
+- **Settings > Multiplexers** is now one short list. Each multiplexer has its own page for discovery, auto-start, and control mode, and longer explanations moved to **Multiplexer Tips**.
+- A **herdr** or **zmx** session name that can’t be used for auto-start now shows a warning. Previously, the default name was used without telling you.
+
+### Text Size
+
+- **Pinch zoom** is faster in Claude Code and other apps that use fallback fonts. It keeps your place in scrollback and no longer scrolls or hides the keyboard.
+
+### Screen Sharing
+
+- Fixed an issue that sometimes shrank the remote screen to a tiny image in **High Performance** mode with **Match Client**.
+- **Tight encoding** draws faster and shows the correct colors in gradients.
+- Video recovers better from lost packets. Thanks to @zipleen and @Kh05ifr4nD.
+
+### Touch Keyboard
+
+- **Neon Grid** is a live scene that reacts to typing. Adjust it with the **Neon Brightness** slider. **Beige Box** has 3D keys.
+- **Ctrl, Alt, and Command** on the keyboard toolbar now work with letters typed on Chinese keyboards such as Pinyin. The shortcut is sent when you commit the letter. Thanks to @feiyehua.
+
+### Other Changes
+
+- Fixed a **Neovim** crash in the iOS Local Shell with plugins that use background threads.
+- Where required by law, including in California starting January 1, 2027, the **App Store** version asks Apple for your age range at launch. You may see Apple’s prompt. The app discards the answer and all features stay the same.
+
 ## 1.0.22-201 - December 23, 2026
 
 ### iOS Local Shell
