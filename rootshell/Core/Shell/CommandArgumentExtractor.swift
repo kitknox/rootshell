@@ -16,12 +16,10 @@ struct FlagSpec {
     let longBooleanFlags: Set<String>
 
     static let ssh = FlagSpec(
-        flagsWithArg: ["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J",
-                        "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"],
-        booleanFlags: ["-4", "-6", "-A", "-a", "-C", "-f", "-G", "-g", "-K", "-k",
-                       "-M", "-N", "-n", "-q", "-s", "-T", "-t", "-V", "-v", "-X", "-x", "-Y", "-y"],
+        flagsWithArg: Set(SSHCommandLine.valueFlags.map { "-\($0)" }),
+        booleanFlags: Set(SSHCommandLine.switchFlags.map { "-\($0)" }),
         longFlagsWithArg: [],
-        longBooleanFlags: []
+        longBooleanFlags: ["--help", "--version", "--path", "--tmux", "--herdr", "--herdr-control", "--zmx"]
     )
 
     static let mosh = FlagSpec(
@@ -35,10 +33,8 @@ struct FlagSpec {
     )
 
     static let trzsz = FlagSpec(
-        flagsWithArg: ["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J",
-                        "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"],
-        booleanFlags: ["-4", "-6", "-A", "-a", "-C", "-f", "-G", "-g", "-K", "-k",
-                       "-M", "-N", "-n", "-q", "-s", "-T", "-t", "-V", "-v", "-X", "-x", "-Y", "-y"],
+        flagsWithArg: ssh.flagsWithArg,
+        booleanFlags: ssh.booleanFlags,
         longFlagsWithArg: ["--dragfile", "--trzsz-bin-path", "--relay"],
         longBooleanFlags: ["--quic", "--udp", "--help", "--version"]
     )
@@ -52,8 +48,8 @@ struct FlagSpec {
     )
 
     static let scp = FlagSpec(
-        flagsWithArg: ["-c", "-D", "-F", "-i", "-J", "-l", "-o", "-P", "-S"],
-        booleanFlags: ["-3", "-4", "-6", "-B", "-C", "-O", "-p", "-q", "-r", "-T", "-v"],
+        flagsWithArg: ["-c", "-D", "-F", "-i", "-J", "-l", "-o", "-P", "-S", "-X"],
+        booleanFlags: ["-2", "-s", "-V", "-3", "-4", "-6", "-B", "-C", "-O", "-p", "-q", "-r", "-T", "-v"],
         longFlagsWithArg: [],
         longBooleanFlags: []
     )

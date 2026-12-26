@@ -28,6 +28,11 @@ nonisolated struct ShellCommandIO: Sendable {
     }
 }
 
+private extension SimpleCommand {
+    nonisolated var hasRedirections: Bool { !redirections.isEmpty || heredocContent != nil }
+    nonisolated var needsCommandContext: Bool { !assignments.isEmpty || hasRedirections }
+}
+
 /// Walks the shell AST and executes commands.
 ///
 /// Runs entirely on `commandQueue` (never MainActor). Individual external commands
@@ -365,11 +370,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     /// assignments, redirections, here-docs, or empty argv) — callers should
     /// fall back to full interpreter execution for those.
     func expandSimpleCommandArgv(_ simple: SimpleCommand) throws -> [String]? {
-        guard simple.assignments.isEmpty,
-              simple.redirections.isEmpty,
-              simple.heredocContent == nil else {
-            return nil
-        }
+        guard !simple.needsCommandContext else { return nil }
         let argv = try expandCommandWords(simple.words)
         guard !argv.isEmpty else { return nil }
         return argv
@@ -400,7 +401,8 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return try executeSequence(commands)
 
         case .ifCmd(let clause):
-            return try executeIf(clause)
+            guard let body = try selectedBranch(of: clause) else { return 0 }
+            return try execute(body)
 
         case .forCmd(let clause):
             return try executeFor(clause)
@@ -419,17 +421,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
             return 0
 
         case .subshell(let cmd):
-            let status = try environment.withSubshellState {
-                environment.pushScope()
-                do {
-                    return try execute(cmd)
-                } catch ShellError.exitSignal(let code) {
-                    return code
-                }
-            }
-            environment.setLastExitCode(status)
-            try errexitCheck(status)
-            return status
+            return try executeSubshell(cmd)
 
         case .braceGroup(let cmd):
             return try execute(cmd)
@@ -454,7 +446,38 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         }
     }
 
+    private func executeSubshell(_ cmd: ShellCommand) throws -> Int32 {
+        let status = try environment.withSubshellState {
+            environment.pushScope()
+            do {
+                return try execute(cmd)
+            } catch ShellError.exitSignal(let code) {
+                return code
+            }
+        }
+        environment.setLastExitCode(status)
+        try errexitCheck(status)
+        return status
+    }
+
     // MARK: - Simple Command Execution
+
+    private func expandAssignment(_ rawValue: String) throws -> String {
+        try environment.expandScalarWord(
+            ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
+            interpreter: self
+        )
+    }
+
+    private func executeAssignments(_ assignments: [(String, String)]) throws -> Int32 {
+        lastSubstitutionStatus = nil
+        for (name, rawValue) in assignments {
+            environment.setVariable(name, value: try expandAssignment(rawValue))
+        }
+        let status = lastSubstitutionStatus ?? 0
+        environment.setLastExitCode(status)
+        return status
+    }
 
     /// Later assignments can refer to earlier ones. Restore the outer
     /// bindings even when expansion or a builtin throws.
@@ -467,10 +490,7 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         defer { environment.setCommandAssignments(saved) }
         var current = saved
         for (name, rawValue) in assignments {
-            current[name] = try environment.expandScalarWord(
-                ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                interpreter: self
-            )
+            current[name] = try expandAssignment(rawValue)
             environment.setCommandAssignments(current)
         }
         return try body()
@@ -492,22 +512,12 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         // If no words, just process assignments
         if cmd.words.isEmpty {
-            lastSubstitutionStatus = nil
-            for (name, rawValue) in cmd.assignments {
-                let value = try environment.expandScalarWord(
-                    ShellParser(tokenizer: ShellTokenizer(source: "")).parseShellWord(from: rawValue),
-                    interpreter: self
-                )
-                environment.setVariable(name, value: value)
-            }
-            let status = lastSubstitutionStatus ?? 0
-            environment.setLastExitCode(status)
-            return status
+            return try executeAssignments(cmd.assignments)
         }
 
-        var expandedWords = try expandCommandWords(cmd.words)
+        let expandedWords = try expandCommandWords(cmd.words)
 
-        guard var commandName = expandedWords.first, !commandName.isEmpty else {
+        guard let commandName = expandedWords.first, !commandName.isEmpty else {
             environment.setLastExitCode(0)
             return 0
         }
@@ -519,15 +529,24 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
         // Check for shell functions
         if let funcBody = environment.getFunction(commandName) {
-            let status = try withBuiltinRedirections(cmd, commandName: commandName) {
-                try withCommandAssignments(cmd.assignments) {
-                    try executeFunction(commandName, args: Array(expandedWords.dropFirst()), body: funcBody)
-                }
+            func call() throws -> Int32 {
+                try executeFunction(commandName, args: Array(expandedWords.dropFirst()), body: funcBody)
             }
+            // Keep the context wrapper off the stack during plain recursion.
+            let status = try cmd.needsCommandContext
+                ? withCommandContext(cmd, commandName: commandName, call) : call()
             environment.setLastExitCode(status)
             return status
         }
 
+        return try dispatchCommand(cmd, name: commandName, words: expandedWords)
+    }
+
+    // Keep the process, redirect and external command setup off the stack
+    // during recursive shell function calls.
+    private func dispatchCommand(_ cmd: SimpleCommand, name: String, words: [String]) throws -> Int32 {
+        var expandedWords = words
+        var commandName = name
         // command bypasses functions but still uses the current interpreter
         // for builtins (notably cd and read). -v is a host discovery query.
         if processHost != nil {
@@ -546,26 +565,30 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         // A byte-stream host can use the same redirects as builtins, even
         // for commands that never pass through ios_system (e.g. SSH).
         let builtin = ShellBuiltins.lookup(commandName)
+        var processHost = self.processHost
+        #if !CHINA_BUILD
+        if processHost == nil, commandName == "ssh" || commandName == "scp",
+           !stdoutIsTerminal || activeRedirect.isActive || cmd.hasRedirections {
+            processHost = LocalShellProcess.dispatchClient
+        }
+        #endif
         #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
-        let processHost: ProcessHost? = WasmToolRunner.handles(expandedWords) && self.processHost == nil
-            ? WasmToolRunner.dispatch : self.processHost
+        if processHost == nil, WasmToolRunner.handles(expandedWords) { processHost = WasmToolRunner.dispatch }
         #endif
         if builtin != nil || processHost != nil {
             let args = Array(expandedWords.dropFirst())
 
-            let exitCode = try withBuiltinRedirections(cmd, commandName: commandName) { () throws -> Int32 in
-                try withCommandAssignments(cmd.assignments) {
-                    if let builtin { return try builtin(args, environment, self) }
-                    guard let processHost else { return 127 }
-                    let token = cancellationToken
-                    let local = isLocallyCancelled
-                    let io = ShellCommandIO(
-                        stdin: activeRedirect.stdin, stdout: writeOutput, stderr: writeErrorOutput ?? writeOutput,
-                        isCancelled: { token.isCancelled || local?() == true }, sharesNativeSession: sharesNativeSession,
-                        stdoutReaderClosed: activeRedirect.stdoutRedirected ? nil : stdoutReaderClosed
-                    )
-                    return try processHost(expandedWords, environment, io)
-                }
+            let exitCode = try withCommandContext(cmd, commandName: commandName) {
+                if let builtin { return try builtin(args, environment, self) }
+                guard let processHost else { return 127 }
+                let token = cancellationToken
+                let local = isLocallyCancelled
+                let io = ShellCommandIO(
+                    stdin: activeRedirect.stdin, stdout: writeOutput, stderr: writeErrorOutput ?? writeOutput,
+                    isCancelled: { token.isCancelled || local?() == true }, sharesNativeSession: sharesNativeSession,
+                    stdoutReaderClosed: activeRedirect.stdoutRedirected ? nil : stdoutReaderClosed
+                )
+                return try processHost(expandedWords, environment, io)
             }
 
             environment.setLastExitCode(exitCode)
@@ -852,6 +875,19 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         readLine = { _, _ in input.readLine() }
     }
 
+    /// Functions, builtins and stream-based clients share the same ordering.
+    /// Avoid allocating redirection state on every unredirected function call.
+    private func withCommandContext(
+        _ cmd: SimpleCommand, commandName: String, _ body: () throws -> Int32
+    ) throws -> Int32 {
+        if !cmd.hasRedirections {
+            return try withCommandAssignments(cmd.assignments, body)
+        }
+        return try withBuiltinRedirections(cmd, commandName: commandName) {
+            try withCommandAssignments(cmd.assignments, body)
+        }
+    }
+
     /// Run a builtin with its redirections applied to the interpreter's
     /// stdout, stderr, and stdin sinks, restoring them on every exit path.
     /// Redirections apply left to right, so `> f 2>&1` and `2>&1 > f` differ.
@@ -859,10 +895,6 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
     private func withBuiltinRedirections(_ cmd: SimpleCommand,
                                          commandName: String,
                                          _ body: () throws -> Int32) throws -> Int32 {
-        guard !cmd.redirections.isEmpty || cmd.heredocContent != nil else {
-            return try body()
-        }
-
         var stdout = writeOutput
         var stderr = writeErrorOutput ?? writeOutput
         var stdin: ShellInput?
@@ -1144,6 +1176,14 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
         }
 
         for command in commands {
+            #if !CHINA_BUILD
+            if case .simple(let simple) = command, let word = simple.words.first,
+               let name = staticWordText(word), name == "ssh" || name == "scp" {
+                flushPendingExternal()
+                stages.append(.shell(command))
+                continue
+            }
+            #endif
             if try canRunWithoutExternal(command) {
                 flushPendingExternal()
                 stages.append(.shell(command))
@@ -1576,18 +1616,15 @@ nonisolated final class ShellInterpreter: @unchecked Sendable {
 
     // MARK: - If
 
-    private func executeIf(_ clause: IfClause) throws -> Int32 {
+    private func selectedBranch(of clause: IfClause) throws -> ShellCommand? {
         for branch in clause.branches {
             try checkCancelled()
             let condCode = try withErrexitSuppressed { try execute(branch.condition) }
             if condCode == 0 {
-                return try execute(branch.body)
+                return branch.body
             }
         }
-        if let elseBranch = clause.elseBranch {
-            return try execute(elseBranch)
-        }
-        return 0
+        return clause.elseBranch
     }
 
     // MARK: - For

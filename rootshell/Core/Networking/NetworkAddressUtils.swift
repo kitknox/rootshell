@@ -17,7 +17,7 @@ enum NetworkAddressUtils {
 
     /// Checks if an IPv4 address is in the CGNAT range (100.64.0.0/10, RFC 6598)
     /// These addresses are used by VPNs/proxies (Tailscale, ISPs) that often lack IPv6 support
-    static func isCGNATAddress(_ ipString: String) -> Bool {
+    nonisolated static func isCGNATAddress(_ ipString: String) -> Bool {
         let octets = ipString.split(separator: ".").compactMap { Int($0) }
         guard octets.count == 4 else { return false }
 
@@ -29,7 +29,7 @@ enum NetworkAddressUtils {
     /// Checks if an IPv4 address is routable (not link-local or loopback)
     /// Private ranges (10.x, 172.16-31.x, 192.168.x) ARE considered routable since
     /// they're reachable within the network/VPN
-    static func isRoutableIPv4(_ ipString: String) -> Bool {
+    nonisolated static func isRoutableIPv4(_ ipString: String) -> Bool {
         let octets = ipString.split(separator: ".").compactMap { Int($0) }
         guard octets.count == 4 else { return false }
 
@@ -108,79 +108,84 @@ enum NetworkAddressUtils {
     }
     #endif
 
+    /// Only a numeric dial address changes. Host key validation still uses the
+    /// original name. Never silently fall back to a different address family.
+    static func requestedAddress(hostname: String, family: String?) async throws -> String? {
+        guard let family, family != "any" else { return nil }
+        #if !CHINA_BUILD
+        if family == "inet", let ip = await tailnetIPv4(hostname) { return ip }
+        #endif
+        let af = family == "inet" ? AF_INET : AF_INET6
+        guard let address = await withTimeoutResolution(hostname: hostname, family: af, filter: { _ in true }) else {
+            throw SSHError.invalidConfiguration("Could not resolve \(hostname) for AddressFamily \(family)")
+        }
+        return address
+    }
+
     // MARK: - Private Implementation
 
     /// Performs DNS resolution on a background thread with a timeout.
-    /// Returns the first IPv4 address that matches the provided filter, or nil on timeout/failure.
+    /// Returns the first address that matches the provided filter, or nil on timeout/failure.
     private static func withTimeoutResolution(
         hostname: String,
-        filter: @escaping (String) -> Bool
+        family: Int32 = AF_INET,
+        filter: @escaping @Sendable (String) -> Bool
     ) async -> String? {
-        // Use task group for timeout - first task to complete wins
-        return await withTaskGroup(of: String?.self) { group in
-            // DNS resolution task (runs on background thread)
-            group.addTask {
-                await performDNSResolution(hostname: hostname, filter: filter)
-            }
-
-            // Timeout task
-            group.addTask {
-                try? await Task.sleep(for: .seconds(dnsTimeout))
-                return nil
-            }
-
-            // Return first result (either resolved IP or timeout nil)
-            let result = await group.next()
-            group.cancelAll()
-            return result ?? nil
+        await resolveWithDeadline(.seconds(dnsTimeout)) {
+            performDNSResolution(hostname: hostname, family: family, filter: filter)
         }
     }
 
-    /// Performs blocking DNS resolution on a background thread
-    private static func performDNSResolution(
-        hostname: String,
-        filter: @escaping (String) -> Bool
+    /// getaddrinfo cannot be cancelled. Finish the caller's wait on timeout
+    /// or cancellation without joining the worker. A late yield is discarded.
+    nonisolated static func resolveWithDeadline(
+        _ timeout: Duration, lookup: @escaping @Sendable () -> String?
     ) async -> String? {
-        return await withCheckedContinuation { continuation in
-            // Run getaddrinfo on background thread to avoid blocking main thread
-            DispatchQueue.global(qos: .userInitiated).async {
-                var hints = addrinfo()
-                hints.ai_family = AF_INET  // IPv4 only
-                hints.ai_socktype = SOCK_STREAM
-
-                var result: UnsafeMutablePointer<addrinfo>?
-                let status = getaddrinfo(hostname, nil, &hints, &result)
-
-                guard status == 0, let addrInfo = result else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-
-                defer { freeaddrinfo(result) }
-
-                // Iterate through results to find a matching IPv4 address
-                var current = addrInfo
-                while true {
-                    if current.pointee.ai_family == AF_INET {
-                        let addr = current.pointee.ai_addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
-                        let ipData = withUnsafeBytes(of: addr.sin_addr) { Data($0) }
-
-                        var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                        inet_ntop(AF_INET, [UInt8](ipData), &buffer, socklen_t(INET_ADDRSTRLEN))
-                        let ipString = String(cString: buffer)
-
-                        if filter(ipString) {
-                            continuation.resume(returning: ipString)
-                            return
-                        }
-                    }
-
-                    guard let next = current.pointee.ai_next else { break }
-                    current = next
-                }
-
-                continuation.resume(returning: nil)
-            }
+        guard !Task.isCancelled else { return nil }
+        let (addresses, result) = AsyncStream<String>.makeStream()
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            result.finish()
         }
+        defer { deadline.cancel() }
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let address = lookup() { result.yield(address) }
+            result.finish()
+        }
+        var iterator = addresses.makeAsyncIterator()
+        return await iterator.next()
+    }
+
+    private nonisolated static func performDNSResolution(
+        hostname: String, family: Int32, filter: (String) -> Bool
+    ) -> String? {
+        var hints = addrinfo()
+        hints.ai_family = family
+        hints.ai_socktype = SOCK_STREAM
+
+        var result: UnsafeMutablePointer<addrinfo>?
+        let status = getaddrinfo(hostname, nil, &hints, &result)
+
+        guard status == 0, let addrInfo = result else {
+            return nil
+        }
+
+        defer { freeaddrinfo(result) }
+
+        var current = addrInfo
+        while true {
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(current.pointee.ai_addr, current.pointee.ai_addrlen,
+                           &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
+                let ipString = String(cString: buffer)
+                if filter(ipString) {
+                    return ipString
+                }
+            }
+
+            guard let next = current.pointee.ai_next else { break }
+            current = next
+        }
+        return nil
     }
 }

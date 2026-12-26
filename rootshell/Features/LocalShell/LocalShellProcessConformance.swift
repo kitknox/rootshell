@@ -113,6 +113,92 @@ nonisolated enum LocalShellProcessConformance {
         let fresh = try await run(#"echo "clean$LOCAL_TEST"; cat marker"#)
         check("cwd and environment isolation", fresh.text == "clean\nparent\n")
         let ssh = "ssh -T -o PreferredAuthentications=none -p 2222 tester@shell.invalid"
+        // Use the terminal interpreter and the actual embedded-session completion
+        // path. The normal process mock exercises a separate headless SSH path.
+        let terminal = await LocalShellSession(pty: TerminalPTY())
+        let status = await MainActor.run {
+            terminal.handleSSHSessionEnd(status: 17)
+            return terminal.scriptCommandExitCode
+        }
+        check("interactive SSH preserves exact $?", terminal.sharedShellEnvironment.getLastExitCode() == 17)
+        let conditional = ShellInterpreter(
+            environment: terminal.sharedShellEnvironment, cancellationToken: CancellationToken(),
+            executeExternal: { _ in status ?? 0 }, stdoutIsTerminal: true,
+            writeOutput: { _ in }, readLine: { _, _ in nil }
+        )
+        let ast = try ShellParser(tokenizer: ShellTokenizer(source: "\(ssh) false && echo wrong")).parse()
+        let exit = try conditional.execute(ast)
+        check("embedded SSH failure short-circuits &&", exit == 17)
+        let input = CitadelSSHSession.nonPTYInput(Data("a\rb\r\nc\n\u{4}".utf8))
+        check("non-PTY Enter and EOF", input.bytes == Data("a\nb\nc\n".utf8) && input.eof)
+        let interrupts = await MainActor.run {
+            ["-T", "-N", "-n"].allSatisfy { flag in
+                var argv = ["ssh", flag, "-oPreferredAuthentications=none", "shell.invalid"]
+                if flag == "-n" { argv.append("id") }
+                guard case .success(let config) = SSHCommandParser.parse(argv: argv) else { return false }
+                let session = CitadelSSHSession(pty: TerminalPTY(), config: config)
+                session.sendResponseInput(Data([13, 3]), receiptSentBefore: nil)
+                return session.remoteExitStatus == 130
+            }
+        }
+        check("coalesced Enter and Ctrl-C interrupt -T, -N and -n", interrupts)
+        let finishLookup = DispatchSemaphore(value: 0)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let timedOut = await NetworkAddressUtils.resolveWithDeadline(.milliseconds(20)) {
+            _ = finishLookup.wait(timeout: .now() + 3)
+            return "late"
+        }
+        finishLookup.signal()
+        check("DNS deadline returns before blocking lookup finishes", timedOut == nil && start.duration(to: clock.now) < .seconds(2))
+        let resolved = await NetworkAddressUtils.resolveWithDeadline(.seconds(2)) { "::1" }
+        check("DNS result before deadline", resolved == "::1")
+        let missingStatus = await MainActor.run {
+            terminal.handleSSHSessionEnd(status: nil)
+            return terminal.scriptCommandExitCode
+        }
+        check("SSH disconnect without status fails", missingStatus == 255)
+        // dispatchClient is blocking and deliberately refuses to run on the
+        // main thread. Use the same queue and filesystem context as a real tab.
+        let queue = await MainActor.run {
+            IOSSystemCommand.configureNoninteractiveSession(terminal.sessionID, workingDirectory: root.path)
+            ios_releaseCurrentSession()
+            return terminal.commandQueue
+        }
+        let target = root.appending(path: "query")
+        let (queryStatus, versionText, protocolText): (Int32, String, String) = try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                let key = IOSSystemSessionKey.key(for: terminal.sessionID)
+                ios_switchSession(key)
+                defer {
+                    ios_closeSession(key)
+                    IOSSystemSessionKey.release(terminal.sessionID)
+                }
+                continuation.resume(with: Swift.Result {
+                    let script = "f() { ssh -Q protocol-version; }; f > '\(target.path)'"
+                    let code = try conditional.execute(ShellParser(tokenizer: ShellTokenizer(source: script)).parse())
+                    let routing = terminal.makeTerminalInterpreter(environment: terminal.sharedShellEnvironment)
+                    return (code, try routing.executeCommandSubstitution("ssh -V"),
+                            try routing.executeCommandSubstitution("ssh -Qprotocol-version"))
+                })
+            }
+        }
+        check("SSH inherits function redirection", queryStatus == 0 && (try? Data(contentsOf: target)) == Data("2\n".utf8))
+        check("interactive substitution excludes SSH stderr", versionText.isEmpty && protocolText == "2")
+        let source = try PipelinedTransfer.LocalFile.openForReading(root.appending(path: "marker").path)
+        let destination = try PipelinedTransfer.LocalFile.openForWriting(root.appending(path: "short-copy").path)
+        var truncated = false
+        do {
+            try await PipelinedTransfer.copy(
+                from: source, to: destination, size: PipelinedTransfer.pipelineThreshold,
+                options: .init(bytesPerSecond: 1024 * 1024)
+            ) { _ in }
+        } catch is PipelinedTransfer.TruncatedSourceError {
+            truncated = true
+        }
+        try await source.close()
+        try await destination.close()
+        check("throttled SCP detects early EOF", truncated)
         let remote = try await run(#"\#(ssh) 'echo "$HOME" && id' > remote; echo $?; cat remote"#)
         check("SSH quoting, streams and status", remote.text == "17\necho \"$HOME\" && id\n" && remote.error == Data("remote stderr\n".utf8))
         let trust = try await run("\(ssh) trust-test", cwd: ".")
@@ -133,6 +219,19 @@ nonisolated enum LocalShellProcessConformance {
         check("strict shell flags", strict.status == 1 && strict.output.isEmpty)
         let discovery = try await run("command -v ssh scp cat printf; which ping6")
         check("tool discovery", discovery.text == "ssh\nscp\ncat\nprintf\nping6\n")
+        for name in ["ssh", "scp"] {
+            let version = try await run("\(name) -V")
+            check("\(name) version on stderr", version.status == 0 && version.output.isEmpty &&
+                  version.error == Data("rootshell \(TerminalIdentity.version)\n".utf8))
+        }
+        let query = try await run("ssh -Qprotocol-version")
+        check("SSH protocol query", query.status == 0 && query.text == "2\n" && query.error.isEmpty)
+        let badQuery = try await run("ssh -Q bogus")
+        check("SSH unsupported query", badQuery.status == 255 && badQuery.output.isEmpty)
+        let dump = try await run("ssh -G ssh://tester@shell.invalid:2222")
+        check("SSH dump without authentication", dump.status == 0 && dump.text.contains("port 2222\n"))
+        let afterHost = try await run("ssh tester@shell.invalid -p2222 -o 'PreferredAuthentications none' -- echo -V")
+        check("SSH second option pass", afterHost.status == 17 && afterHost.text == "echo -V\n")
         let scp = try await run("scp local1 local2")
         check("scp argument error", scp.status != 0 && !scp.error.isEmpty)
         let option = try await run("ssh -oStrictHostKeyChecking=no tester@shell.invalid true")
@@ -180,9 +279,9 @@ nonisolated enum LocalShellProcessConformance {
         let bundled = try await run("ssh -Tq -oPreferredAuthentications=none -p2222 -- tester@shell.invalid echo -T")
         check("SSH flags and delimiter", bundled.status == 17 && bundled.text == "echo -T\n")
         let dashHost = await MainActor.run {
-            if case .success(let config) = SSHCommandParser.parseExec(argv: [
+            if case .success(let config) = SSHCommandParser.parse(argv: [
                 "ssh", "-oPreferredAuthentications=none", "--", "-shell.invalid", "echo", "-T"
-            ]).result {
+            ], headless: true) {
                 return config.host == "-shell.invalid" && config.remoteCommand == "echo -T"
             }
             return false
@@ -201,6 +300,50 @@ nonisolated enum LocalShellProcessConformance {
             return false
         }
         check("SCP attached options and delimiter", scpParsed)
+        let scpURI = await MainActor.run {
+            guard case .success(let copy, let config) = SCPCommandParser.parse(argv: [
+                "scp", "-Bqs", "-o", "user ops", "-opreferredAuthentications=none",
+                "-l1024", "-Xbuffer=32K", "-X", "nrequests=4",
+                "scp://[::1]:2222//tmp/a%20b", "-V"
+            ]), case .error = SCPCommandParser.parse(argv: ["scp", "h:a", "other:b", "."]) else { return false }
+            return copy.destination == .local(path: "-V") && copy.sources.first?.path == "/tmp/a b"
+                && config.host == "::1" && config.username == "ops" && config.port == 2222
+                && config.shellOptions.batch && copy.quiet && copy.transferOptions.requests == 4
+                && copy.transferOptions.bufferSize == 32768 && copy.transferOptions.bytesPerSecond == 131072
+        }
+        check("SCP URI, batch mode and operand boundary", scpURI)
+        let headlessBatch = await MainActor.run {
+            let auth = "-oPreferredAuthentications=none"
+            guard case .success(let ssh) = SSHCommandParser.parse(argv: ["ssh", auth, "host", "id"], headless: true),
+                  case .success(_, let scp) = SCPCommandParser.parse(argv: ["scp", auth, "file", "host:"], headless: true),
+                  case .error = SSHCommandParser.parse(argv: ["ssh", "-oBatchMode=no", "host", "id"], headless: true),
+                  case .error = MoshCommandParser.parse(command: "mosh -oBatchMode=yes \(auth) host"),
+                  case .error = TrzszCommandParser.parse(command: "tssh -o 'BatchMode yes' \(auth) host")
+            else { return false }
+            return ssh.shellOptions.batch && scp.shellOptions.batch
+        }
+        check("headless SSH and SCP require batch mode, unsupported bootstraps reject it", headlessBatch)
+        let gatedIdentities = await MainActor.run {
+            var key = SSHKey(name: "shelltest", keyType: .ed25519, fingerprint: "test")
+            let manager = SSHKeyManager.shared
+            guard !manager.mayRequireInteraction(key) else { return false }
+            key.authRequirement = .perUse
+            guard manager.mayRequireInteraction(key) else { return false }
+            key.authRequirement = .none
+            key.keyType = .appleFIDO2
+            return manager.mayRequireInteraction(key)
+        }
+        check("batch mode excludes protected and hardware keys", gatedIdentities)
+        let batchFallback = await MainActor.run {
+            let password = SSHSavedPassword(host: "shell.invalid", username: "tester", authRequirement: .perUse)
+            let keys = [UUID(), UUID()]
+            let batch = SSHCommandParser.defaultAuthentication(saved: password, batch: true, keys: keys)
+            let interactive = SSHCommandParser.defaultAuthentication(saved: password, batch: false, keys: keys)
+            return batch?.method.keyID == keys[0] && batch?.fallbacks == [keys[1]]
+                && interactive?.method.isSavedPassword == true
+                && SSHCommandParser.defaultAuthentication(saved: password, batch: true, keys: []) == nil
+        }
+        check("batch skips protected passwords before selecting default keys", batchFallback)
         let scpPaths = await MainActor.run {
             SCPTransfer.expandLocalPath("a.log", relativeTo: "/w/d") == "/w/d/a.log"
                 && SCPTransfer.expandLocalPath("/x/a.log", relativeTo: "/w/d") == "/x/a.log"

@@ -57,6 +57,12 @@ enum PipelinedTransfer {
     /// Files below this size use sequential transfer (2MB)
     nonisolated static let pipelineThreshold: UInt64 = 2_097_152
 
+    nonisolated struct Options: Sendable {
+        var bufferSize = chunkSize
+        var requests = pipelineDepth
+        var bytesPerSecond: Int?
+    }
+
     // MARK: - Error Type
 
     /// Wraps local filesystem I/O failures so callers can distinguish them from SFTP errors.
@@ -179,24 +185,28 @@ enum PipelinedTransfer {
         to writer: some ChunkWriter,
         size: UInt64?,
         maxSize: UInt64? = nil,
+        options: Options = Options(),
         onProgress: @MainActor (Int64) -> Void
     ) async throws {
         if let size, let maxSize, size > maxSize { throw POSIXError(.EFBIG) }
-        guard let size, size >= pipelineThreshold else {
-            try await copySequential(from: reader, to: writer, maxSize: maxSize, onProgress: onProgress)
+        let chunkSize = options.bufferSize
+        // Throttled copies keep one bounded request in flight, so the pipeline
+        // cannot burst several megabytes ahead of the configured limit.
+        guard let size, size >= pipelineThreshold, options.bytesPerSecond == nil else {
+            try await copySequential(from: reader, to: writer, size: size, maxSize: maxSize, options: options, onProgress: onProgress)
             return
         }
 
         // No `size + chunk - 1`: a peer-reported size near UInt64.max would overflow.
-        let totalChunks = Int(size / UInt64(chunkSize) + (size % UInt64(chunkSize) == 0 ? 0 : 1))
-        var nextChunk = 0
+        let totalChunks = size / UInt64(chunkSize) + (size % UInt64(chunkSize) == 0 ? 0 : 1)
+        var nextChunk: UInt64 = 0
         var completed: Int64 = 0
 
         try await withThrowingTaskGroup(of: Int64.self) { group in
             // Each child moves its whole range, looping on short reads: SFTP servers
             // commonly cap read responses (OpenSSH: 256KB), below the 1MB request.
-            func submit(_ chunkIndex: Int) {
-                let rangeStart = UInt64(chunkIndex) * UInt64(chunkSize)
+            func submit(_ chunkIndex: UInt64) {
+                let rangeStart = chunkIndex * UInt64(chunkSize)
                 let rangeEnd = rangeStart + min(UInt64(chunkSize), size - rangeStart)
                 group.addTask {
                     var offset = rangeStart
@@ -213,7 +223,7 @@ enum PipelinedTransfer {
                 }
             }
 
-            while nextChunk < min(pipelineDepth, totalChunks) {
+            while nextChunk < min(UInt64(options.requests), totalChunks) {
                 submit(nextChunk)
                 nextChunk += 1
             }
@@ -230,21 +240,31 @@ enum PipelinedTransfer {
         }
     }
 
-    /// Sequential copy for small files or unknown sizes, using the 1MB chunk size.
+    /// Sequential copy for small files, unknown sizes and rate-limited transfers.
     private static func copySequential(
         from reader: some ChunkReader,
         to writer: some ChunkWriter,
+        size: UInt64?,
         maxSize: UInt64?,
+        options: Options,
         onProgress: @MainActor (Int64) -> Void
     ) async throws {
         var offset: UInt64 = 0
+        let start = ContinuousClock.now
+        let chunkSize = min(options.bufferSize, options.bytesPerSecond.map { UInt32(max(1, $0 / 8)) } ?? options.bufferSize)
         while true {
             try Task.checkCancellation()
             let data = try await reader.read(at: offset, length: chunkSize)
-            if data.isEmpty { break }
+            if data.isEmpty {
+                if let size, offset < size { throw TruncatedSourceError() }
+                break
+            }
             if let maxSize, offset + UInt64(data.count) > maxSize { throw POSIXError(.EFBIG) }
             try await writer.write(data, at: offset)
             offset += UInt64(data.count)
+            if let rate = options.bytesPerSecond {
+                try await Task.sleep(until: start + .seconds(Double(offset) / Double(rate)), clock: .continuous)
+            }
             onProgress(Int64(offset))
         }
     }

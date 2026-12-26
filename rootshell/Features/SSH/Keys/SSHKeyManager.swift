@@ -642,6 +642,13 @@ class SSHKeyManager: ObservableObject {
         return try Self.materializeParsedKey(parsedKey)
     }
 
+    /// Includes software keys protected by app-level authentication even
+    /// when their synchronized Keychain material carries no access control.
+    func mayRequireInteraction(_ key: SSHKey) -> Bool {
+        key.authRequirement != .none || key.isHardwareKey || key.isExternalAgentKey
+            || key.nativeFIDO2Info != nil || key.hasManagedCertificate || keysNeedingUnlock.contains(key.id)
+    }
+
     /// Async variant of ``loadPrivateKey(id:)`` that enforces the key's
     /// authentication requirement, then runs the CPU-bound parsing
     /// (OpenSSH bcrypt KDF + AES-CTR for encrypted keys, ASN.1 walks for
@@ -653,8 +660,16 @@ class SSHKeyManager: ObservableObject {
     /// especially `SSHConnectionHelper.buildAuthMethod`, which is the
     /// hot path for every new SSH connection.
     func loadPrivateKey(id: UUID) async throws -> SSHPrivateKeyVariant {
+        try await loadPrivateKey(id: id, batchMode: false)
+    }
+
+    func loadPrivateKey(id: UUID, batchMode: Bool) async throws -> SSHPrivateKeyVariant {
         guard let savedKey = savedKeys.first(where: { $0.id == id }) else {
             throw LoadError.keyNotFound
+        }
+
+        if batchMode && mayRequireInteraction(savedKey) {
+            throw SSHError.invalidConfiguration("Identity requires interaction in batch mode")
         }
 
         // All async consumers are use sites (SSH connections, signing, agents),
@@ -676,7 +691,7 @@ class SSHKeyManager: ObservableObject {
         // until the registry changes) so the sync resolver below is exact.
         await ExternalSSHAgentRegistry.shared.verifyAgent(forKeyID: id)
         #endif
-        guard let prep = try preparePrivateKeyLoad(id: id) else {
+        guard let prep = try preparePrivateKeyLoad(id: id, batchMode: batchMode) else {
             return try resolvedHardwareVariant(id: id)
         }
         let keyString = prep.keyString
@@ -696,7 +711,7 @@ class SSHKeyManager: ObservableObject {
 
     /// Shared prep: metadata lookup + Keychain reads. Returns
     /// `nil` when the key is a hardware reference (no parse needed).
-    private func preparePrivateKeyLoad(id: UUID) throws -> (keyString: String, passphrase: String?)? {
+    private func preparePrivateKeyLoad(id: UUID, batchMode: Bool = false) throws -> (keyString: String, passphrase: String?)? {
         Self.logger.info("Loading private key with ID: \(id.uuidString)")
 
         guard let savedKey = savedKeys.first(where: { $0.id == id }) else {
@@ -724,12 +739,20 @@ class SSHKeyManager: ObservableObject {
             return nil
         }
 
-        let keyData = try keychainManager.loadPrivateKey(identifier: id.uuidString)
+        let keyData: Data
+        if batchMode {
+            guard case .readable(let data) = keychainManager.readSSHPrivateKeyInBackground(keyID: id) else {
+                throw SSHError.invalidConfiguration("Cannot read identity in batch mode")
+            }
+            keyData = data
+        } else {
+            keyData = try keychainManager.loadPrivateKey(identifier: id.uuidString)
+        }
         Self.logger.info("Loaded \(keyData.count) bytes from keychain")
         guard let keyString = String(data: keyData, encoding: .utf8) else {
             throw LoadError.dataConversionFailed
         }
-        let passphrase = keychainManager.loadPassphrase(forKey: id.uuidString)
+        let passphrase = keychainManager.loadPassphrase(forKey: id.uuidString, batchMode: batchMode)
         return (keyString, passphrase)
     }
 

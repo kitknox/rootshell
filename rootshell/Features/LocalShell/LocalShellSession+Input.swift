@@ -238,13 +238,19 @@ extension LocalShellSession {
             return
         }
 
-        // Route ssh commands to SSH protocol
-        if lowerCommand.hasPrefix("ssh ") || lowerCommand == "ssh" {
+        let program = lowerCommand.prefix(while: { !$0.isWhitespace })
+        #if !CHINA_BUILD
+        if (program == "ssh" || program == "scp") && Self.commandContainsUnquotedShellOperator(trimmedCommand) {
+            executeInteractiveScript(trimmedCommand)
+            return
+        }
+        #endif
+        if program == "ssh" {
             handleSSHCommand(trimmedCommand)
             return
         }
 
-        if lowerCommand.hasPrefix("scp ") || lowerCommand == "scp" {
+        if program == "scp" {
             handleSCPCommand(trimmedCommand)
             return
         }
@@ -1236,7 +1242,7 @@ extension LocalShellSession {
             return
         }
 
-        let interpreter = makeRoutingExpansionInterpreter()
+        let interpreter = makeTerminalInterpreter(environment: sharedShellEnvironment)
 
         // Publish the throwaway interpreter so Ctrl-C and prompt suppression
         // see it while expansion is running. Swift's unstructured `Task { @MainActor }`
@@ -1349,6 +1355,23 @@ extension LocalShellSession {
             return
         }
 
+        // Preserve shell-expanded arguments verbatim, including mixed quotes.
+        if ["ssh", "scp"].contains(commandName.lowercased()) {
+            Task { @MainActor [weak self] in
+                await publishedThrowaway.value
+                guard let self, self.isRunning else { return }
+                self.activeShellInterpreter = nil
+                self.sessionMode = .localShell
+                self.scriptCancellationToken.reset()
+                if commandName.lowercased() == "ssh" {
+                    self.handleSSHCommand(SSHCommandParser.parse(argv: argv))
+                } else {
+                    self.handleSCPCommand(SCPCommandParser.parse(argv: argv))
+                }
+            }
+            return
+        }
+
         // git needs argv-based dispatch end-to-end: the top-level git router
         // uses naive space splitting in `gitCommandNeedsInterception` and
         // `prepareGitForIOSSystem`, which mis-tokenises rebuilt strings that
@@ -1360,7 +1383,7 @@ extension LocalShellSession {
             return
         }
 
-        // Rebuild a command string the native tokenisers (SSHCommandParser,
+        // Rebuild a command string the native tokenisers (MoshCommandParser,
         // PingCommandParser, etc.) will round-trip. They understand naive
         // whole-token `'...'` and `"..."` quoting but NOT POSIX `'\''` escapes
         // or backslash escapes, so we can't use `shellEscape` here.
@@ -1472,7 +1495,7 @@ extension LocalShellSession {
     /// Rebuild an expanded argv into a command string the native-handler
     /// tokenisers can re-tokenise. The session's native parsers fall into two
     /// dialects:
-    ///   - Naive (SSHCommandParser, PingCommandParser, …): whole-token quote
+    ///   - Naive (MoshCommandParser, PingCommandParser, …): whole-token quote
     ///     pairs, no escape sequences anywhere.
     ///   - Escaping (GitCommandParser, CrocCommandParser): `\` is an escape
     ///     *outside* single quotes, including inside `"..."`.
@@ -1693,42 +1716,6 @@ extension LocalShellSession {
             "(", ")", "$", "`", "!", "{", "}", "*", "?", "[", "]", "#", "~"
         ]
         return !s.contains(where: { specials.contains($0) })
-    }
-
-    /// Build a throwaway `ShellInterpreter` wired to this session's shared
-    /// environment and external/capture backends, used only for pre-routing
-    /// expansion of simple commands.
-    nonisolated func makeRoutingExpansionInterpreter() -> ShellInterpreter {
-        let routingLFNormalizer = LFNormalizer()
-        return ShellInterpreter(
-            environment: sharedShellEnvironment,
-            cancellationToken: scriptCancellationToken,
-            executeExternal: { [weak self] command -> Int32 in
-                guard let self else { return 127 }
-                return self.runScriptExternalCommand(command)
-            },
-            captureExternal: { [weak self] command, sink in
-                self?.captureCommandOutput(command, outputSink: sink) ?? 127
-            },
-            streamExternal: { [weak self] command, inputProvider, readerClosed, outputSink -> Int32 in
-                guard let self else { return 127 }
-                return self.streamExternalCommand(command, inputProvider: inputProvider, stdoutReaderClosed: readerClosed, outputSink: outputSink)
-            },
-            stdoutIsTerminal: true,
-            canStreamExternalCommand: { [weak self] command -> Bool in
-                guard let self else { return false }
-                return self.canStreamExternalPipelineCommand(command)
-            },
-            backgroundStreamExternal: makeBackgroundStreamExternal(),
-            writeOutput: { [weak self] data in
-                guard let self else { return }
-                self.outputBatcher.enqueue(routingLFNormalizer.normalize(data))
-            },
-            readLine: { [weak self] prompt, silent -> String? in
-                guard let self else { return nil }
-                return self.blockingReadFromTerminal(prompt: prompt, silent: silent)
-            }
-        )
     }
 
     /// Never hand partially tokenized script arguments to the launcher.

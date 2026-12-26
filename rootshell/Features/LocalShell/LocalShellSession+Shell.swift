@@ -138,49 +138,27 @@ extension LocalShellSession {
         // Reset cancellation token
         scriptCancellationToken.reset()
 
-        // Interpreter output is pure LF; convert at the terminal boundary
-        let lfNormalizer = LFNormalizer()
+        let interpreter = makeTerminalInterpreter(environment: environment)
 
-        // Create interpreter with wired callbacks
-        let interpreter = ShellInterpreter(
-            environment: environment,
-            cancellationToken: scriptCancellationToken,
-            executeExternal: { [weak self] command -> Int32 in
-                guard let self else { return 127 }
-                return self.runScriptExternalCommand(command)
-            },
-            executeExternalWithOutput: { [weak self] command, sink in
-                self?.runScriptExternalCommand(command, stdoutSink: sink) ?? 127
-            },
-            captureExternal: { [weak self] command, sink in
-                self?.captureCommandOutput(command, outputSink: sink) ?? 127
-            },
-            streamExternal: { [weak self] command, inputProvider, readerClosed, outputSink -> Int32 in
-                guard let self else { return 127 }
-                return self.streamExternalCommand(command, inputProvider: inputProvider, stdoutReaderClosed: readerClosed, outputSink: outputSink)
-            },
-            stdoutIsTerminal: true,
-            canStreamExternalCommand: { [weak self] command -> Bool in
-                guard let self else { return false }
-                return self.canStreamExternalPipelineCommand(command)
-            },
-            requiresOwnExternalPipelineStage: { [weak self] command -> Bool in
-                guard let self else { return false }
-                return self.requiresOwnExternalPipelineStage(command)
-            },
-            backgroundStreamExternal: makeBackgroundStreamExternal(),
-            isLocallyCancelled: { [weak self] in
-                self?.hasStopped ?? true
-            },
-            writeOutput: { [weak self] data in
-                guard let self else { return }
-                self.outputBatcher.enqueue(lfNormalizer.normalize(data))
-            },
-            readLine: { [weak self] prompt, silent -> String? in
-                guard let self else { return nil }
-                return self.blockingReadFromTerminal(prompt: prompt, silent: silent)
-            }
-        )
+        // Traps use a fresh, time-limited token even when the script was
+        // interrupted. Keep diagnostics out of nested substitutions here too.
+        func runTrap(_ signal: TrapRegistry.Signal) {
+            guard let body = interpreter.trapRegistry.getHandler(for: signal) else { return }
+            let token = CancellationToken()
+            let trap = ShellInterpreter(
+                environment: environment,
+                cancellationToken: token,
+                executeExternal: interpreter.executeExternal,
+                executeExternalWithOutput: interpreter.executeExternalWithOutput,
+                captureExternal: interpreter.captureExternal,
+                canStreamExternalCommand: { [weak self] in self?.canStreamExternalPipelineCommand($0) ?? false },
+                writeErrorOutput: interpreter.writeOutput,
+                writeOutput: interpreter.writeOutput,
+                readLine: { _, _ in nil }
+            )
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { token.cancel() }
+            _ = try? trap.execute(body)
+        }
 
         // Store interpreter reference for cancellation (via MainActor)
         Task { @MainActor [weak self] in
@@ -191,28 +169,7 @@ extension LocalShellSession {
         do {
             let exitCode = try interpreter.execute(ast)
 
-            // Run EXIT trap if registered
-            if let exitTrap = interpreter.trapRegistry.getHandler(for: TrapRegistry.Signal.exit) {
-                // Fresh token so trap can complete
-                let trapToken = CancellationToken()
-                let trapInterp = ShellInterpreter(
-                    environment: environment,
-                    cancellationToken: trapToken,
-                    executeExternal: interpreter.executeExternal,
-                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
-                    captureExternal: interpreter.captureExternal,
-                    canStreamExternalCommand: { [weak self] command -> Bool in
-                        guard let self else { return false }
-                        return self.canStreamExternalPipelineCommand(command)
-                    },
-                    writeOutput: interpreter.writeOutput,
-                    readLine: { _, _ in nil }
-                )
-                // 5-second timeout
-                let deadline = DispatchTime.now() + 5.0
-                DispatchQueue.global().asyncAfter(deadline: deadline) { trapToken.cancel() }
-                _ = try? trapInterp.execute(exitTrap)
-            }
+            runTrap(.exit)
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -220,47 +177,8 @@ extension LocalShellSession {
                 self.recoverFromScriptExecution()
             }
         } catch ShellError.cancelled {
-            // Run INT trap if registered
-            if let intTrap = interpreter.trapRegistry.getHandler(for: TrapRegistry.Signal.int) {
-                let trapToken = CancellationToken()
-                let trapInterp = ShellInterpreter(
-                    environment: environment,
-                    cancellationToken: trapToken,
-                    executeExternal: interpreter.executeExternal,
-                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
-                    captureExternal: interpreter.captureExternal,
-                    canStreamExternalCommand: { [weak self] command -> Bool in
-                        guard let self else { return false }
-                        return self.canStreamExternalPipelineCommand(command)
-                    },
-                    writeOutput: interpreter.writeOutput,
-                    readLine: { _, _ in nil }
-                )
-                let deadline = DispatchTime.now() + 5.0
-                DispatchQueue.global().asyncAfter(deadline: deadline) { trapToken.cancel() }
-                _ = try? trapInterp.execute(intTrap)
-            }
-
-            // Run EXIT trap
-            if let exitTrap = interpreter.trapRegistry.getHandler(for: TrapRegistry.Signal.exit) {
-                let trapToken = CancellationToken()
-                let trapInterp = ShellInterpreter(
-                    environment: environment,
-                    cancellationToken: trapToken,
-                    executeExternal: interpreter.executeExternal,
-                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
-                    captureExternal: interpreter.captureExternal,
-                    canStreamExternalCommand: { [weak self] command -> Bool in
-                        guard let self else { return false }
-                        return self.canStreamExternalPipelineCommand(command)
-                    },
-                    writeOutput: interpreter.writeOutput,
-                    readLine: { _, _ in nil }
-                )
-                let deadline = DispatchTime.now() + 5.0
-                DispatchQueue.global().asyncAfter(deadline: deadline) { trapToken.cancel() }
-                _ = try? trapInterp.execute(exitTrap)
-            }
+            runTrap(.int)
+            runTrap(.exit)
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -269,26 +187,7 @@ extension LocalShellSession {
                 self.recoverFromScriptExecution()
             }
         } catch ShellError.exitSignal(let code) {
-            // Run EXIT trap
-            if let exitTrap = interpreter.trapRegistry.getHandler(for: TrapRegistry.Signal.exit) {
-                let trapToken = CancellationToken()
-                let trapInterp = ShellInterpreter(
-                    environment: environment,
-                    cancellationToken: trapToken,
-                    executeExternal: interpreter.executeExternal,
-                    executeExternalWithOutput: interpreter.executeExternalWithOutput,
-                    captureExternal: interpreter.captureExternal,
-                    canStreamExternalCommand: { [weak self] command -> Bool in
-                        guard let self else { return false }
-                        return self.canStreamExternalPipelineCommand(command)
-                    },
-                    writeOutput: interpreter.writeOutput,
-                    readLine: { _, _ in nil }
-                )
-                let deadline = DispatchTime.now() + 5.0
-                DispatchQueue.global().asyncAfter(deadline: deadline) { trapToken.cancel() }
-                _ = try? trapInterp.execute(exitTrap)
-            }
+            runTrap(.exit)
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -485,6 +384,52 @@ extension LocalShellSession {
         case nil:
             return nil
         }
+    }
+
+    /// Scripts and pre-routing argument expansion share the terminal streams.
+    /// A substitution can replace stdout without also capturing stderr.
+    nonisolated func makeTerminalInterpreter(environment: ShellEnvironment) -> ShellInterpreter {
+        let normalizer = LFNormalizer()
+        let terminalOutput: @Sendable (Data) -> Void = { [weak self] data in
+            self?.outputBatcher.enqueue(normalizer.normalize(data))
+        }
+        return ShellInterpreter(
+            environment: environment,
+            cancellationToken: scriptCancellationToken,
+            executeExternal: { [weak self] command -> Int32 in
+                guard let self else { return 127 }
+                return self.runScriptExternalCommand(command)
+            },
+            executeExternalWithOutput: { [weak self] command, sink in
+                self?.runScriptExternalCommand(command, stdoutSink: sink) ?? 127
+            },
+            captureExternal: { [weak self] command, sink in
+                self?.captureCommandOutput(command, outputSink: sink) ?? 127
+            },
+            streamExternal: { [weak self] command, inputProvider, readerClosed, outputSink -> Int32 in
+                guard let self else { return 127 }
+                return self.streamExternalCommand(command, inputProvider: inputProvider, stdoutReaderClosed: readerClosed, outputSink: outputSink)
+            },
+            stdoutIsTerminal: true,
+            canStreamExternalCommand: { [weak self] command -> Bool in
+                guard let self else { return false }
+                return self.canStreamExternalPipelineCommand(command)
+            },
+            requiresOwnExternalPipelineStage: { [weak self] command -> Bool in
+                guard let self else { return false }
+                return self.requiresOwnExternalPipelineStage(command)
+            },
+            backgroundStreamExternal: makeBackgroundStreamExternal(),
+            isLocallyCancelled: { [weak self] in
+                self?.hasStopped ?? true
+            },
+            writeErrorOutput: terminalOutput,
+            writeOutput: terminalOutput,
+            readLine: { [weak self] prompt, silent -> String? in
+                guard let self else { return nil }
+                return self.blockingReadFromTerminal(prompt: prompt, silent: silent)
+            }
+        )
     }
 
     /// Bridge a MainActor-isolated command handler to run synchronously from commandQueue.

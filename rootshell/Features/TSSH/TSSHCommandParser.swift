@@ -49,7 +49,9 @@ struct TrzszCommandParser {
     /// - Parameter command: Full command string (e.g., "trzsz --quic user@host")
     /// - Returns: ParseResult with success, needsPassword, help, or error
     static func parse(command: String) -> ParseResult {
-        let tokens = tokenize(command)
+        let input = SSHCommandLine.tokenize(command)
+        guard !input.unterminatedQuote else { return .error("Unterminated quote or escape") }
+        let tokens = input.tokens.map(\.text)
 
         guard !tokens.isEmpty else {
             return .error("Empty command")
@@ -123,10 +125,9 @@ struct TrzszCommandParser {
 
         // Normalize command name to "ssh" for SSHCommandParser
         filteredTokens[0] = "ssh"
-        let normalizedCommand = filteredTokens.joined(separator: " ")
 
         // Delegate to SSH parser
-        let sshResult = SSHCommandParser.parse(command: normalizedCommand)
+        let sshResult = SSHCommandParser.parse(argv: filteredTokens, bootstrap: true)
 
         switch sshResult {
         case .success(var sshConfig):
@@ -157,46 +158,12 @@ struct TrzszCommandParser {
             )
             return .needsPassword(partialTrzsz)
 
-        case .help:
+        case .help, .output:
             // SSH parser returned help - we handle trzsz help ourselves
             return .help
 
         case .error(let message):
             return .error(message)
         }
-    }
-
-    // MARK: - Private Helpers
-
-    /// Tokenize command string, respecting quotes
-    private static func tokenize(_ command: String) -> [String] {
-        var tokens: [String] = []
-        var current = ""
-        var inQuote: Character?
-
-        for char in command {
-            if let quote = inQuote {
-                if char == quote {
-                    inQuote = nil
-                } else {
-                    current.append(char)
-                }
-            } else if char == "\"" || char == "'" {
-                inQuote = char
-            } else if char.isWhitespace {
-                if !current.isEmpty {
-                    tokens.append(current)
-                    current = ""
-                }
-            } else {
-                current.append(char)
-            }
-        }
-
-        if !current.isEmpty {
-            tokens.append(current)
-        }
-
-        return tokens
     }
 }

@@ -51,7 +51,8 @@ struct MoshCommandParser {
     /// - Parameter command: Full command string (e.g., "roam -p 2222 user@host")
     /// - Returns: ParseResult with success, needsPassword, help, or error
     static func parse(command: String) -> ParseResult {
-        let tokens = tokenize(command)
+        let (tokens, unfinished) = SSHCommandLine.tokenize(command)
+        guard !unfinished else { return .error("Unterminated quote or escape") }
 
         guard !tokens.isEmpty else {
             return .error("Empty command")
@@ -154,7 +155,7 @@ struct MoshCommandParser {
         let normalizedCommand = filteredParts.joined(separator: " ")
 
         // Delegate to SSH parser
-        let sshResult = SSHCommandParser.parse(command: normalizedCommand)
+        let sshResult = SSHCommandParser.parse(command: normalizedCommand, bootstrap: true)
 
         switch sshResult {
         case .success(let sshConfig):
@@ -179,7 +180,7 @@ struct MoshCommandParser {
             )
             return .needsPassword(partialMosh)
 
-        case .help:
+        case .help, .output:
             // SSH parser returned help - we handle mosh help ourselves
             return .help
 
@@ -202,54 +203,5 @@ struct MoshCommandParser {
         default:
             return nil
         }
-    }
-
-    private struct Token {
-        let text: String
-        let range: Range<String.Index>
-    }
-
-    /// Tokenize command string, respecting quotes and preserving source ranges.
-    private static func tokenize(_ command: String) -> [Token] {
-        var tokens: [Token] = []
-        var current = ""
-        var inQuote: Character?
-        var tokenStart: String.Index?
-
-        var index = command.startIndex
-        while index < command.endIndex {
-            let char = command[index]
-            if let quote = inQuote {
-                if char == quote {
-                    inQuote = nil
-                } else {
-                    current.append(char)
-                }
-            } else if char == "\"" || char == "'" {
-                if tokenStart == nil {
-                    tokenStart = index
-                }
-                inQuote = char
-            } else if char.isWhitespace {
-                if let start = tokenStart {
-                    tokens.append(Token(text: current, range: start..<index))
-                    current = ""
-                    tokenStart = nil
-                }
-            } else {
-                if tokenStart == nil {
-                    tokenStart = index
-                }
-                current.append(char)
-            }
-
-            index = command.index(after: index)
-        }
-
-        if let tokenStart {
-            tokens.append(Token(text: current, range: tokenStart..<command.endIndex))
-        }
-
-        return tokens
     }
 }

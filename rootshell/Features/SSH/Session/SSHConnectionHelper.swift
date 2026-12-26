@@ -95,10 +95,11 @@ enum SSHConnectionHelper {
         authMethod: SSHConfig.AuthMethod,
         sessionName: String = "",
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil,
-        lifetime: FallbackAuthLifetime = FallbackAuthLifetime()
+        lifetime: FallbackAuthLifetime = FallbackAuthLifetime(),
+        batchMode: Bool = false
     ) async throws -> SSHAuthenticationMethod {
         let configured = try await makeConfiguredAuthMethod(
-            lifetime: lifetime,
+            batchMode: batchMode, lifetime: lifetime,
             username: username,
             authMethod: authMethod,
             sessionName: sessionName,
@@ -112,7 +113,15 @@ enum SSHConnectionHelper {
         return .custom(NoneProbeAuthDelegate(username: username, inner: configured))
     }
 
+    private static func loadIdentity(_ keyID: UUID, batchMode: Bool) async throws -> SSHPrivateKeyVariant {
+        // Renewing managed certificates can launch an interactive browser.
+        if !batchMode { try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: keyID) }
+        try Task.checkCancellation()
+        return try await SSHKeyManager.shared.loadPrivateKey(id: keyID, batchMode: batchMode)
+    }
+
     private static func makeConfiguredAuthMethod(
+        batchMode: Bool,
         lifetime: FallbackAuthLifetime,
         username: String,
         authMethod: SSHConfig.AuthMethod,
@@ -135,10 +144,7 @@ enum SSHConnectionHelper {
             return interactive(PasswordAuthDelegate(username: username, password: password), password: password)
 
         case .key(let keyID):
-            // Managed certificate keys (OpenPubkey, step-ca): renew if stale.
-            // No-op for ordinary keys.
-            try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: keyID)
-            let keyVariant = try await SSHKeyManager.shared.loadPrivateKey(id: keyID)
+            let keyVariant = try await loadIdentity(keyID, batchMode: batchMode)
             let certifiedKey = SSHKeyManager.shared.usableCertifiedKey(forKeyID: keyID, username: username)
 
             // Citadel's .rsa shortcut cannot carry a certificate; keep it only for
@@ -186,11 +192,8 @@ enum SSHConnectionHelper {
             return true
         case .key(let keyID):
             // Fallback keys are only loaded during the SSH handshake.
-            guard !SSHKeyManager.shared.keysNeedingUnlock.contains(keyID),
-                  let key = SSHKeyManager.shared.findKey(id: keyID) else { return true }
-            return key.authRequirement != .none || key.secureEnclaveInfo != nil
-                || key.externalAgentInfo != nil || key.nativeFIDO2Info != nil
-                || key.openPubkeyInfo != nil || key.stepCAInfo != nil
+            guard let key = SSHKeyManager.shared.findKey(id: keyID) else { return true }
+            return SSHKeyManager.shared.mayRequireInteraction(key)
         }
     }
 
@@ -233,7 +236,10 @@ enum SSHConnectionHelper {
 
     /// Pre-resolves `.local` to a routable IPv4 (or the cached IP) and CGNAT hosts to IPv4,
     /// keeping NWConnection on one deterministic family.
-    private static func resolveDirectConnectHost(for config: SSHConfig) async -> String {
+    static func resolveDirectConnectHost(for config: SSHConfig) async throws -> String {
+        if let ip = try await NetworkAddressUtils.requestedAddress(hostname: config.host, family: config.shellOptions.addressFamily) {
+            return ip
+        }
         if config.host.hasSuffix(".local") {
             if let ipv4 = await NetworkAddressUtils.resolveToRoutableIPv4(hostname: config.host) {
                 logger.info("Resolved \(config.host) to IPv4: \(ipv4)")
@@ -261,7 +267,7 @@ enum SSHConnectionHelper {
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
     ) async throws -> SSHAuthAttempt {
         try await buildAuthAttempt(
-            username: config.username, authMethod: config.authMethod, fallbackKeyIDs: config.fallbackKeyIDs,
+            batchMode: config.shellOptions.batch, username: config.username, authMethod: config.authMethod, fallbackKeyIDs: config.fallbackKeyIDs,
             sessionName: sessionName ?? config.displayName, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
         )
     }
@@ -273,39 +279,39 @@ enum SSHConnectionHelper {
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
     ) async throws -> SSHAuthAttempt {
         try await buildAuthAttempt(
-            username: jumpConfig.username, authMethod: jumpConfig.authMethod, fallbackKeyIDs: jumpConfig.fallbackKeyIDs,
+            batchMode: jumpConfig.batchMode, username: jumpConfig.username, authMethod: jumpConfig.authMethod, fallbackKeyIDs: jumpConfig.fallbackKeyIDs,
             sessionName: sessionName ?? "[Jump Host] \(jumpConfig.displayName)", onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
         )
     }
 
     private static func buildAuthAttempt(
-        username: String, authMethod: SSHConfig.AuthMethod, fallbackKeyIDs: [UUID]?,
+        batchMode: Bool, username: String, authMethod: SSHConfig.AuthMethod, fallbackKeyIDs: [UUID]?,
         sessionName: String, onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)?
     ) async throws -> SSHAuthAttempt {
         if case .key(let keyID) = authMethod, let fallbackKeyIDs, !fallbackKeyIDs.isEmpty {
             return try await buildMultiKeyAuth(
-                username: username, primaryKeyID: keyID, fallbackKeyIDs: fallbackKeyIDs,
+                batchMode: batchMode, username: username, primaryKeyID: keyID, fallbackKeyIDs: fallbackKeyIDs,
                 sessionName: sessionName, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
             )
         }
         let lifetime = FallbackAuthLifetime()
         let method = try await buildAuthMethod(
             username: username, authMethod: authMethod, sessionName: sessionName,
-            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge, lifetime: lifetime
+            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge, lifetime: lifetime, batchMode: batchMode
         )
         return SSHAuthAttempt(method, lifetime: lifetime)
     }
 
     /// Build a multi-key auth method that tries primary key then fallbacks in order
     private static func buildMultiKeyAuth(
+        batchMode: Bool,
         username: String,
         primaryKeyID: UUID,
         fallbackKeyIDs: [UUID],
         sessionName: String = "",
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
     ) async throws -> SSHAuthAttempt {
-        try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: primaryKeyID)
-        let primaryKey = try await SSHKeyManager.shared.loadPrivateKey(id: primaryKeyID)
+        let primaryKey = try await loadIdentity(primaryKeyID, batchMode: batchMode)
         let primary = SSHAuthKeyCandidate(
             variant: primaryKey,
             certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: primaryKeyID, username: username)
@@ -316,9 +322,7 @@ enum SSHConnectionHelper {
         let fallbacks = fallbackKeyIDs.map { fallbackID -> MultiKeyAuthDelegate.FallbackLoader in
             {
                 try await loadFallback(keyID: fallbackID) {
-                    try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: fallbackID)
-                    try Task.checkCancellation()
-                    let key = try await SSHKeyManager.shared.loadPrivateKey(id: fallbackID)
+                    let key = try await loadIdentity(fallbackID, batchMode: batchMode)
                     try Task.checkCancellation()
                     return SSHAuthKeyCandidate(
                         variant: key,
@@ -640,7 +644,7 @@ enum SSHConnectionHelper {
                 },
                 prepareAuthFirst: shouldPrepareAuthBeforeDialing(for: config),
                 dial: {
-                    let connectHost = await Self.resolveDirectConnectHost(for: config)
+                    let connectHost = try await Self.resolveDirectConnectHost(for: config)
                     let channel = try await MPTCPBootstrap.connectPlainChannel(
                         host: connectHost,
                         port: config.port,

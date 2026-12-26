@@ -153,23 +153,30 @@ class SSHPasswordManager {
     ///   - username: The username
     /// - Returns: The password string
     /// - Throws: Error if load fails or authentication is cancelled
-    func loadPassword(host: String, port: Int = 22, username: String) async throws -> String {
+    func loadPassword(host: String, port: Int = 22, username: String, batchMode: Bool = false) async throws -> String {
         let connectionKey = SSHSavedPassword.makeConnectionKey(host: host, port: port, username: username)
-        return try await loadPassword(connectionKey: connectionKey)
+        return try await loadPassword(connectionKey: connectionKey, batchMode: batchMode)
     }
 
     /// Loads a password from the Keychain using connection key
     /// - Parameter connectionKey: The connection key
     /// - Returns: The password string
     /// - Throws: Error if load fails or authentication is cancelled
-    func loadPassword(connectionKey: String) async throws -> String {
+    func loadPassword(connectionKey: String, batchMode: Bool = false) async throws -> String {
         Self.logger.info("Loading password for \(connectionKey)")
 
         guard let index = savedPasswords.passwordIndex(for: connectionKey) else {
             throw PasswordError.notFound
         }
 
-        return try loadPassword(id: savedPasswords[index].id)
+        let entry = savedPasswords[index]
+        if batchMode {
+            guard let password = batchPassword(entry) else {
+                throw PasswordError.authenticationFailed
+            }
+            return password
+        }
+        return try loadPassword(id: entry.id)
     }
 
     func loadPassword(id: UUID) throws -> String {
@@ -189,9 +196,7 @@ class SSHPasswordManager {
 
         do {
             let password = try keychainManager.loadSSHPassword(
-                savedPassword.keychainItem,
-                authRequirement: savedPassword.authRequirement,
-                context: context
+                savedPassword.keychainItem, context: context
             )
 
             // Record successful authentication for perSession
@@ -225,6 +230,15 @@ class SSHPasswordManager {
         }
     }
 
+    private func batchPassword(_ entry: SSHSavedPassword) -> String? {
+        guard !needsAuthentication(for: entry) else { return nil }
+        return currentStoredPasswordWithoutPrompt(entry)
+    }
+
+    func canUseInBatch(_ entry: SSHSavedPassword) -> Bool {
+        batchPassword(entry) != nil
+    }
+
     /// Checks if a password exists for the given connection
     /// - Parameters:
     ///   - host: The hostname or IP
@@ -232,8 +246,7 @@ class SSHPasswordManager {
     ///   - username: The username
     /// - Returns: true if a password is saved
     func hasPassword(host: String, port: Int = 22, username: String) -> Bool {
-        let connectionKey = SSHSavedPassword.makeConnectionKey(host: host, port: port, username: username)
-        return hasPassword(connectionKey: connectionKey)
+        findPassword(host: host, port: port, username: username) != nil
     }
 
     /// Checks if a password exists for the given connection key
@@ -433,19 +446,10 @@ class SSHPasswordManager {
     /// auth-gated item under `.perUse`/`.perSession`) or doesn't exist. Used by
     /// `savePassword` to detect a no-op save without prompting on a reconnect.
     private func currentStoredPasswordWithoutPrompt(_ entry: SSHSavedPassword) -> String? {
-        let authRequirement = entry.authRequirement
-        let context: LAContext?
-        if authRequirement == .none {
-            context = nil
-        } else {
-            let c = LAContext()
-            c.interactionNotAllowed = true
-            context = c
-        }
+        let context = LAContext()
+        context.interactionNotAllowed = true
         return try? keychainManager.loadSSHPassword(
-            entry.keychainItem,
-            authRequirement: authRequirement,
-            context: context
+            entry.keychainItem, context: context
         )
     }
 

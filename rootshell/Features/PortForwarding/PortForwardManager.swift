@@ -181,7 +181,7 @@ final class PortForwardManager {
     }
 
     /// Start all configured port forwards
-    func startAllForwards() async {
+    func startAllForwards(allowSharedSOCKS: Bool = true) async {
         Self.logger.info("Starting \(self.config.forwards.count) port forwards")
 
         for forward in config.localForwards {
@@ -193,8 +193,31 @@ final class PortForwardManager {
         }
 
         for forward in config.dynamicForwards {
-            await startDynamicForward(forward)
+            await startDynamicForward(forward, allowShared: allowSharedSOCKS)
         }
+    }
+
+    /// A forward-only SSH connection is ready on the first successful bind.
+    /// Keep listening while any other request still has a chance to succeed.
+    func waitForActiveForward() async throws {
+        let forwards = config.forwards.filter(\.enabled)
+        let (changes, updates) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let previous = onForwardStatusChange
+        onForwardStatusChange = { forward, status in
+            previous?(forward, status)
+            updates.yield(())
+        }
+        defer { onForwardStatusChange = previous }
+        updates.yield(())
+        for await _ in changes {
+            let statuses = forwards.map { status(for: $0) }
+            if statuses.contains(.active) { return }
+            if statuses.contains(.stopped) { throw CancellationError() }
+            if !statuses.contains(.pending) {
+                throw PortForwardError.invalidConfiguration("Could not establish any requested forwards")
+            }
+        }
+        throw CancellationError()
     }
 
     /// Stop all port forwards and cleanup
@@ -596,12 +619,18 @@ final class PortForwardManager {
     // MARK: - Dynamic Forwarding (-D)
 
     /// Start a dynamic SOCKS5 proxy forward
-    private func startDynamicForward(_ forward: PortForwardConfig.PortForward) async {
+    private func startDynamicForward(_ forward: PortForwardConfig.PortForward, allowShared: Bool) async {
         Self.logger.info("Starting dynamic forward: \(forward.displayString)")
         updateStatus(forward, .pending)
 
         // Check port registry - another session may already own this port
         guard SOCKSPortRegistry.shared.claim(port: forward.bindPort, forwardID: forward.id) else {
+            guard allowShared else {
+                let error = PortForwardError.portInUse(port: forward.bindPort)
+                updateStatus(forward, .failed(error.localizedDescription))
+                onForwardError?(forward, error)
+                return
+            }
             Self.logger.info("SOCKS5 port \(forward.bindPort) handled by another session")
             updateStatus(forward, .active)
             return

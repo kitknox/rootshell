@@ -139,7 +139,8 @@ extension LocalShellSession {
             rexSessionJoinMode: config.rexSessionJoinMode,
             remoteCommand: config.remoteCommand,
             remoteCommandPolicy: config.remoteCommandPolicy,
-            multiplexerSessionName: config.multiplexerSessionName
+            multiplexerSessionName: config.multiplexerSessionName,
+            shellOptions: config.shellOptions
         )
     }
 
@@ -169,6 +170,10 @@ extension LocalShellSession {
         do {
             return try await config.resolvedConfig()
         } catch {
+            if config.shellOptions.batch {
+                finishClientCommand("ssh: Could not load saved credentials in batch mode\n", status: 255)
+                return nil
+            }
             let partialConfig = makePartialSSHConfig(from: config)
             beginPasswordPrompt(promptMode(partialConfig))
             return nil
@@ -225,6 +230,15 @@ extension LocalShellSession {
         session.onOutputData = { [weak self] data in
             // The transport's flag does not survive the hop below.
             let isRemote = TerminalRemoteOutputMarker.remoteDelivery != nil
+            // Non-PTY SSH already delivers on the main actor. Drain synchronously
+            // before returning read credit, including the final bytes before exit.
+            if case .ssh = kind, Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    guard let self, self.isCurrentEmbeddedSession(sessionID, kind: kind) else { return }
+                    outputDataCallback?(data)
+                }
+                return
+            }
             guard relay.append(data, isRemote: isRemote) else { return }
             Task { @MainActor [weak self] in
                 let chunks = relay.takeAll()
@@ -271,7 +285,7 @@ extension LocalShellSession {
                 guard self.isCurrentEmbeddedSession(sessionID, kind: kind) else { return }
                 switch kind {
                 case .ssh:
-                    self.handleSSHSessionEnd()
+                    self.handleSSHSessionEnd(status: (self.embeddedSSHSession as? CitadelSSHSession)?.remoteExitStatus)
                 case .mosh:
                     self.handleMoshSessionEnd()
                 case .trzsz:
@@ -352,11 +366,11 @@ extension LocalShellSession {
     }
 
     /// Shared cleanup for embedded session end.
-    private func handleEmbeddedSessionEnd(stopSession: () -> Void) {
+    private func handleEmbeddedSessionEnd(status: Int32 = 0, stopSession: () -> Void) {
         stopSession()
         sessionMode = .localShell
-        lastCommandSucceeded = true
-        scriptCommandExitCode = 0
+        lastCommandSucceeded = status == 0
+        scriptCommandExitCode = status
 
         // Notify that we've returned to local shell
         onEmbeddedConnectionConfigChanged?(nil)
@@ -441,26 +455,26 @@ extension LocalShellSession {
 
     // MARK: - Embedded SSH Support
 
-    /// Handle an SSH command by parsing and starting an internal SSH session
+    private func finishClientCommand(_ text: String, status: Int32 = 0) {
+        lastCommandSucceeded = status == 0
+        scriptCommandExitCode = status
+        sharedShellEnvironment.setLastExitCode(status)
+        onOutput?(normalizeLineEndings(text))
+        displayPrompt()
+    }
+
     func handleSSHCommand(_ command: String) {
-        let result = SSHCommandParser.parse(command: command)
+        handleSSHCommand(SSHCommandParser.parse(command: command))
+    }
 
+    func handleSSHCommand(_ result: SSHCommandParser.ParseResult) {
         switch result {
+        case .output(let text, _):
+            finishClientCommand(text)
         case .success(let config):
-            // Have a complete config, start SSH session
             launchEmbeddedSSHSession(config: config)
-
-        case .needsPassword(let partialConfig):
-            // Check if we have a saved password for this connection
-            if SSHPasswordManager.shared.hasPassword(host: partialConfig.host, port: partialConfig.port, username: partialConfig.username) {
-                // Use saved password - create config with .savedPassword auth method
-                var config = partialConfig.toSSHConfig(password: "")
-                config.authMethod = .savedPassword
-                launchEmbeddedSSHSession(config: config)
-            } else {
-                // No saved password, prompt for one
-                beginPasswordPrompt(.passwordPrompt(partialConfig))
-            }
+        case .needsPassword(let partial):
+            beginPasswordPrompt(.passwordPrompt(partial))
 
         case .help:
             lastCommandSucceeded = true
@@ -468,10 +482,7 @@ extension LocalShellSession {
             displaySSHHelp()
 
         case .error(let message):
-            lastCommandSucceeded = false
-            scriptCommandExitCode = 1
-            onOutput?(normalizeLineEndings("ssh: \(message)\r\n"))
-            displayPrompt()
+            finishClientCommand("ssh: \(message)\n", status: 255)
         }
     }
 
@@ -490,8 +501,9 @@ extension LocalShellSession {
             return
         }
 
-        // Start inline spinner animation with actual terminal width
-        startInlineSpinner(message: "Connecting to \(resolvedConfig.displayName)...")
+        let options = resolvedConfig.shellOptions
+        if let diagnostic = resolvedConfig.connectionDiagnostic { onOutput?(normalizeLineEndings(diagnostic)) }
+        if !options.quiet { startInlineSpinner(message: "Connecting to \(resolvedConfig.displayName)...") }
 
         // Create a PTY for the SSH session (uses same window size as our PTY)
         let sshPTY = TerminalPTY()
@@ -508,7 +520,7 @@ extension LocalShellSession {
         // Handle SSH-specific callbacks if this is an SSH session
         if let sshTerminalSession = sshSession as? SSHTerminalSession {
             sshTerminalSession.onHostKeyValidation = { [weak self] request in
-                guard let self = self else { return .reject }
+                guard !options.batch, !options.strict, let self else { return .reject }
                 guard self.isCurrentEmbeddedSession(sshSessionID, kind: .ssh) else { return .reject }
                 return await self.handleHostKeyValidation(request)
             }
@@ -558,6 +570,11 @@ extension LocalShellSession {
         }
 
         if let citadelSession = sshSession as? CitadelSSHSession {
+            citadelSession.onClientDiagnostic = { [weak self] message in
+                guard let self, self.isCurrentEmbeddedSession(sshSessionID, kind: .ssh) else { return }
+                self.cleanupInlineSpinner()
+                self.onOutput?("ssh: \(SSHBanner.terminalSafe(message))\r\n")
+            }
             citadelSession.onAgentApprovalRequest = { [weak self] request in
                 Task { @MainActor in
                     guard let self else { return }
@@ -567,7 +584,7 @@ extension LocalShellSession {
             }
             // Keyboard-interactive prompts render inline in the terminal (MFA/OTP/PAM).
             citadelSession.onKeyboardInteractiveChallenge = { [weak self] challenge in
-                guard let self else { return nil }
+                guard !options.batch, let self else { return nil }
                 guard self.isCurrentEmbeddedSession(sshSessionID, kind: .ssh) else { return nil }
                 return await self.handleKeyboardInteractiveChallenge(challenge)
             }
@@ -578,7 +595,7 @@ extension LocalShellSession {
         sessionMode = .sshSession
 
         // Store config for potential auth failure retry with password
-        lastAttemptedSSHConfig = resolvedConfig
+        lastAttemptedSSHConfig = options.batch ? nil : resolvedConfig
 
         // Start the SSH session
         do {
@@ -614,8 +631,10 @@ extension LocalShellSession {
     }
 
     /// Handle SSH session end (normal disconnect)
-    private func handleSSHSessionEnd() {
-        handleEmbeddedSessionEnd {
+    func handleSSHSessionEnd(status: Int32?) {
+        let code = status ?? 255
+        sharedShellEnvironment.setLastExitCode(code)
+        handleEmbeddedSessionEnd(status: code) {
             embeddedSSHSession?.stop()
             embeddedSSHSession = nil
             activeEmbeddedSSHConfig = nil
@@ -655,7 +674,8 @@ extension LocalShellSession {
         // Not an auth error or already tried password - show error normally
         sessionMode = .localShell
         lastCommandSucceeded = false
-        scriptCommandExitCode = 1
+        scriptCommandExitCode = 255
+        sharedShellEnvironment.setLastExitCode(255)
         lastAttemptedSSHConfig = nil
 
         // Notify that we've returned to local shell (in case session was previously running)
@@ -741,32 +761,18 @@ extension LocalShellSession {
 
     // MARK: - Embedded SCP Support
 
-    /// Handle an SCP command by parsing and starting an internal SCP transfer
     func handleSCPCommand(_ command: String) {
-        let result = SCPCommandParser.parse(command: command)
+        handleSCPCommand(SCPCommandParser.parse(command: command))
+    }
 
+    func handleSCPCommand(_ result: SCPCommandParser.ParseResult) {
         switch result {
-        case .success(let parsedCmd, let sshConfig):
-            // Have a complete config, start SCP transfer
-            Task { @MainActor in
-                startSCPTransfer(command: parsedCmd, config: sshConfig)
-            }
-
-        case .needsPassword(let parsedCmd, let partialConfig):
-            // Check if we have a saved password for this connection
-            if SSHPasswordManager.shared.hasPassword(host: partialConfig.host, port: partialConfig.port, username: partialConfig.username) {
-                // Use saved password - create config with .savedPassword auth method
-                var config = partialConfig.toSSHConfig(password: "")
-                config.authMethod = .savedPassword
-                Task { @MainActor in
-                    startSCPTransfer(command: parsedCmd, config: config)
-                }
-            } else {
-                // No saved password, prompt for one
-                sessionMode = .scpPasswordPrompt(parsedCmd, partialConfig)
-                passwordBuffer = ""
-                onOutput?(normalizeLineEndings("Password: "))
-            }
+        case .version:
+            finishClientCommand(SSHCommandParser.version)
+        case .success(let command, let config):
+            startSCPTransfer(command: command, config: config)
+        case .needsPassword(let command, let partial):
+            beginPasswordPrompt(.scpPasswordPrompt(command, partial))
 
         case .help:
             lastCommandSucceeded = true
@@ -774,10 +780,7 @@ extension LocalShellSession {
             displaySCPHelp()
 
         case .error(let message):
-            lastCommandSucceeded = false
-            scriptCommandExitCode = 1
-            onOutput?(normalizeLineEndings("scp: \(message)\r\n"))
-            displayPrompt()
+            finishClientCommand("scp: \(message)\n", status: 1)
         }
     }
 
@@ -794,51 +797,16 @@ extension LocalShellSession {
             let resolvedConfig: SSHConfig
             do {
                 resolvedConfig = try await config.resolvedConfig()
-            } catch SSHPasswordManager.PasswordError.authenticationCancelled {
-                // User cancelled biometric auth - fall back to password prompt
-                let partialConfig = SSHCommandParser.PartialSSHConfig(
-                    host: config.host,
-                    port: config.port,
-                    username: config.username,
-                    jumpHost: config.jumpHost,
-                    extraJumpHosts: config.extraJumpHosts,
-                    agentConfig: config.agentConfig,
-                    portForwardConfig: config.portForwardConfig,
-                    cachedIP: config.cachedIP
-                )
-                sessionMode = .scpPasswordPrompt(command, partialConfig)
-                passwordBuffer = ""
-                onOutput?(normalizeLineEndings("Password: "))
-                return
             } catch {
-                // Failed to load saved password - fall back to password prompt
-                let partialConfig = SSHCommandParser.PartialSSHConfig(
-                    host: config.host,
-                    port: config.port,
-                    username: config.username,
-                    jumpHost: config.jumpHost,
-                    extraJumpHosts: config.extraJumpHosts,
-                    agentConfig: config.agentConfig,
-                    portForwardConfig: config.portForwardConfig,
-                    cachedIP: config.cachedIP
-                )
-                sessionMode = .scpPasswordPrompt(command, partialConfig)
-                passwordBuffer = ""
-                onOutput?(normalizeLineEndings("Password: "))
+                if config.shellOptions.batch {
+                    finishClientCommand("scp: Could not load saved credentials in batch mode\n", status: 1)
+                } else {
+                    beginPasswordPrompt(.scpPasswordPrompt(command, makePartialSSHConfig(from: config)))
+                }
                 return
             }
-
-            // Start inline spinner animation
-            inlineSpinnerAnimator = InlineSpinnerAnimator()
-            let outputSink = outputSink
-            inlineSpinnerAnimator?.start(
-                message: "Connecting to \(resolvedConfig.displayName)...",
-                style: .connecting,
-                jokeCategory: .ssh,
-                terminalWidth: Int(pty.windowSize.cols)
-            ) { [outputSink] output in
-                outputSink.emitString(output)
-            }
+            if let diagnostic = config.connectionDiagnostic { onOutput?(normalizeLineEndings(diagnostic)) }
+            if !command.quiet { startInlineSpinner(message: "Connecting to \(resolvedConfig.displayName)...") }
 
             // Store command and config for potential auth failure retry with password
             lastAttemptedSCPCommand = command
@@ -847,12 +815,12 @@ extension LocalShellSession {
             // Create the SCP transfer
             let transfer = SCPTransfer(
                 command: command, config: resolvedConfig, localWorkingDirectory: sessionCurrentDirectory)
-            startSCPTransferInternal(transfer: transfer)
+            startSCPTransferInternal(transfer: transfer, options: config.shellOptions)
         }
     }
 
     /// Internal helper to start SCP transfer after config is resolved
-    private func startSCPTransferInternal(transfer: SCPTransfer) {
+    private func startSCPTransferInternal(transfer: SCPTransfer, options: SSHConfig.ShellOptions) {
         // Configure callbacks
         let outputSink = outputSink
         transfer.onOutput = { [outputSink] output in
@@ -862,12 +830,12 @@ extension LocalShellSession {
         }
 
         transfer.onHostKeyValidation = { [weak self] request in
-            guard let self = self else { return .reject }
+            guard !options.batch, !options.strict, let self else { return .reject }
             return await self.handleHostKeyValidation(request)
         }
 
         transfer.onKeyboardInteractiveChallenge = { [weak self] challenge in
-            guard let self = self else { return nil }
+            guard !options.batch, let self else { return nil }
             return await self.handleKeyboardInteractiveChallenge(challenge)
         }
 
@@ -1005,7 +973,7 @@ extension LocalShellSession {
         lastCommandSucceeded = true
         scriptCommandExitCode = 0
 
-        // Clear stored command/config on success
+        let quiet = lastAttemptedSCPCommand?.quiet == true
         lastAttemptedSCPCommand = nil
         lastAttemptedSCPConfig = nil
 
@@ -1016,7 +984,7 @@ extension LocalShellSession {
         onOutput?(cleanup)
 
         // Show success message
-        onOutput?(normalizeLineEndings("\r\nTransfer complete.\r\n"))
+        if !quiet { onOutput?(normalizeLineEndings("\r\nTransfer complete.\r\n")) }
         displayPrompt()
     }
 
@@ -1045,7 +1013,7 @@ extension LocalShellSession {
 
         // Check if this is an auth failure we can retry with password
         if let command = lastAttemptedSCPCommand,
-           let config = lastAttemptedSCPConfig,
+           let config = lastAttemptedSCPConfig, !config.shellOptions.batch,
            isAuthenticationError(error),
            !config.authMethod.isPassword {
 
@@ -1060,19 +1028,7 @@ extension LocalShellSession {
             lastAttemptedSCPConfig = nil
 
             // Silently fall back to password prompt
-            let partialConfig = SSHCommandParser.PartialSSHConfig(
-                host: config.host,
-                port: config.port,
-                username: config.username,
-                jumpHost: config.jumpHost,
-                extraJumpHosts: config.extraJumpHosts,
-                agentConfig: config.agentConfig,
-                portForwardConfig: config.portForwardConfig,
-                cachedIP: config.cachedIP
-            )
-            sessionMode = .scpPasswordPrompt(command, partialConfig)
-            passwordBuffer = ""
-            onOutput?(normalizeLineEndings("Password: "))
+            beginPasswordPrompt(.scpPasswordPrompt(command, makePartialSSHConfig(from: config)))
             return
         }
 

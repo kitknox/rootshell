@@ -197,7 +197,7 @@ final class TerminalResponsePipeline {
         }
         #endif
         let directWrite: (@Sendable (Data, UInt64?) -> Void)?
-        if let citadel = session as? CitadelSSHSession {
+        if let citadel = session as? CitadelSSHSession, citadel.usesPTY {
             directWrite = citadel.makeNonisolatedResponseInputSink()
             if sessionFastWrite == nil {
                 sessionFastWrite = citadel.makeNonisolatedInputSink()

@@ -74,113 +74,51 @@ nonisolated struct PortForwardConfig: Codable, Hashable, Sendable {
             self.enabled = enabled
         }
 
-        /// Display string like "L 8080:localhost:80", "R 3000:192.168.1.5:3000", or "D 1080"
+        private static func address(_ host: String) -> String {
+            host.contains(":") ? "[\(host)]" : host
+        }
+
         var displayString: String {
-            let prefix = direction.shortName
-            if direction == .dynamic {
-                if bindAddress.isEmpty || bindAddress == "localhost" || bindAddress == "127.0.0.1" {
-                    return "\(prefix) \(bindPort)"
-                }
-                return "\(prefix) \(bindAddress):\(bindPort)"
-            }
-            if bindAddress.isEmpty || bindAddress == "localhost" || bindAddress == "127.0.0.1" {
-                return "\(prefix) \(bindPort):\(targetHost):\(targetPort)"
-            }
-            return "\(prefix) \(bindAddress):\(bindPort):\(targetHost):\(targetPort)"
+            let hideBind = bindAddress == "localhost" || bindAddress == "127.0.0.1"
+            return "\(direction.shortName) \(specification(includeBind: !hideBind))"
         }
 
-        /// Full specification string for command line (without -L/-R/-D prefix)
-        var specString: String {
-            if direction == .dynamic {
-                if bindAddress.isEmpty {
-                    return "\(bindPort)"
-                }
-                return "\(bindAddress):\(bindPort)"
-            }
-            if bindAddress.isEmpty {
-                return "\(bindPort):\(targetHost):\(targetPort)"
-            }
-            return "\(bindAddress):\(bindPort):\(targetHost):\(targetPort)"
+        var specString: String { specification(includeBind: true) }
+
+        private func specification(includeBind: Bool) -> String {
+            let bind = includeBind && !bindAddress.isEmpty ? Self.address(bindAddress) + ":" : ""
+            let target = direction == .dynamic ? "" : ":\(Self.address(targetHost)):\(targetPort)"
+            return "\(bind)\(bindPort)\(target)"
         }
 
-        /// Parse from SSH command format:
-        /// - Local/Remote: "[bind_address:]port:host:hostport"
-        /// - Dynamic: "[bind_address:]port"
-        /// Returns nil if parsing fails
+        /// -L/-R [bind_address:]port:host:hostport or -D [bind_address:]port.
+        /// A colon inside a bracketed IPv6 address belongs to that field.
         static func parse(_ spec: String, direction: Direction) -> PortForward? {
-            let components = spec.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-
-            if direction == .dynamic {
-                switch components.count {
-                case 1:
-                    // port
-                    guard let bindPort = Int(components[0]),
-                          bindPort > 0, bindPort <= 65535 else {
-                        return nil
-                    }
-                    return PortForward(
-                        direction: direction,
-                        bindAddress: "",
-                        bindPort: bindPort,
-                        targetHost: "",
-                        targetPort: 0
-                    )
-                case 2:
-                    // bind_address:port
-                    guard let bindPort = Int(components[1]),
-                          bindPort > 0, bindPort <= 65535 else {
-                        return nil
-                    }
-                    return PortForward(
-                        direction: direction,
-                        bindAddress: components[0],
-                        bindPort: bindPort,
-                        targetHost: "",
-                        targetPort: 0
-                    )
-                default:
-                    return nil
+            var fields: [String] = []
+            var rest = spec[...]
+            while true {
+                if rest.first == "[" {
+                    guard let end = rest.firstIndex(of: "]"), end > rest.index(after: rest.startIndex) else { return nil }
+                    fields.append(String(rest[rest.index(after: rest.startIndex)..<end]))
+                    rest = rest[rest.index(after: end)...]
+                } else {
+                    let field = rest.prefix(while: { $0 != ":" })
+                    guard !field.contains("]"), !field.contains("[") else { return nil }
+                    fields.append(String(field))
+                    rest = rest.dropFirst(field.count)
                 }
+                if rest.isEmpty { break }
+                guard rest.popFirst() == ":", fields.count < 4 else { return nil }
             }
-
-            switch components.count {
-            case 3:
-                // port:host:hostport
-                guard let bindPort = Int(components[0]),
-                      let targetPort = Int(components[2]),
-                      bindPort > 0, bindPort <= 65535,
-                      targetPort > 0, targetPort <= 65535,
-                      !components[1].isEmpty else {
-                    return nil
-                }
-                return PortForward(
-                    direction: direction,
-                    bindAddress: "",
-                    bindPort: bindPort,
-                    targetHost: components[1],
-                    targetPort: targetPort
-                )
-
-            case 4:
-                // bind_address:port:host:hostport
-                guard let bindPort = Int(components[1]),
-                      let targetPort = Int(components[3]),
-                      bindPort > 0, bindPort <= 65535,
-                      targetPort > 0, targetPort <= 65535,
-                      !components[2].isEmpty else {
-                    return nil
-                }
-                return PortForward(
-                    direction: direction,
-                    bindAddress: components[0],
-                    bindPort: bindPort,
-                    targetHost: components[2],
-                    targetPort: targetPort
-                )
-
-            default:
-                return nil
-            }
+            let required = direction == .dynamic ? 1 : 3
+            let bind = fields.count == required + 1 ? fields.removeFirst() : ""
+            guard fields.count == required, let port = Int(fields[0]) else { return nil }
+            let forward = PortForward(
+                direction: direction, bindAddress: bind, bindPort: port,
+                targetHost: direction == .dynamic ? "" : fields[1],
+                targetPort: direction == .dynamic ? 0 : Int(fields[2]) ?? 0
+            )
+            return forward.isValid ? forward : nil
         }
 
         /// Validate port numbers

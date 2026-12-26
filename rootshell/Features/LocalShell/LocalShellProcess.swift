@@ -64,6 +64,14 @@ nonisolated struct LocalShellProcess: Sendable {
             || (commandsAsArray() as? [String])?.contains(name) == true)
     }
 
+    /// Use the same native argv handlers for pipes, substitutions and redirects
+    /// in an interactive shell. Its interpreter already owns the working directory.
+    static func dispatchClient(_ argv: [String], environment: ShellEnvironment, io: ShellCommandIO) throws -> Int32 {
+        guard !Thread.isMainThread, argv.first == "ssh" || argv.first == "scp" else { return 127 }
+        let invocation = Invocation(token: CancellationToken(), ssh: { try await runSSH($0, command: $1, io: $2) })
+        return try invocation.dispatch(argv, environment: environment, io: io)
+    }
+
     private struct Invocation: Sendable {
         let token: CancellationToken
         let ssh: SSH

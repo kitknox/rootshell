@@ -435,8 +435,8 @@ class KeychainManager: SSHPasswordStorage {
     /// Loads a passphrase for an encrypted SSH key
     /// - Parameter identifier: Unique identifier for the key
     /// - Returns: The passphrase string, or nil if not found
-    nonisolated func loadPassphrase(forKey identifier: String) -> String? {
-        let query: [String: Any] = [
+    nonisolated func loadPassphrase(forKey identifier: String, batchMode: Bool = false) -> String? {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.ghostty.ssh.passphrase",
             kSecAttrAccount as String: identifier,
@@ -445,6 +445,11 @@ class KeychainManager: SSHPasswordStorage {
             kSecAttrAccessGroup as String: accessGroup
         ]
 
+        if batchMode {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+        }
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
 
@@ -1847,14 +1852,12 @@ class KeychainManager: SSHPasswordStorage {
 
     /// Loads an SSH password from the Keychain
     /// - Parameters:
-    ///   - connectionKey: The connection key (format: "host:port:username")
-    ///   - authRequirement: The authentication requirement for this password
-    ///   - context: Optional LAContext for authentication
+    ///   - item: The exact password item and storage domain.
+    ///   - context: Optional LAContext to authenticate or prohibit interaction.
     /// - Returns: The password string
     /// - Throws: KeychainError if load fails or authentication is cancelled/failed
     func loadSSHPassword(
         _ item: SSHPasswordKeychain.Item,
-        authRequirement: KeyAuthRequirement,
         context: LAContext?
     ) throws -> String {
         var query = item.query(service: sshPasswordService, accessGroup: accessGroup)
@@ -1862,7 +1865,7 @@ class KeychainManager: SSHPasswordStorage {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         // Add authentication context if provided
-        if authRequirement != .none, let laContext = context {
+        if let laContext = context {
             query[kSecUseAuthenticationContext as String] = laContext
         }
 

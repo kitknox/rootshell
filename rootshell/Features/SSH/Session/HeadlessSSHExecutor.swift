@@ -241,18 +241,7 @@ enum HeadlessSSHExecutor {
         // Keep channel setup and draining independent of UI actor load.
         @concurrent
         private static func pump(client: CancellationSSHClientBox, command: String, io: ShellCommandIO) async throws -> Int32 {
-            let (channel, stream) = try await client.client.executeCommandBidirectional(command)
-            let reads = SSHExecReadGate()
-            do {
-                try await channel.pipeline.addHandler(reads, position: .first).get()
-            } catch {
-                // A short command can close before installation. Its finite
-                // output and status are already in the stream.
-                if channel.isActive {
-                    channel.close(promise: nil)
-                    throw error
-                }
-            }
+            let (channel, stream, reads) = try await SSHExecReadGate.open(client, command: command)
 
             // A remote command can exit without ever reading its input.
             // Stop on exit-status, then join before releasing the shell cursor.
@@ -439,7 +428,9 @@ enum HeadlessSSHExecutor {
         // network.
         let resolved = config.cachedIP ?? config.host
         let connectHost: String
-        if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: resolved) {
+        if let ip = try await NetworkAddressUtils.requestedAddress(hostname: config.host, family: config.shellOptions.addressFamily) {
+            connectHost = ip
+        } else if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: resolved) {
             connectHost = cgnatIP
         } else {
             connectHost = resolved
@@ -624,14 +615,105 @@ enum HeadlessSSHExecutor {
     }
 }
 
-#if !targetEnvironment(macCatalyst) && !CHINA_BUILD
 /// Citadel uses an unbounded stream and may coalesce or split a read into
 /// several events. Count bytes in front of its handler, not events. With
 /// autoRead off, NIOSSH stops replenishing the remote window until we read
 /// again. At most one new delivery batch can queue behind a blocked sink.
-private nonisolated final class SSHExecReadGate: ChannelInboundHandler, @unchecked Sendable {
+nonisolated final class SSHExecReadGate: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = SSHChannelData
+    typealias Stream = (Channel, AsyncThrowingStream<ExecCommandOutput, Error>, SSHExecReadGate)
     private var pending = 0 // confined to the child channel's event loop
+
+    /// Install before hopping back to the UI actor, even when it is busy.
+    @concurrent
+    static func open(
+        _ client: CancellationSSHClientBox, command: String,
+        environment: [SSHChannelRequestEvent.EnvironmentRequest] = []
+    ) async throws -> Stream {
+        let (channel, stream) = try await client.client.executeCommandBidirectional(command, environment: environment)
+        let reads = SSHExecReadGate()
+        do {
+            try await channel.pipeline.addHandler(reads, position: .first).get()
+        } catch {
+            // Short commands can already have closed with finite output queued.
+            if channel.isActive {
+                channel.close(promise: nil)
+                throw error
+            }
+        }
+        return (channel, stream, reads)
+    }
+
+    /// Send a real SSH "shell" request without a preceding "pty-req".
+    /// Unlike Citadel's withTTY, expose the child channel for stdin EOF and
+    /// use the same read credit as exec, including for non-POSIX login shells.
+    @concurrent
+    static func openShell(
+        on transport: Channel, environment: [SSHChannelRequestEvent.EnvironmentRequest]
+    ) async throws -> Stream {
+        let reads = SSHExecReadGate()
+        let (events, output) = AsyncThrowingStream<ExecCommandOutput, Error>.makeStream()
+        let loop = transport.eventLoop
+        try Task.checkCancellation()
+        let promise = loop.makePromise(of: Channel.self)
+        let channel = try await withTaskCancellationHandler {
+            loop.execute {
+                guard let handler = try? transport.pipeline.syncOperations.handler(type: NIOSSHHandler.self) else {
+                    promise.fail(SSHError.channelCreationFailed)
+                    return
+                }
+                // Match Citadel's channel-open deadline. Closing the pending
+                // child also releases its channel ID when the peer never replies.
+                let timeout = loop.scheduleTask(in: .seconds(15)) { promise.fail(SSHError.connectionTimeout) }
+                promise.futureResult.whenComplete { _ in timeout.cancel() }
+                handler.createChannel(promise, channelType: .session) { child, _ in
+                    promise.futureResult.whenFailure { _ in child.close(promise: nil) }
+                    return child.setOption(ChannelOptions.allowRemoteHalfClosure, value: true).flatMap {
+                        child.pipeline.addHandlers(reads, ShellOutput(output))
+                    }
+                }
+            }
+            return try await promise.futureResult.get()
+        } onCancel: {
+            promise.fail(CancellationError())
+        }
+        do {
+            try Task.checkCancellation()
+            for request in environment { try await channel.triggerUserOutboundEvent(request) }
+            try await channel.triggerUserOutboundEvent(SSHChannelRequestEvent.ShellRequest(wantReply: true))
+            return (channel, events, reads)
+        } catch {
+            channel.close(promise: nil)
+            throw error
+        }
+    }
+
+    private final class ShellOutput: ChannelInboundHandler, @unchecked Sendable {
+        typealias InboundIn = SSHChannelData
+        let output: AsyncThrowingStream<ExecCommandOutput, Error>.Continuation
+
+        init(_ output: AsyncThrowingStream<ExecCommandOutput, Error>.Continuation) {
+            self.output = output
+        }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            let chunk = unwrapInboundIn(data)
+            if case .byteBuffer(let bytes) = chunk.data {
+                output.yield(chunk.type == .stdErr ? .stderr(bytes) : .stdout(bytes))
+            }
+        }
+
+        func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+            switch event {
+            case let status as SSHChannelRequestEvent.ExitStatus: output.yield(.exitStatus(status.exitStatus))
+            case is ChannelFailureEvent: output.finish(throwing: CitadelError.channelFailure)
+            default: context.fireUserInboundEventTriggered(event)
+            }
+        }
+
+        func errorCaught(context: ChannelHandlerContext, error: Error) { output.finish(throwing: error) }
+        func handlerRemoved(context: ChannelHandlerContext) { output.finish() }
+    }
 
     func handlerAdded(context: ChannelHandlerContext) {
         let channel = context.channel
@@ -663,4 +745,3 @@ private nonisolated final class SSHExecReadGate: ChannelInboundHandler, @uncheck
         }
     }
 }
-#endif

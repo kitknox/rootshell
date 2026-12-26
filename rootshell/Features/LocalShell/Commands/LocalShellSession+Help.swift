@@ -227,9 +227,23 @@ Use this after editing the file from a local shell or through a symlink in your 
         let examplesHeader = String(localized: "Examples:", comment: "Command help: examples section header")
 
         let helpText = """
-usage: ssh [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--herdr|--zmx] [--path] [-o option] destination [command]
+usage: ssh [-246AaGnNqTtv] [-p port] [-l user] [-i identity] [-J jump,...]
+           [-L spec] [-R spec] [-D [bind:]port] [-o option] [--] destination [command ...]
+       ssh -V | -Q query
 
 \(optionsHeader)
+  -4 / -6       Use IPv4 or IPv6 for a direct connection
+  -C            Request compression (currently falls back to uncompressed)
+  -V            Show the rootshell version
+  -Q help       List supported capability queries
+  -G            Print parsed connection settings without connecting
+  -q / -v       Suppress progress or print connection details (up to -vvv)
+  -t / -T       Request or disable a pseudo-terminal
+  -n            Send EOF instead of reading input for a remote command
+  -N            Forward ports without a shell (Ctrl-C to stop)
+  -L / -R       Forward [bind:]port:host:hostport locally or remotely
+  -D            Start a local SOCKS proxy on [bind:]port
+  -a            Disable agent forwarding
   -p port       \(String(localized: "Connect to this port (default: 22)", comment: "SSH help: -p option"))
   -l user       \(String(localized: "Log in as this user", comment: "SSH help: -l option"))
   -i identity   \(String(localized: "Use this key (matches saved key names)", comment: "SSH help: -i option"))
@@ -240,9 +254,12 @@ usage: ssh [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--he
   --herdr       \(String(localized: "Auto-start herdr on the remote host", comment: "SSH help: --herdr option"))
   --zmx         \(String(localized: "Auto-start zmx on the remote host", comment: "SSH help: --zmx option"))
   --path        \(String(localized: "Prepend Rootshell's PATH wrapper for remote exec commands", comment: "SSH help: --path option"))
-  -o option     \(String(localized: "Set SSH option (Port, User, ProxyJump, IdentityFile)", comment: "SSH help: -o option"))
+  -o option     Use Name=value or "Name value". Supported options include
+                HostName, Port, User, ProxyJump, IdentityFile, BatchMode,
+                ForwardAgent, RequestTTY, RemoteCommand and StdinNull
 
 \(destHeader)
+  ssh://[user@]host[:port]
   [user@]host[:port]    \(String(localized: "Standard format", comment: "SSH help: standard destination format"))
   [IPv6]:port           \(String(localized: "IPv6 with port", comment: "SSH help: IPv6 destination format"))
   command               \(String(localized: "Execute command on remote host instead of interactive shell", comment: "SSH help: remote command description"))
@@ -263,6 +280,8 @@ usage: ssh [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--he
   \(hssConfigure)
 
 \(examplesHeader)
+  ssh -G -o "User ops" alias
+  ssh -ND1080 user@host
   ssh user@host.example.com
   ssh -p 2222 admin@server
   ssh -i mykey user@host
@@ -304,23 +323,30 @@ usage: ssh [-p port] [-l user] [-i identity] [-J jumphost] [-A|-AA] [--tmux|--he
         let examplesHeader = String(localized: "Examples:", comment: "Command help: examples section header")
 
         let helpText = """
-usage: scp [-prqvC] [-P port] [-i identity] [-J jump_host] [-o option]
-           [-l limit] source ... target
+usage: scp [-246BprqsvV] [-P port] [-i identity] [-J jump_host] [-o option]
+           [-l limit] [-X option] [--] source ... target
 
 \(optionsHeader)
+  -4 / -6     Use IPv4 or IPv6 for a direct connection
+  -C          Request compression (currently falls back to uncompressed)
+  -V          Show the rootshell version
+  -B          Batch mode (disable interactive prompts)
+  -s          Use SFTP (default)
   -r          \(String(localized: "Recursively copy directories", comment: "SCP help: -r option"))
   -p          \(String(localized: "Preserve modification times and permissions", comment: "SCP help: -p option"))
   -q          \(String(localized: "Quiet mode (no progress)", comment: "SCP help: -q option"))
   -v          \(String(localized: "Verbose mode", comment: "SCP help: -v option"))
-  -C          \(String(localized: "Enable compression", comment: "SCP help: -C option"))
+  -X option   Set SFTP buffer=bytes (up to 256K) or nrequests=1..64
   -P port     \(String(localized: "Remote port (default: 22)", comment: "SCP help: -P option"))
   -i file     \(String(localized: "Identity file (matches saved key names)", comment: "SCP help: -i option"))
   -J host     \(String(localized: "Jump host (ProxyJump)", comment: "SCP help: -J option"))
   -o option   \(String(localized: "SSH option (Port, User, ProxyJump, IdentityFile)", comment: "SCP help: -o option"))
-  -l limit    \(String(localized: "Bandwidth limit in KB/s", comment: "SCP help: -l option"))
+  -l limit    \(String(localized: "Bandwidth limit in Kbit/s", comment: "SCP help: -l option"))
 
 \(fileSpecHeader)
   /local/path           \(String(localized: "Local file or directory", comment: "SCP help: local path"))
+  scp://[user@]host[:port]/path  Use // for an absolute path
+  user@[IPv6]:path
   user@host:path        \(String(localized: "Remote file or directory", comment: "SCP help: remote path"))
   host:path             \(String(localized: "Remote (uses current username)", comment: "SCP help: remote path no user"))
   'user@host:*.txt'     \(String(localized: "Remote with wildcard (quote to prevent local expansion)", comment: "SCP help: remote wildcard"))
