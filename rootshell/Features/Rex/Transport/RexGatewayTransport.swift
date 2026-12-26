@@ -15,6 +15,10 @@ import Foundation
 @MainActor
 enum RexGatewayTransport {
 
+    struct NotRunning: LocalizedError {
+        let errorDescription: String?
+    }
+
     /// Asks the host behind `gateway` about its server over an exec channel
     /// beside the shell; nothing is typed into the pane.
     static func locate(on gateway: Ghostty.TerminalView, autostart: Bool, kind: RexServerKind) async throws -> RexServerLocation.Answered {
@@ -39,7 +43,7 @@ enum RexGatewayTransport {
             throw RexError.incompatible(String(
                 localized: "\(kind.name) is not installed on this host.", comment: "Rex over SSH: no rex command on the host"))
         case .notRunning:
-            throw RexError.incompatible(autostart
+            throw NotRunning(errorDescription: autostart
                 ? String(localized: "The \(kind.name) server on this host did not start.",
                          comment: "Rex over SSH: server unavailable")
                 : String(localized: "The \(kind.name) server on this host is no longer running.",
@@ -57,12 +61,21 @@ enum RexGatewayTransport {
             throw RemoteExecProbe.ProbeError.unsupportedSession
             #endif
         }
-        // tssh keeps a stream through an outage and fails it only when its
-        // transport is rebuilt; a silence timeout would cut it short.
-        let silenceLimit: TimeInterval? = gateway.connectionConfig.isTrzsz ? nil : 110
-        return RexPipeTransport(isRemote: true, socketPath: path, silenceLimit: silenceLimit, dial: { [weak gateway] in
+        var transport = RexPipeTransport(isRemote: true, socketPath: path, dial: { [weak gateway] in
             guard let gateway else { throw RexError.closed }
             return try await RemoteExecProbe.openUnixSocket(path, on: gateway)
         })
+        if gateway.connectionConfig.isTrzsz {
+            // tssh keeps a stream through an outage and fails it only when
+            // its transport is rebuilt; a time limit would cut it short.
+            transport.silenceLimit = nil
+            transport.openTimeout = nil
+            transport.pingInterval = 45
+        } else if gateway.session is CitadelSSHSession {
+            // `RexGatewayWatch` tells a lost connection from a stuck stream.
+            transport.silenceLimit = nil
+            transport.pingInterval = 15
+        }
+        return transport
     }
 }

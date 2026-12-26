@@ -120,6 +120,9 @@ nonisolated final class NIOChannelBytePipe: AsyncBytePipe, @unchecked Sendable {
     }
 
     func close() async {
+        // On a dead link the channel closes only with its connection, and
+        // the reader must not wait for that.
+        finish()
         try? await channel.close()
     }
 

@@ -927,6 +927,7 @@ final class TerminalSessionController {
                 }
 
                 if let citadelSession = sshSession as? CitadelSSHSession {
+                    citadelSession.limitsHandshakeSilence = host.terminalHasTmuxController || host.terminalCarriesRex
                     citadelSession.onKeyboardInteractiveChallenge = { [weak self] challenge in
                         guard let self, let host = self.host else { return nil }
                         return await host.terminalHandleKeyboardInteractive(challenge)

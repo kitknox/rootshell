@@ -236,11 +236,34 @@ final class RexController {
     /// The attempt under way, if any; a second resume signal must not
     /// restart it. One that failed moved `generation` on and no longer counts.
     @ObservationIgnored private var connectingGeneration: UUID?
-    private var isConnecting: Bool { connectingGeneration != nil && connectingGeneration == generation }
+    @ObservationIgnored private var attemptStartedAt = ContinuousClock.now
+    @ObservationIgnored private var attemptLimit: Task<Void, Never>?
+    /// The server was not at its last socket path: ask the host again.
+    @ObservationIgnored private var needsLookup = false
+    @ObservationIgnored private var dialsKnownPath = false
+    var isConnecting: Bool { connectingGeneration != nil && connectingGeneration == generation }
     /// Distinguishes a late callback from an earlier connection.
     @ObservationIgnored private(set) var generation = UUID()
     /// When the current control connection opened; restarts on reconnect.
     @ObservationIgnored private(set) var controlOpenedAt: Date?
+
+    // The connection under a terminal gateway.
+
+    private enum GatewayState { case up, down, gaveUp }
+    /// While it is down its pane dials, and there is nothing to dial over.
+    @ObservationIgnored private var gatewayState = GatewayState.up
+    @ObservationIgnored private var gatewayAttemptAt = ContinuousClock.now
+    /// The pane's session the current connection or attempt runs over.
+    @ObservationIgnored private weak var servedSession: AnyObject?
+    /// The server answered over the pane's current session.
+    @ObservationIgnored private(set) var gatewayWasWorking = false
+    @ObservationIgnored private var gatewayWatch: RexGatewayWatch?
+    /// The plain SSH session that carries this, if one does.
+    var carrier: CitadelSSHSession? { gatewayTerminal?.session as? CitadelSSHSession }
+    /// Since when the server owes an answer: to an attempt to connect, or on
+    /// the open connection.
+    var waitingSince: ContinuousClock.Instant? { isConnecting ? attemptStartedAt : channel?.waitingSince }
+
     /// Tells a Connection Info request from a later controller on the same pane.
     @ObservationIgnored let connectionInfoID = UUID()
 
@@ -458,6 +481,9 @@ final class RexController {
         didEnd = true
         updateGatewayTabVisibility()
         link.confirm()
+        gatewayWatch?.stop()
+        gatewayWatch = nil
+        attemptLimit?.cancel()
         tabsModel?.finishProjectionRestore(owner: gatewayUUID)
         generation = UUID()
         resetSessionRequests()
@@ -499,8 +525,10 @@ final class RexController {
     private func installLifecycleObservers() {
         let center = NotificationCenter.default
         connectivityCancellable = NetworkReachabilityMonitor.shared.connectivityRestored
+            .merge(with: NetworkReachabilityMonitor.shared.networkPathUpdated)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.linkDidReturn() }
+            .sink { [weak self] in self?.networkPathDidChange() }
+        if gatewayTerminal != nil { gatewayWatch = RexGatewayWatch(controller: self) }
         lifecycleObservers.append(center.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -534,6 +562,12 @@ final class RexController {
         guard !didEnd, !Ghostty.isAppBackgroundedAtomic else { return }
         let resuming = awaitsResume
         awaitsResume = false
+        guard gatewayState == .up else {
+            // The pane's own reconnect resumes with the app.
+            if resuming, gatewayState == .down { link.suspect(.reconnecting, resuming: true) }
+            return
+        }
+        if resuming { gatewayWatch?.check(.returned) }
         switch phase {
         case .reconnecting:
             // Coming back to the app is not the user asking for a server.
@@ -554,20 +588,114 @@ final class RexController {
         }
     }
 
-    /// The network is back, or the terminal pane's session was replaced: what
-    /// carries this works again, so the backoff has nothing to wait for.
-    func linkDidReturn() {
-        guard !didEnd, case .reconnecting = phase else { return }
+    /// The network is back or is another one. A backoff has nothing left to
+    /// wait for, and what looks connected may not be any more.
+    private func networkPathDidChange() {
+        guard !didEnd, !Ghostty.isAppBackgroundedAtomic else { return }
+        guard gatewayState == .up else {
+            hurryGateway()
+            return
+        }
+        gatewayWatch?.check(.pathChanged)
+        switch phase {
+        case .reconnecting where !isConnecting || gatewayTerminal == nil:
+            reconnectAttempt = 0
+            reconnectNow()
+        case .connected where gatewayTerminal == nil && !endpoint.isLocal:
+            verifyConnection(timeout: .seconds(10))
+        default:
+            break
+        }
+    }
+
+    private func hurryGateway() {
+        guard let gatewayTerminal, let manager = gatewayTerminal.reconnectionManager else { return }
+        switch manager.state {
+        case .manualReconnectRequired where manager.config.enabled:
+            manager.manualReconnect(immediate: true)
+        case .waitingToReconnect:
+            manager.triggerImmediateRetry()
+        case .reconnecting:
+            // One that hears nothing is likely stuck on the old route. Path
+            // changes come in bursts, so a young one gets its chance.
+            let heard = max(gatewayAttemptAt, carrier?.lastReceived ?? gatewayAttemptAt)
+            guard let carrier, !carrier.mayAwaitUser, heard.duration(to: .now) > .seconds(3) else { return }
+            gatewayAttemptAt = .now
+            manager.triggerImmediateRetry(abortInFlight: true)
+        default:
+            break
+        }
+    }
+
+    /// The terminal pane's connection changed state. Its pane dials again;
+    /// what rode on it follows once there is a new one.
+    func gatewayReconnectionChanged(_ state: ReconnectionManager.State) {
+        guard !didEnd, gatewayTerminal != nil else { return }
+        switch state {
+        case .disconnected, .waitingToReconnect, .reconnecting:
+            if case .reconnecting = state { gatewayAttemptAt = .now }
+            guard gatewayState != .down, !endIfStoppingServer() else { return }
+            gatewayState = .down
+            leaveGateway()
+            phase = .reconnecting(ReconnectionManager.DisconnectReason.networkLost.description)
+            tabsModel?.revealRestoringGateway(owner: gatewayUUID)
+        case .connected:
+            gatewayDidReconnect()
+        case .manualReconnectRequired, .failed, .idle:
+            guard gatewayState == .down else { return }
+            gatewayState = .gaveUp
+            var reason = String(localized: "The SSH connection could not be restored.")
+            if case .failed(let message) = state { reason = message }
+            fail(reason)
+        }
+    }
+
+    private func leaveGateway() {
+        generation = UUID()
+        connectTask?.cancel()
+        reconnectTask?.cancel()
+        dropConnection()
+        stopStreams()
+    }
+
+    /// The terminal pane's connection is lost and, with auto-reconnect off,
+    /// only the user has it dialed again.
+    func gatewayWentSilent() {
+        guard !didEnd, gatewayState == .up, !endIfStoppingServer() else { return }
+        gatewayState = .gaveUp
+        leaveGateway()
+        fail(String(localized: "The server no longer answers over SSH."))
+    }
+
+    /// It was only slow after all.
+    func gatewayAnswered() {
+        guard !didEnd, gatewayState == .gaveUp else { return }
+        gatewayState = .up
+        phase = .connecting
+        reconnectNow()
+    }
+
+    /// The terminal pane has a session that can carry this. Told once when
+    /// it is logged in and again when its shell is ready.
+    func gatewayDidReconnect() {
+        guard !didEnd, let session = gatewayTerminal?.session else { return }
+        gatewayState = .up
+        if servedSession === (session as AnyObject) {
+            guard case .reconnecting = phase, !isConnecting else { return }
+        } else {
+            gatewayWasWorking = false
+        }
         reconnectAttempt = 0
         reconnectNow()
     }
 
-    private func verifyConnection() {
+    private func verifyConnection(timeout: Duration = .seconds(5)) {
         guard isActive, let channel else { return }
+        channel.probe()
         link.verify(isCurrent: { [weak self] in self?.isActive == true && self?.channel === channel }) { [weak self] in
             do {
                 _ = try await channel.request(
-                    "server.status", RexEmptyPayload(), as: RexServerStatus.self, timeout: .seconds(5))
+                    "server.status", RexEmptyPayload(), as: RexServerStatus.self, timeout: timeout)
                 return .answered
             } catch RexError.timedOut {
                 // Over a pane's own connection a new stream would wait on
@@ -593,8 +721,38 @@ final class RexController {
         // Nothing of an earlier attempt keeps running beside this one.
         dropConnection()
         connectingGeneration = generation
+        attemptStartedAt = .now
+        servedSession = gatewayTerminal?.session as AnyObject?
         connectTask = Task { [weak self] in
             await self?.performConnect(generation: generation)
+        }
+        limitAttempt(generation: generation)
+    }
+
+    /// An attempt over a pane's connection has steps that never end by
+    /// themselves once that connection is dead or the server is stuck.
+    private func limitAttempt(generation: UUID) {
+        attemptLimit?.cancel()
+        guard gatewayTerminal != nil else { return }
+        var remaining = mayStartServer ? 30.0 : min(max(15, 20 * (carrier?.roundTrip ?? 0)), 30)
+        // Seconds in which the connection itself brings something do not
+        // count: many sessions take a slow link a while.
+        attemptLimit = Task { [weak self] in
+            while remaining > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.generation == generation, self.isConnecting else { return }
+                // tssh delivers what is in flight once it has contact again.
+                let trzsz = TmuxController.gatewayTrzszSession(for: self.gatewayTerminal?.session)
+                let isReceiving = (self.channel?.lastHeard).map { $0.duration(to: .now) < .seconds(2) } ?? false
+                if trzsz?.state.isConnected != false, !isReceiving { remaining -= 1 }
+            }
+            guard let self else { return }
+            // Something listens at that path without answering. A connection
+            // that brought nothing says nothing about the path.
+            if self.dialsKnownPath, self.carrier == nil || (self.carrier?.lastReceived).map({ $0 > self.attemptStartedAt }) == true {
+                self.needsLookup = true
+            }
+            self.attemptFailed(RexError.timedOut(method: "the connection"))
         }
     }
 
@@ -609,8 +767,8 @@ final class RexController {
     }
 
     /// Closes the control connection and what carries it, leaving the
-    /// controller to connect again. Call once `generation` has moved on, so
-    /// the close is not mistaken for a lost link.
+    /// controller to connect again. Call once `generation` has moved on or
+    /// the connection has ended, so the close is not mistaken for a lost link.
     private func dropConnection() {
         resetSessionRequests()
         let channel = self.channel
@@ -633,7 +791,12 @@ final class RexController {
         guard !didEnd else { return }
         discoveryPath = nil
         mayStartServer = true
-        reconnectNow()
+        if gatewayState == .up {
+            if case .failed = phase { phase = .connecting }
+            reconnectNow()
+        } else {
+            gatewayTerminal?.manualReconnect()
+        }
     }
 
     private func reconnectNow() {
@@ -662,6 +825,7 @@ final class RexController {
     private func performConnect(generation: UUID) async {
         defer { if connectingGeneration == generation { connectingGeneration = nil } }
         let wasConnected = clientID != nil
+        dialsKnownPath = false
         do {
             let transport: any RexTransport
             if case .gateway(let host, let key, let kind, let socket) = endpoint {
@@ -675,6 +839,10 @@ final class RexController {
                 let path: String
                 if let pinned = hostLabel == nil ? discoveryPath : socket {
                     path = pinned
+                } else if let socket, wasConnected, !mayStartServer, !needsLookup {
+                    // It rarely moves, and asking costs a login shell.
+                    path = socket
+                    dialsKnownPath = true
                 } else {
                     path = try await RexGatewayTransport.resolvePath(
                         for: gatewayTerminal, autostart: mayStartServer, kind: kind ?? .rex)
@@ -699,7 +867,8 @@ final class RexController {
             do {
                 let socket = try await transport.openSocket(path: "/api/control", subprotocol: Rex.controlSubprotocol)
                 channel = try await RexControlChannel.open(
-                    socket: socket, hello: hello, silenceLimit: transport.silenceLimit
+                    socket: socket, hello: hello, timeout: transport.openTimeout,
+                    pingInterval: transport.pingInterval, silenceLimit: transport.silenceLimit
                 ) { [weak self] error in
                     Task { @MainActor [weak self] in self?.channelDidClose(error, generation: generation) }
                 }
@@ -733,6 +902,8 @@ final class RexController {
             guard self.generation == generation, !didEnd else { return }
             let status = boot.value.serverStatus
             discoveryPath = nil
+            needsLookup = false
+            gatewayWasWorking = true
             if instanceID != status.instanceId {
                 serverKind = endpoint.serverKind
                 serverName = endpoint.displayName
@@ -799,11 +970,8 @@ final class RexController {
             if alwaysJoinAllSessions { joinAllSessions() }
         } catch {
             guard self.generation == generation, !didEnd else { return }
-            // The control connection can be healthy when only the bootstrap
-            // failed: it and its transport end with the attempt.
-            self.generation = UUID()
-            dropConnection()
-            connectionFailed(error)
+            if dialsKnownPath { needsLookup = true }
+            attemptFailed(error)
         }
     }
 
@@ -856,45 +1024,56 @@ final class RexController {
     private func channelDidClose(_ error: Error, generation: UUID) {
         guard self.generation == generation, !didEnd else { return }
         Self.logger.info("rex control channel closed: \(String(describing: error), privacy: .public)")
-        if isStoppingServer {
-            disconnect()
-            return
-        }
-        channel = nil
-        resetSessionRequests()
-        input.channelClosed()
-        focusGate.connectionClosed()
-        keymap.cancel()
-        prompts.endAll()
-        relayGrants.removeAll()
+        if endIfStoppingServer() { return }
+        dropConnection()
+        stopStreams()
+        scheduleReconnect(reason: Self.describe(error))
+    }
+
+    /// However the connection is lost while the server is being stopped, it
+    /// ends there: another one could start the server again.
+    private func endIfStoppingServer() -> Bool {
+        guard isStoppingServer else { return false }
+        disconnect()
+        return true
+    }
+
+    private func stopStreams() {
         for stream in blockStreams.values { stream.stop(end: false) }
         blockStreams.removeAll()
         for session in paneSessions.values {
             session.isStreamLive = false
         }
         refreshPanePredictions()
-        let transport = self.transport
-        self.transport = nil
-        Task { await transport?.shutdown() }
-        scheduleReconnect(reason: Self.describe(error))
     }
 
-    private func connectionFailed(_ error: Error) {
+    /// No retry is coming: held input would land much later.
+    private func fail(_ message: String) {
+        input.reset()
+        focusGate.discardHeld()
+        phase = .failed(message)
+        tabsModel?.finishProjectionRestore(owner: gatewayUUID)
+    }
+
+    private func attemptFailed(_ error: Error) {
+        // The control connection can be healthy when only the bootstrap
+        // failed: it and its transport end with the attempt.
+        generation = UUID()
+        connectTask?.cancel()
+        dropConnection()
         let message = Self.describe(error)
         Self.logger.error("rex connect failed: \(message, privacy: .public)")
-        if Self.isFinal(error) {
-            // No retry is coming: held input would land much later.
-            input.reset()
-            focusGate.discardHeld()
-            phase = .failed(message)
-            tabsModel?.finishProjectionRestore(owner: gatewayUUID)
+        if isFinal(error) {
+            fail(message)
             return
         }
         scheduleReconnect(reason: message)
     }
 
     /// Retrying cannot help until something changes.
-    private static func isFinal(_ error: Error) -> Bool {
+    private func isFinal(_ error: Error) -> Bool {
+        // A server that was just there may be restarting.
+        if error is RexGatewayTransport.NotRunning { return clientID == nil || reconnectAttempt >= 5 }
         if case RexError.incompatible = error { return true }
         if case RexError.refused(let status, _) = error, status == 403 { return true }
         if case RexPairingError.notPaired = error { return true }
@@ -905,6 +1084,7 @@ final class RexController {
         guard !didEnd else { return }
         phase = .reconnecting(reason)
         tabsModel?.revealRestoringGateway(owner: gatewayUUID)
+        guard gatewayState == .up else { return }
         reconnectAttempt += 1
         let delay = min(30.0, pow(2.0, Double(min(reconnectAttempt, 5)) - 1))
         reconnectTask?.cancel()

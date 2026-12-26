@@ -524,3 +524,197 @@ nonisolated struct RexTicketResult: Decodable, Sendable {
     let ticket: String
     let expiresInMs: Int
 }
+
+/// When the SSH connection carrying a Rex connection counts as lost. A dead
+/// one can look open for many minutes; a slow one can say nothing for longer
+/// than a new one takes. Times are in seconds.
+nonisolated struct RexLinkPolicy: Sendable {
+    enum Occasion: Sendable {
+        /// The app came back from a suspension.
+        case returned
+        /// Another network, route or interface.
+        case pathChanged
+        case inUse
+    }
+
+    enum Action: Equatable, Sendable {
+        case wait
+        /// SSH answers, so only the stream over it is stuck.
+        case reopenStream
+        case redial
+    }
+
+    /// How long the server may lag behind an SSH connection that answers.
+    static let streamGrace: TimeInterval = 10
+    /// Redials that follow each other this closely, again and again, mean
+    /// redialing is not the cure. One alone may be the next network change.
+    private static let relapse: TimeInterval = 300
+
+    private var redials = 0
+    private var lastRedial: ContinuousClock.Instant?
+
+    mutating func noteRedial(at now: ContinuousClock.Instant) {
+        if let lastRedial, lastRedial.duration(to: now) < .seconds(Self.relapse) { redials += 1 } else { redials = 1 }
+        lastRedial = now
+    }
+
+    /// How much silence means the connection is gone. In use, a short one is
+    /// as likely a bad link, which redialing makes worse, over and over.
+    func limit(on occasion: Occasion, roundTrip: TimeInterval?, at now: ContinuousClock.Instant) -> TimeInterval {
+        let roundTrip = roundTrip ?? 0
+        let (base, ceiling) = switch occasion {
+        case .returned: (min(max(3, 10 * roundTrip), 15), 15.0)
+        case .pathChanged: (min(max(5, 10 * roundTrip), 15), 30.0)
+        case .inUse: (min(max(20, 20 * roundTrip), 60), 120.0)
+        }
+        guard let lastRedial, lastRedial.duration(to: now) < .seconds(Self.relapse) else { return base }
+        return min(base * Double(1 << min(redials - 1, 6)), ceiling)
+    }
+
+    /// Something has been waiting for an answer for `waiting` seconds. In that
+    /// time nothing at all has arrived for `silence`, and nothing on the
+    /// stream for `streamSilence`. `sshAnswered` is how long ago SSH answered
+    /// a question asked after the wait began.
+    func action(
+        on occasion: Occasion, waiting: TimeInterval, silence: TimeInterval, streamSilence: TimeInterval,
+        sshAnswered: TimeInterval?, roundTrip: TimeInterval?, at now: ContinuousClock.Instant
+    ) -> Action {
+        if min(waiting, silence) >= limit(on: occasion, roundTrip: roundTrip, at: now) { return .redial }
+        if let sshAnswered, min(sshAnswered, streamSilence) >= Self.streamGrace { return .reopenStream }
+        return .wait
+    }
+}
+
+/// What `RexGatewayWatch` knows of a connection, and what it makes of it.
+nonisolated struct RexLinkWatch: Sendable {
+    typealias Instant = ContinuousClock.Instant
+
+    /// What can be seen at one moment.
+    struct Sight: Sendable {
+        let now: Instant
+        /// Since when the server owes an answer, on an open stream or to an
+        /// attempt to connect.
+        var waitingSince: Instant?
+        var isStream = false
+        /// When the stream last brought anything; nil while its reader is
+        /// busy with what came.
+        var streamHeard: Instant?
+        /// When the SSH connection last brought anything, on any channel.
+        var sshHeard: Instant?
+        var roundTrip: TimeInterval?
+    }
+
+    enum Step: Equatable, Sendable {
+        /// Ask SSH itself for an answer.
+        case ask
+        case showWaiting, hideWaiting
+        case reopenStream, redial
+        /// A connection given up on has come back by itself.
+        case resume
+    }
+
+    private struct Question: Sendable {
+        let asked: Instant
+        var answered: Instant?
+    }
+
+    private var policy = RexLinkPolicy()
+    private var occasion = RexLinkPolicy.Occasion.inUse
+    /// Waits and silences count from here at the earliest.
+    private var since: Instant
+    private var question: Question?
+    /// Kept across connections: a new one has not measured its own yet.
+    private var roundTrip: TimeInterval?
+    private var showsWaiting = false
+    private var abandonedAt: Instant?
+
+    /// The pill has a grace of its own on top.
+    static let showAfter: TimeInterval = 3.5
+    /// An answer this late is worth asking SSH itself.
+    static let askAfter: TimeInterval = 2
+
+    init(at now: Instant) { since = now }
+
+    var awaitsSSH: Bool { question != nil && question?.answered == nil }
+
+    /// Another connection, or none: nothing known of the last one applies.
+    mutating func startOver(at now: Instant) {
+        since = now
+        question = nil
+        occasion = .inUse
+        showsWaiting = false
+        abandonedAt = nil
+    }
+
+    /// Nothing could have arrived until now.
+    mutating func wasSuspended(at now: Instant) { since = now }
+
+    /// Something happened that connections often do not survive. True if it
+    /// is worth asking SSH about.
+    mutating func check(_ occasion: RexLinkPolicy.Occasion, at now: Instant) -> Bool {
+        // Coming back often finds another network too: one question will do.
+        if occasion == .pathChanged, self.occasion == .returned, awaitsSSH { return false }
+        since = now
+        self.occasion = occasion
+        return true
+    }
+
+    mutating func asked(at now: Instant) { question = Question(asked: now) }
+
+    mutating func answered(askedAt asked: Instant, at now: Instant) {
+        guard question?.asked == asked else { return }
+        question?.answered = now
+        if since <= asked { roundTrip = asked.duration(to: now) / .seconds(1) }
+        occasion = .inUse
+    }
+
+    /// Nobody will dial a connection given up on: it is the user's to dial
+    /// again, or the server's to answer late.
+    mutating func abandoned(at now: Instant) { abandonedAt = now }
+
+    mutating func look(_ sight: Sight) -> [Step] {
+        let now = sight.now
+        func seconds(from start: Instant) -> TimeInterval { start.duration(to: now) / .seconds(1) }
+        if let abandonedAt {
+            guard let heard = sight.sshHeard, heard > abandonedAt else { return [] }
+            startOver(at: now)
+            return [.resume]
+        }
+        let owedBySSH = question.flatMap { $0.answered == nil ? $0.asked : nil }
+        guard let began = [sight.waitingSince, owedBySSH].compactMap({ $0 }).min() else {
+            defer { showsWaiting = false }
+            return showsWaiting ? [.hideWaiting] : []
+        }
+        let isStream = sight.isStream && sight.waitingSince != nil
+        // The answer may be in what the reader is busy with.
+        if isStream, sight.streamHeard == nil { return [] }
+        var steps: [Step] = []
+        let from = max(began, since)
+        let waiting = seconds(from: from)
+        let streamSilence = seconds(from: max(from, sight.streamHeard ?? from))
+        if waiting >= Self.askAfter, !awaitsSSH, question.map({ $0.asked < from }) ?? true { steps.append(.ask) }
+        if isStream, streamSilence >= Self.showAfter, !showsWaiting {
+            showsWaiting = true
+            steps.append(.showWaiting)
+        }
+        var sshAnswered: TimeInterval?
+        if isStream, let question, question.asked >= from { sshAnswered = question.answered.map(seconds) }
+        switch policy.action(
+            on: occasion, waiting: waiting, silence: seconds(from: max(from, sight.sshHeard ?? from)),
+            streamSilence: streamSilence, sshAnswered: sshAnswered,
+            roundTrip: [sight.roundTrip, roundTrip].compactMap { $0 }.max(), at: now) {
+        case .wait:
+            break
+        case .reopenStream:
+            since = now
+            // The pill tells of the new connection from here on.
+            showsWaiting = false
+            steps.append(.reopenStream)
+        case .redial:
+            policy.noteRedial(at: now)
+            startOver(at: now)
+            steps = [.redial]
+        }
+        return steps
+    }
+}

@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import os
 
 nonisolated enum RexDataStreamError: Error, Equatable {
     /// The server refused the handshake; `reason` is its one-byte code.
@@ -29,6 +30,18 @@ nonisolated enum RexDataStreamError: Error, Equatable {
         case .blockClosed: return false
         }
     }
+
+    /// The server's own refusals, and streams that cannot be read: trying
+    /// again soon brings the same. Anything else is the way there, which can
+    /// come back.
+    static func isLikelyToRepeat(_ error: Error) -> Bool {
+        switch error {
+        case let error as RexDataStreamError: !error.canRestart
+        case is RexRemoteError, RexError.malformed, RexError.incompatible, RexError.refused,
+             RexWebSocketError.handshake, RexWebSocketError.tooLarge, RexWebSocketError.protocolViolation: true
+        default: false
+        }
+    }
 }
 
 nonisolated final class RexDataStream: @unchecked Sendable {
@@ -39,6 +52,7 @@ nonisolated final class RexDataStream: @unchecked Sendable {
     let resumeToken: Data
     /// How long the server keeps a dropped stream for a resume.
     let keepInterval: Duration
+    private let pinger = OSAllocatedUnfairLock<RexPinger?>(initialState: nil)
 
     private init(socket: any RexSocket, welcome: Data) throws {
         guard welcome.count == 32, welcome[welcome.startIndex] == 0x81 else {
@@ -74,13 +88,8 @@ nonisolated final class RexDataStream: @unchecked Sendable {
         let socket = try await transport.openSocket(path: "/api/data", subprotocol: subprotocol)
         socket.send(binary: hello)
         do {
-            // A peer that stalls before its answer must not hold a cancelled transfer.
-            let reply = try await withTaskCancellationHandler {
-                try await socket.receive()
-            } onCancel: {
-                socket.abort()
-            }
-            guard case .binary(let answer) = reply, let first = answer.first else {
+            guard case .binary(let answer) = try await socket.receiveReply(within: transport.openTimeout),
+                  let first = answer.first else {
                 throw RexError.malformed("data handshake answer")
             }
             if first == 0x82 {
@@ -105,6 +114,17 @@ nonisolated final class RexDataStream: @unchecked Sendable {
             throw Self.translate(error)
         }
     }
+
+    /// Watches the connection from now on. One that leaves a ping unanswered
+    /// with nothing else arriving for `limit` seconds is dropped, which
+    /// `next` reports as an interruption.
+    func keepAlive(every interval: TimeInterval, limit: TimeInterval) {
+        let watch = RexPinger(socket: socket, every: interval, limit: limit) { [socket] in socket.abort() }
+        pinger.withLock { $0 = watch }
+    }
+
+    /// Something suggests the connection may be gone.
+    func probe() { pinger.withLock { $0 }?.askIfDue() }
 
     /// Calls back once everything the server had sent when it got this has
     /// been returned by `next`.
@@ -145,11 +165,13 @@ nonisolated final class RexDataStream: @unchecked Sendable {
 
     /// Ends the stream on the server.
     func end() {
+        pinger.withLock { $0 }?.stop()
         socket.close(code: 1000)
     }
 
     /// Leaves the stream waiting for a resume.
     func drop() {
+        pinger.withLock { $0 }?.stop()
         socket.abort()
     }
 

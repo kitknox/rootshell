@@ -137,14 +137,23 @@ nonisolated enum RexInbound {
             guard let id = object["id"] as? String else { throw RexError.malformed("response without an id") }
             let seq = (object["seq"] as? NSNumber)?.intValue ?? 0
             if let error = object["error"] as? [String: Any] {
-                let remote = try Rex.decoder.decode(RexRemoteError.self, from: Self.json(error))
+                // A refusal in an unknown shape is still this request's answer.
+                let remote = (try? Rex.decoder.decode(RexRemoteError.self, from: Self.json(error))) ?? RexRemoteError(
+                    code: error["code"] as? String ?? "unknown",
+                    message: error["message"] as? String ?? "The server refused the request",
+                    status: (error["status"] as? NSNumber)?.intValue ?? 500)
                 return .response(id: id, seq: seq, result: .failure(remote))
             }
             return .response(id: id, seq: seq, result: .success(try Self.json(object["payload"] ?? [String: Any]())))
         case "event":
             let seq = (object["seq"] as? NSNumber)?.intValue ?? 0
             guard let payload = object["payload"] as? [String: Any] else { return .unknown }
-            return .event(seq: seq, try RexEvent(envelope: payload))
+            if let event = try? RexEvent(envelope: payload) { return .event(seq: seq, event) }
+            // One that cannot be read must not end the connection. It counts
+            // as lost, which has its session read again.
+            return .event(seq: seq, .dropped(
+                eventType: payload["type"] as? String ?? "",
+                sessionID: (payload["payload"] as? [String: Any])?["session_id"] as? String, blockID: nil))
         default:
             return .unknown
         }

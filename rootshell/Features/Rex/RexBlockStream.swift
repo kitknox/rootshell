@@ -132,6 +132,8 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
             return stream
         }
         if let stream { prove(sentAt, on: stream) }
+        // Typing got through elsewhere, so this connection should answer too.
+        state.withLock { $0.stream }?.probe()
     }
 
     private func prove(_ sentAt: UInt64, on stream: RexDataStream) {
@@ -158,12 +160,19 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
         // `received` counts every byte the socket delivered, including what
         // is still held (part of the snapshot, the start of a message), so a
         // resume continues with the same snapshot and the same parser.
-        var resume: (
+        typealias Resume = (
             token: Data, received: UInt64, nonce: UInt64, parser: RexTerminalStreamParser,
             snapshot: Snapshot?, proven: Bool, until: Date
-        )?
+        )
+        var resume: Resume?
+        /// Failures that are likely to repeat: they end the stream.
         var failures = 0
+        /// Connections in a row that did not last. The network is not the
+        /// stream's fault, so these only slow the next try down.
+        var drops = 0
         while !isStopped {
+            var resuming: Resume?
+            var openedAt: ContinuousClock.Instant?
             do {
                 let stream: RexDataStream
                 var parser: RexTerminalStreamParser
@@ -173,7 +182,9 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                 let startsOver: Bool
                 if let pending = resume, pending.until > Date() {
                     resume = nil
+                    resuming = pending
                     stream = try await RexDataStream.resume(transport: transport, token: pending.token, received: pending.received)
+                    resuming = nil
                     if stream.nonce == pending.nonce {
                         parser = pending.parser
                     } else if pending.snapshot == nil, pending.parser.isBetweenMessages {
@@ -218,6 +229,9 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                     stream.drop()
                     return
                 }
+                openedAt = .now
+                // A reader held up here is not silence: only a wait for bytes is.
+                if transport.openTimeout != nil { stream.keepAlive(every: 30, limit: 30) }
                 if let unproven { prove(unproven, on: stream) }
                 // A stream has proved itself once its snapshot is in: one the
                 // socket cannot carry fails the same way every time, resumed
@@ -259,19 +273,28 @@ nonisolated final class RexBlockStream: @unchecked Sendable {
                 emit(.ended(nil))
                 return
             } catch let error as RexDataStreamError where error.canRestart {
-                // A new ticket starts the stream over, snapshot first.
+                // A new ticket starts the stream over, snapshot first. If the
+                // link broke before the server answered, the old one still counts.
+                if error == .interrupted { resume = resuming }
             } catch is CancellationError {
                 return
             } catch {
                 guard !isStopped else { return }
-                failures += 1
-                if failures >= 5 {
-                    emit(.ended((error as? LocalizedError)?.errorDescription ?? (error as NSError).localizedDescription))
-                    return
+                if RexDataStreamError.isLikelyToRepeat(error) {
+                    failures += 1
+                    if failures >= 5 {
+                        emit(.ended((error as? LocalizedError)?.errorDescription ?? (error as NSError).localizedDescription))
+                        return
+                    }
+                } else {
+                    // The server never answered: what it kept is still there.
+                    resume = resuming
                 }
             }
             guard !isStopped else { return }
-            try? await Task.sleep(for: .milliseconds(failures == 0 ? 100 : min(4000, 250 << failures)))
+            if let openedAt, openedAt.duration(to: .now) > .seconds(10) { drops = 0 }
+            try? await Task.sleep(for: .milliseconds(min(8000, 100 << max(drops, failures))))
+            drops = min(drops + 1, 7)
         }
     }
 

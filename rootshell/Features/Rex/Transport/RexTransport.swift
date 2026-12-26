@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import os
 
 nonisolated protocol RexTransport: Sendable {
     /// Opens a WebSocket at `path` on the server's HTTP endpoint.
@@ -25,6 +26,12 @@ nonisolated protocol RexTransport: Sendable {
     /// as lost. Nil when what carries it outlasts an outage on its own.
     var silenceLimit: TimeInterval? { get }
 
+    /// How often the control connection is asked for a sign of life.
+    var pingInterval: TimeInterval { get }
+
+    /// How long opening one connection may take, handshakes included.
+    var openTimeout: TimeInterval? { get }
+
     /// Tears down whatever carries the sockets. Idempotent.
     func shutdown() async
 }
@@ -32,7 +39,62 @@ nonisolated protocol RexTransport: Sendable {
 nonisolated extension RexTransport {
     func shutdown() async {}
     var socketPath: String? { nil }
-    var silenceLimit: TimeInterval? { 110 }
+    var silenceLimit: TimeInterval? { 60 }
+    var pingInterval: TimeInterval { 25 }
+    var openTimeout: TimeInterval? { 30 }
+}
+
+private nonisolated struct RexBoundedState<T> {
+    var waiter: CheckedContinuation<T, Error>?
+    /// Set once; what came before anyone waited is kept here.
+    var result: Result<T, Error>?
+}
+
+/// Runs `work`, but waits for it no longer than `seconds`, nor once the
+/// caller is cancelled: opening a channel on a dead link heeds neither. What
+/// it still brings then goes to `discard`.
+nonisolated func rexBounded<T: Sendable>(
+    _ seconds: TimeInterval?,
+    discard: @escaping @Sendable (T) -> Void,
+    _ work: @escaping @Sendable () async throws -> T
+) async throws -> T {
+    let state = OSAllocatedUnfairLock(uncheckedState: RexBoundedState<T>())
+    /// False if the wait had already ended some other way.
+    @Sendable func finish(_ result: Result<T, Error>) -> Bool {
+        let (isFirst, waiter) = state.withLockUnchecked { state -> (Bool, CheckedContinuation<T, Error>?) in
+            guard state.result == nil else { return (false, nil) }
+            state.result = result
+            return (true, state.waiter)
+        }
+        waiter?.resume(with: result)
+        return isFirst
+    }
+    let task = Task.detached {
+        do {
+            let value = try await work()
+            if !finish(.success(value)) { discard(value) }
+        } catch {
+            _ = finish(.failure(error))
+        }
+    }
+    let limit = seconds.map { seconds in
+        Task.detached {
+            try await Task.sleep(for: .seconds(seconds))
+            if finish(.failure(RexError.timedOut(method: "the connection"))) { task.cancel() }
+        }
+    }
+    defer { limit?.cancel() }
+    return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+            let result = state.withLockUnchecked { state -> Result<T, Error>? in
+                state.waiter = continuation
+                return state.result
+            }
+            if let result { continuation.resume(with: result) }
+        }
+    } onCancel: {
+        if finish(.failure(CancellationError())) { task.cancel() }
+    }
 }
 
 /// A transport whose connections are plain byte streams: a unix socket, an
@@ -42,17 +104,26 @@ nonisolated struct RexPipeTransport: RexTransport {
     /// Over a socket or tunnel the server accepts any host name.
     var host = "rex"
     var socketPath: String?
-    var silenceLimit: TimeInterval? = 110
+    var silenceLimit: TimeInterval? = 60
+    var pingInterval: TimeInterval = 25
+    var openTimeout: TimeInterval? = 30
+    /// `dial` has time limits of its own, as when it tries several relays in
+    /// turn; `openTimeout` then covers only the handshake after it.
+    var dialLimitsItself = false
     let dial: @Sendable () async throws -> any AsyncBytePipe
     var onShutdown: (@Sendable () async -> Void)?
 
     func openSocket(path: String, subprotocol: String) async throws -> any RexSocket {
-        let pipe = try await dial()
-        do {
-            return try await RexWebSocket.connect(pipe: pipe, host: host, path: path, subprotocol: subprotocol)
-        } catch {
-            await pipe.close()
-            throw error
+        let dialed = dialLimitsItself ? try await dial() : nil
+        return try await rexBounded(openTimeout, discard: { $0.abort() }) { [dial, host] () -> RexWebSocket in
+            let pipe: any AsyncBytePipe
+            if let dialed { pipe = dialed } else { pipe = try await dial() }
+            do {
+                return try await RexWebSocket.connect(pipe: pipe, host: host, path: path, subprotocol: subprotocol)
+            } catch {
+                await pipe.close()
+                throw error
+            }
         }
     }
 

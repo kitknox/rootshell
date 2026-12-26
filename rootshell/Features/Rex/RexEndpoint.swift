@@ -205,6 +205,7 @@ nonisolated enum RexEndpoint: Codable, Hashable, Sendable {
             let tunnel = try await RexPairTunnel.open(address: server.address, deviceKey: server.deviceKey)
             return RexPipeTransport(
                 isRemote: true,
+                dialLimitsItself: true,
                 dial: { try await tunnel.dial() },
                 onShutdown: { await tunnel.stop() }
             )

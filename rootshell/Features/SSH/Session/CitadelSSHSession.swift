@@ -39,7 +39,18 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     /// When the connection last delivered anything, on any channel.
     private let receiveClock = ReceiveClock()
     /// Last measured round trip in seconds, if health monitoring is on.
-    private var roundTrip: TimeInterval?
+    private(set) var roundTrip: TimeInterval?
+    /// Drops a connection attempt whose server goes silent. Set for
+    /// reconnects of a multiplexer's gateway, whose panes wait for it; the
+    /// login budget alone would let one hang for minutes.
+    var limitsHandshakeSilence = false
+    private static let handshakeSilence: Duration = .seconds(15)
+    /// Once a login is under way the silence may be a security key waiting
+    /// for a touch.
+    private static let loginSilence: Duration = .seconds(60)
+    private var handshake: SSHHandshakeProgress?
+    /// Questions now waiting for the user.
+    private var openPrompts = 0
     private var stdinWriter: TTYStdinWriter? {
         didSet { directInput.setWriter(stdinWriter) }
     }
@@ -607,26 +618,15 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 throw CancellationError()
             }
             try? await jumpChannel.pipeline.addHandler(receiveClock.makeHandler(), position: .first)
-            var jumpSettings = SSHClientSettings(
-                host: jumpConnectHost,
-                port: jumpConfig.port,
-                authenticationMethod: { jumpAuth.method },
-                hostKeyValidator: jumpHostKeyValidator
-            )
-            jumpSettings.algorithms = .all
-            // Generous fixed budget — must cover human OTP / host-key entry.
-            // The per-attempt `timeout` bounds only TCP connect (above).
-            jumpSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
-            jumpSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: jumpConfig.host)
-            jumpSettings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer, jumpHost = jumpConfig.host] message, _ in
-                authBannerBuffer.append(message, source: jumpHost)
-            }
+            let jumpSettings = loginSettings(
+                for: jumpConfig.host, dialing: jumpConnectHost, port: jumpConfig.port,
+                auth: jumpAuth, hostKeyValidator: jumpHostKeyValidator, bannerSource: jumpConfig.host)
             let jumpChannelBox = CancellationChannelBox(jumpChannel)
             let jumpClientConnection: SSHClient
             do {
-                jumpClientConnection = try await withTaskCancellationHandler {
+                jumpClientConnection = try await logIn {
                     try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
-                } onCancel: {
+                } abandon: {
                     _ = jumpChannelBox.channel.close()
                 }
             } catch {
@@ -688,19 +688,9 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 label: "[Target]"
             )
 
-            var targetSettings = SSHClientSettings(
-                host: config.host,
-                port: config.port,
-                authenticationMethod: { targetAuth.method },
-                hostKeyValidator: targetHostKeyValidator
-            )
-            targetSettings.algorithms = .all
-            // See jump branch: human-inclusive login budget, not the TCP cap.
-            targetSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
-            targetSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: config.host)
-            targetSettings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer] message, _ in
-                authBannerBuffer.append(message)
-            }
+            let targetSettings = loginSettings(
+                for: config.host, dialing: config.host, port: config.port,
+                auth: targetAuth, hostKeyValidator: targetHostKeyValidator)
 
             try Task.checkCancellation()
             // Citadel's `jump(to:)` creates a DirectTCPIP child channel on the
@@ -712,9 +702,9 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             // in-flight DirectTCPIP child — failing the inner await fast.
             let jumpClientBox = CancellationSSHClientBox(jumpClientConnection)
             do {
-                finalClient = try await withTaskCancellationHandler {
+                finalClient = try await logIn {
                     try await targetAuth.jump(from: lastHop, settings: targetSettings)
-                } onCancel: {
+                } abandon: {
                     Task { try? await jumpClientBox.client.close() }
                 }
             } catch {
@@ -781,24 +771,14 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 throw CancellationError()
             }
             try? await directChannel.pipeline.addHandler(receiveClock.makeHandler(), position: .first)
-            var settings = SSHClientSettings(
-                host: connectHost,
-                port: config.port,
-                authenticationMethod: { auth.method },
-                hostKeyValidator: hostKeyValidator
-            )
-            settings.algorithms = .all
-            // See jump branch: human-inclusive login budget, not the TCP cap.
-            settings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
-            settings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: config.host)
-            settings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer] message, _ in
-                authBannerBuffer.append(message)
-            }
+            let settings = loginSettings(
+                for: config.host, dialing: connectHost, port: config.port,
+                auth: auth, hostKeyValidator: hostKeyValidator)
             let directChannelBox = CancellationChannelBox(directChannel)
             do {
-                finalClient = try await withTaskCancellationHandler {
+                finalClient = try await logIn {
                     try await auth.connect(on: directChannel, settings: settings)
-                } onCancel: {
+                } abandon: {
                     _ = directChannelBox.channel.close()
                 }
             } catch {
@@ -1021,6 +1001,90 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             Self.logger.warning("No answer for \(seconds)s after returning")
             self.reconnect()
         }
+    }
+
+    // MARK: - Signs of life
+
+    /// When the connection last delivered anything, on any channel.
+    var lastReceived: ContinuousClock.Instant? { receiveClock.last }
+    /// Logged in, and not known to be lost.
+    var isEstablished: Bool { client != nil && isRunning }
+
+    /// Asks the server for any answer at all. Never called back if the
+    /// connection ends first.
+    func askForSignOfLife(answered: @escaping @MainActor () -> Void) {
+        client?.keepaliveReply().whenSuccess { Task { @MainActor in answered() } }
+    }
+
+    /// Whether an attempt to connect may be waiting for the user rather than
+    /// for the network, so that nothing should cut it short.
+    var mayAwaitUser: Bool {
+        openPrompts > 0 || handshake.map { $0.stage != .greeting } == true
+    }
+
+    /// The settings for the login to one hop, whose progress `handshake`
+    /// follows from here on. `dialing` is `host` or an address it resolved to.
+    private func loginSettings(
+        for host: String, dialing address: String, port: Int, auth: SSHAuthAttempt,
+        hostKeyValidator: SSHHostKeyValidator, bannerSource: String? = nil
+    ) -> SSHClientSettings {
+        let progress = SSHHandshakeProgress()
+        handshake = progress
+        var settings = SSHClientSettings(
+            host: address,
+            port: port,
+            authenticationMethod: { progress.observing(auth.method) },
+            hostKeyValidator: hostKeyValidator
+        )
+        settings.algorithms = .all
+        // Generous fixed budget — must cover human OTP / host-key entry.
+        // The per-attempt `timeout` bounds only TCP connect.
+        settings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
+        settings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: host)
+        settings.onUserAuthBanner = { [authBannerBuffer] message, _ in
+            progress.noteBanner(message)
+            authBannerBuffer.append(message, source: bannerSource)
+        }
+        return settings
+    }
+
+    /// Runs the login `loginSettings` prepared. `abandon` closes what it
+    /// waits on, once the attempt is cancelled or its server goes silent.
+    private func logIn(
+        _ connect: () async throws -> SSHClient, abandon: @escaping @Sendable () -> Void
+    ) async throws -> SSHClient {
+        let watch = watchHandshake(abandon: abandon)
+        defer { watch?.cancel() }
+        return try await withTaskCancellationHandler(operation: connect, onCancel: abandon)
+    }
+
+    private func watchHandshake(abandon: @escaping @Sendable () -> Void) -> Task<Void, Never>? {
+        guard limitsHandshakeSilence, let progress = handshake else { return nil }
+        return Task { [weak self, receiveClock] in
+            var quietSince = ContinuousClock.now
+            while !Task.isCancelled {
+                let slept = ContinuousClock.now
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                let now = ContinuousClock.now
+                let stage = progress.stage
+                // The user is deciding, or the app was suspended.
+                if self.openPrompts > 0 || stage == .choosingCredential || progress.asksForApproval
+                    || slept.duration(to: now) > .seconds(5) { quietSince = now }
+                quietSince = max(quietSince, receiveClock.last ?? quietSince)
+                if quietSince.duration(to: now) > (stage == .greeting ? Self.handshakeSilence : Self.loginSilence) {
+                    Self.logger.warning("Server went silent during the handshake")
+                    abandon()
+                    return
+                }
+            }
+        }
+    }
+
+    private func whilePrompting<T>(_ ask: () async throws -> T) async rethrows -> T {
+        openPrompts += 1
+        defer { openPrompts -= 1 }
+        return try await ask()
     }
 
     /// Gives up on a connection that looks open but delivers nothing. False if
@@ -1737,19 +1801,33 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     // MARK: - Authentication Helpers (delegated to SSHConnectionHelper)
 
     private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
-        try await SSHConnectionHelper.buildAuthMethod(
-            for: config,
-            sessionName: config.displayName,
-            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
-        )
+        // Unlocking a key can ask for Face ID.
+        try await whilePrompting {
+            try await SSHConnectionHelper.buildAuthMethod(
+                for: config,
+                sessionName: config.displayName,
+                onKeyboardInteractiveChallenge: promptingForChallenge
+            )
+        }
+    }
+
+    private var promptingForChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? {
+        onKeyboardInteractiveChallenge.map { answer in
+            { [weak self] challenge in
+                guard let self else { return nil }
+                return await self.whilePrompting { await answer(challenge) }
+            }
+        }
     }
 
     private func buildAuthMethod(for jumpConfig: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
-        try await SSHConnectionHelper.buildAuthMethod(
-            for: jumpConfig,
-            sessionName: "[Jump Host] \(jumpConfig.displayName)",
-            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
-        )
+        try await whilePrompting {
+            try await SSHConnectionHelper.buildAuthMethod(
+                for: jumpConfig,
+                sessionName: "[Jump Host] \(jumpConfig.displayName)",
+                onKeyboardInteractiveChallenge: promptingForChallenge
+            )
+        }
     }
 
     /// The host to dial directly, with special handling for .local and CGNAT.
@@ -1789,7 +1867,13 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     }
 
     private func buildHostKeyValidator(for host: String, port: Int, label: String?) -> SSHHostKeyValidator {
-        SSHConnectionHelper.buildHostKeyValidator(for: host, port: port, label: label, onValidation: onHostKeyValidation)
+        let ask = onHostKeyValidation.map { validate in
+            { [weak self] (request: HostKeyValidationRequest) async -> HostKeyValidationResult in
+                guard let self else { return .reject }
+                return await self.whilePrompting { await validate(request) }
+            }
+        }
+        return SSHConnectionHelper.buildHostKeyValidator(for: host, port: port, label: label, onValidation: ask)
     }
 
     /// Categorize an error into a disconnect reason for the reconnection manager
@@ -2137,6 +2221,63 @@ nonisolated final class CitadelSSHDirectInputState: @unchecked Sendable {
                 currentHandlers.onListForwards?()
             }
         }
+    }
+}
+
+/// How far a connection attempt has come. From the login on, a wait can be
+/// the user's rather than the network's.
+private nonisolated final class SSHHandshakeProgress: Sendable {
+    enum Stage { case greeting, choosingCredential, loggingIn }
+    private let current = OSAllocatedUnfairLock(initialState: Stage.greeting)
+
+    private let hasLink = OSAllocatedUnfairLock(initialState: false)
+
+    var stage: Stage { current.withLock { $0 } }
+    /// The server sent a login notice with a link: it may be waiting for the
+    /// user to approve the login in a browser. Any other notice is just text.
+    var asksForApproval: Bool { hasLink.withLock { $0 } }
+
+    func noteBanner(_ message: String) {
+        if message.contains("://") { hasLink.withLock { $0 = true } }
+    }
+
+    func observing(_ method: SSHAuthenticationMethod) -> SSHAuthenticationMethod {
+        .custom(Observer(method: method, progress: self))
+    }
+
+    private final class Observer: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable {
+        private let method: SSHAuthenticationMethod
+        private let progress: SSHHandshakeProgress
+
+        init(method: SSHAuthenticationMethod, progress: SSHHandshakeProgress) {
+            self.method = method
+            self.progress = progress
+        }
+
+        func nextAuthenticationType(
+            availableMethods: NIOSSHAvailableUserAuthenticationMethods,
+            nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>
+        ) {
+            progress.current.withLock { $0 = .choosingCredential }
+            nextChallengePromise.futureResult.whenComplete { [progress] _ in
+                progress.current.withLock { $0 = .loggingIn }
+            }
+            method.nextAuthenticationType(availableMethods: availableMethods, nextChallengePromise: nextChallengePromise)
+        }
+
+        func serverSignatureAlgorithmsReceived(_ algorithms: [String]) {
+            method.serverSignatureAlgorithmsReceived(algorithms)
+        }
+
+        func respondToKeyboardInteractiveChallenge(
+            name: String, instruction: String, prompts: [NIOSSHKeyboardInteractivePrompt],
+            responsePromise: EventLoopPromise<[String]>
+        ) {
+            method.respondToKeyboardInteractiveChallenge(
+                name: name, instruction: instruction, prompts: prompts, responsePromise: responsePromise)
+        }
+
+        func authenticationSucceededPartially() { method.authenticationSucceededPartially() }
     }
 }
 

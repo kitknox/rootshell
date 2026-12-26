@@ -1618,7 +1618,11 @@ extension Ghostty {
         if transportBannerState != nil {
             return rebuildTransportAction.map { .rebuildJumpConnection($0) }
         }
-        guard let binding = terminalView.tmuxPaneBinding, multiplexerLink?.shown == .failed else { return nil }
+        guard multiplexerLink?.shown == .failed else { return nil }
+        if terminalView.isRexPane, let controller = RexController.controller(for: terminalView) {
+            return .reconnect { [weak controller] in controller?.retryNow() }
+        }
+        guard let binding = terminalView.tmuxPaneBinding else { return nil }
         return .reconnect {
             TmuxWindowRegistry.gatewayView(ownerTerminalUUID: binding.parentUUID)?.manualReconnect()
         }

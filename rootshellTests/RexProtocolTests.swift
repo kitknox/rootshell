@@ -12,6 +12,12 @@ private actor FakeRexPipe: AsyncBytePipe {
     private(set) var written = Data()
     /// Writes fail while reads still wait, as on a link that broke one way.
     private var writesFail = false
+    /// Writes neither finish nor fail until the pipe closes, as on a dead link.
+    private var writesStall = false
+    private var stalled: [CheckedContinuation<Void, Error>] = []
+    /// Every write takes this long, and is lost if the pipe closes meanwhile.
+    private var writeDelay: Duration?
+    var isClosed: Bool { closed }
     private var writeWaiters: [(Int, CheckedContinuation<Void, Error>)] = []
 
     func feed(_ data: Data) {
@@ -29,7 +35,12 @@ private actor FakeRexPipe: AsyncBytePipe {
         readers.removeAll()
         for (_, waiter) in writeWaiters { waiter.resume(throwing: RexError.closed) }
         writeWaiters.removeAll()
+        for write in stalled { write.resume(throwing: RexError.closed) }
+        stalled.removeAll()
     }
+
+    func stallWrites() { writesStall = true }
+    func slowWrites(_ delay: Duration) { writeDelay = delay }
 
     func read(maxBytes: Int) async throws -> Data? {
         if !inbound.isEmpty { return inbound.removeFirst() }
@@ -43,6 +54,11 @@ private actor FakeRexPipe: AsyncBytePipe {
 
     func write(_ data: Data) async throws {
         guard !closed, !writesFail else { throw RexError.closed }
+        if writesStall { return try await withCheckedThrowingContinuation { stalled.append($0) } }
+        if let writeDelay {
+            try await Task.sleep(for: writeDelay)
+            guard !closed else { throw RexError.closed }
+        }
         written.append(data)
         let ready = writeWaiters.filter { written.count >= $0.0 }
         writeWaiters.removeAll { written.count >= $0.0 }
@@ -1368,6 +1384,428 @@ final class RexProtocolTests: XCTestCase {
     func testDataTicketDecoding() {
         XCTAssertEqual(RexDataStream.decodeTicket("AAECAwQFBgcICQoLDA0ODw"), Data(0..<16))
         XCTAssertNil(RexDataStream.decodeTicket("short"))
+    }
+}
+
+final class RexLinkTests: XCTestCase {
+
+    private func waitUntil(_ limit: Duration = .seconds(3), _ condition: () async -> Bool) async -> Bool {
+        let end = ContinuousClock.now.advanced(by: limit)
+        while ContinuousClock.now < end {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return await condition()
+    }
+
+    private func openSocket() async throws -> (FakeRexPipe, RexWebSocket) {
+        let pipe = FakeRexPipe()
+        async let opening = RexWebSocket.connect(
+            pipe: pipe, host: "rex", path: "/api/control", subprotocol: Rex.controlSubprotocol)
+        _ = try await acceptUpgrade(on: pipe, subprotocol: Rex.controlSubprotocol)
+        return (pipe, try await opening)
+    }
+
+    // MARK: - Policy
+
+    func testSilenceLimitsFollowTheLinkAndTheOccasion() {
+        let policy = RexLinkPolicy()
+        let now = ContinuousClock.now
+        for (roundTrip, returned, changed, inUse) in [
+            (nil, 3.0, 5.0, 20.0), (0.05, 3, 5, 20), (0.8, 8, 8, 20), (1.5, 15, 15, 30), (9, 15, 15, 60)
+        ] as [(TimeInterval?, Double, Double, Double)] {
+            XCTAssertEqual(policy.limit(on: .returned, roundTrip: roundTrip, at: now), returned, accuracy: 0.001)
+            XCTAssertEqual(policy.limit(on: .pathChanged, roundTrip: roundTrip, at: now), changed, accuracy: 0.001)
+            XCTAssertEqual(policy.limit(on: .inUse, roundTrip: roundTrip, at: now), inUse, accuracy: 0.001)
+        }
+    }
+
+    func testRedialsInARowNeedMoreSilenceUntilTheLinkSettles() {
+        var policy = RexLinkPolicy()
+        var now = ContinuousClock.now
+        var limits: [TimeInterval] = []
+        for _ in 0..<5 {
+            limits.append(policy.limit(on: .inUse, roundTrip: nil, at: now))
+            policy.noteRedial(at: now)
+            now = now.advanced(by: .seconds(60))
+        }
+        XCTAssertEqual(limits, [20, 20, 40, 80, 120])
+        // Coming back to the app never takes longer than on a slow link.
+        XCTAssertEqual(policy.limit(on: .returned, roundTrip: nil, at: now), 15)
+        now = now.advanced(by: .seconds(400))
+        XCTAssertEqual(policy.limit(on: .inUse, roundTrip: nil, at: now), 20)
+        policy.noteRedial(at: now)
+        XCTAssertEqual(policy.limit(on: .inUse, roundTrip: nil, at: now), 20)
+    }
+
+    func testOnlyASilentConnectionIsRedialed() {
+        let policy = RexLinkPolicy()
+        let now = ContinuousClock.now
+        func action(waiting: TimeInterval, silence: TimeInterval, stream: TimeInterval = 60, ssh: TimeInterval? = nil) -> RexLinkPolicy.Action {
+            policy.action(on: .inUse, waiting: waiting, silence: silence, streamSilence: stream, sshAnswered: ssh, roundTrip: 1, at: now)
+        }
+        // The stalls that made a shorter limit redial over and over.
+        XCTAssertEqual(action(waiting: 13, silence: 13), .wait)
+        XCTAssertEqual(action(waiting: 20, silence: 20), .redial)
+        // An answer queued behind a long download.
+        XCTAssertEqual(action(waiting: 90, silence: 0.2), .wait)
+        XCTAssertEqual(action(waiting: 12, silence: 5, ssh: 5), .wait)
+        XCTAssertEqual(action(waiting: 14, silence: 11, ssh: 11), .reopenStream)
+        // Its answer is queued behind a large message on the same stream.
+        XCTAssertEqual(action(waiting: 60, silence: 0.1, stream: 0.1, ssh: 55), .wait)
+    }
+
+    // MARK: - Watch
+
+    /// Looks every half second from `range.lowerBound` to its end, and tells
+    /// when anything was to be done.
+    private func run(
+        _ watch: inout RexLinkWatch, _ start: ContinuousClock.Instant, _ range: ClosedRange<Double>,
+        sshAnswersAfter: Double? = nil, _ sight: (inout RexLinkWatch.Sight, Double) -> Void
+    ) -> [String] {
+        var log: [String] = []
+        for step in stride(from: range.lowerBound, through: range.upperBound, by: 0.5) {
+            let now = start.advanced(by: .seconds(step))
+            var seen = RexLinkWatch.Sight(now: now, isStream: true, streamHeard: start)
+            sight(&seen, step)
+            for action in watch.look(seen) {
+                log.append("\(action)@\(step)")
+                guard action == .ask else { continue }
+                watch.asked(at: now)
+                if let sshAnswersAfter { watch.answered(askedAt: now, at: now.advanced(by: .seconds(sshAnswersAfter))) }
+            }
+        }
+        return log
+    }
+
+    func testADeadConnectionInUseIsShownAskedAndRedialed() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        XCTAssertEqual(run(&watch, start, 0...21) { sight, _ in sight.waitingSince = start },
+                       ["ask@2.0", "showWaiting@3.5", "redial@20.0"])
+    }
+
+    func testAStuckStreamIsReopenedOnceAndTheConnectionKept() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        XCTAssertEqual(run(&watch, start, 0...13, sshAnswersAfter: 0.5) { sight, step in
+            sight.waitingSince = start
+            sight.streamHeard = start
+            if step >= 2.5 { sight.sshHeard = start.advanced(by: .seconds(2.5)) }
+        }, ["ask@2.0", "showWaiting@3.5", "reopenStream@12.5"])
+        // In the backoff before the next connection there is nothing to hide.
+        XCTAssertEqual(run(&watch, start, 13.5...16) { _, _ in }, [])
+    }
+
+    func testASlowStreamThatStillDeliversIsLeftAlone() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        XCTAssertEqual(run(&watch, start, 0...90, sshAnswersAfter: 1) { sight, _ in
+            sight.waitingSince = start
+            sight.streamHeard = sight.now
+            sight.sshHeard = sight.now
+        }, ["ask@2.0"])
+    }
+
+    func testAPingUnansweredWhileTheReaderIsBusyIsNoSilence() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        XCTAssertEqual(run(&watch, start, 0...60, sshAnswersAfter: 1) { sight, step in
+            sight.waitingSince = start
+            // Every other look finds the reader decoding what just came.
+            sight.streamHeard = step.truncatingRemainder(dividingBy: 1) == 0 ? sight.now : nil
+            sight.sshHeard = sight.now
+        }, ["ask@2.0"])
+    }
+
+    func testStallsShorterThanTheLimitOnlyShow() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        XCTAssertEqual(run(&watch, start, 0...15) { sight, step in if step < 13 { sight.waitingSince = start } },
+                       // The question to SSH is still out: it was stalled as well.
+                       ["ask@2.0", "showWaiting@3.5"])
+        watch.answered(askedAt: start.advanced(by: .seconds(2)), at: start.advanced(by: .seconds(15)))
+        XCTAssertEqual(run(&watch, start, 15.5...16) { _, _ in }, ["hideWaiting@15.5"])
+    }
+
+    func testComingBackAsksAtOnceAndAPathChangeDoesNotStartOver() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start.advanced(by: .seconds(-600)))
+        XCTAssertTrue(watch.check(.returned, at: start))
+        watch.asked(at: start)
+        XCTAssertFalse(watch.check(.pathChanged, at: start.advanced(by: .seconds(1))))
+        // A ping sent before the suspension does not count its ten minutes.
+        XCTAssertEqual(run(&watch, start, 0...3) { sight, _ in sight.waitingSince = start.advanced(by: .seconds(-600)) },
+                       ["redial@3.0"])
+        // A second return soon after gets its full time again.
+        watch = RexLinkWatch(at: start)
+        XCTAssertTrue(watch.check(.returned, at: start))
+        watch.asked(at: start)
+        XCTAssertTrue(watch.check(.returned, at: start.advanced(by: .seconds(10))))
+        XCTAssertEqual(run(&watch, start, 10...13) { _, _ in }, ["redial@13.0"])
+    }
+
+    func testAnAttemptOverADeadConnectionIsRedialedToo() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        XCTAssertEqual(run(&watch, start, 0...20) { sight, _ in
+            sight.waitingSince = start
+            sight.isStream = false
+        }, ["ask@2.0", "redial@20.0"])
+    }
+
+    func testAnAbandonedConnectionResumesOnlyOnceItAnswers() {
+        let start = ContinuousClock.now
+        var watch = RexLinkWatch(at: start)
+        _ = run(&watch, start, 0...20) { sight, _ in sight.waitingSince = start }
+        watch.abandoned(at: start.advanced(by: .seconds(20)))
+        XCTAssertEqual(run(&watch, start, 20.5...80) { sight, _ in
+            sight.waitingSince = start
+            sight.sshHeard = start
+        }, [])
+        XCTAssertEqual(run(&watch, start, 80.5...81) { sight, _ in sight.sshHeard = start.advanced(by: .seconds(80)) },
+                       ["resume@80.5"])
+    }
+
+    // MARK: - Sockets
+
+    func testClosingOverADeadLinkDoesNotWaitForTheCloseFrame() async throws {
+        let (pipe, socket) = try await openSocket()
+        await pipe.stallWrites()
+        socket.close()
+        let closed = await waitUntil(.seconds(8)) { await pipe.isClosed }
+        XCTAssertTrue(closed)
+    }
+
+    func testAnUnansweredPingReportsSilenceOnce() async throws {
+        let (pipe, socket) = try await openSocket()
+        let reading = Task { while true { _ = try await socket.receive() } }
+        let silences = OSAllocatedUnfairLock(initialState: 0)
+        let pinger = RexPinger(socket: socket, every: 0.05, limit: 0.4) { silences.withLock { $0 += 1 } }
+        // Other traffic is life as well, though the ping stays unanswered.
+        for _ in 0..<12 {
+            try await Task.sleep(for: .milliseconds(60))
+            await pipe.feed(serverFrame(1, Data("{}".utf8)))
+        }
+        XCTAssertEqual(silences.withLock { $0 }, 0)
+        XCTAssertNotNil(pinger.waitingSince)
+        let reported = await waitUntil { silences.withLock { $0 } == 1 }
+        XCTAssertTrue(reported)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(silences.withLock { $0 }, 1)
+        reading.cancel()
+        socket.abort()
+    }
+
+    func testAReaderThatIsBusyIsNotSilence() async throws {
+        let (_, socket) = try await openSocket()
+        let silences = OSAllocatedUnfairLock(initialState: 0)
+        let pinger = RexPinger(socket: socket, every: 0.05, limit: 0.2) { silences.withLock { $0 += 1 } }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(pinger.silence(at: .now))
+        XCTAssertEqual(silences.withLock { $0 }, 0)
+        socket.abort()
+    }
+
+    func testAnAnsweredPingMeasuresTheRoundTrip() async throws {
+        let (pipe, socket) = try await openSocket()
+        let offset = await pipe.written.count
+        let reading = Task { while true { _ = try await socket.receive() } }
+        let pinger = RexPinger(socket: socket, every: 60, limit: nil)
+        pinger.ask()
+        pinger.ask()
+        try await pipe.waitForWritten(offset + 7)
+        try await Task.sleep(for: .milliseconds(100))
+        let pings = clientFrames(await pipe.written(from: offset)).filter { $0.opcode == 9 }
+        XCTAssertEqual(pings.count, 1)
+        await pipe.feed(serverFrame(10, pings[0].payload))
+        let answered = await waitUntil { pinger.waitingSince == nil }
+        XCTAssertTrue(answered)
+        XCTAssertGreaterThan(try XCTUnwrap(pinger.roundTrip), 0.09)
+        reading.cancel()
+        socket.abort()
+    }
+
+    func testManySmallFramesInOneReadKeepTheirOrder() async throws {
+        let (pipe, socket) = try await openSocket()
+        var bytes = Data()
+        for index in 0..<20_000 { bytes.append(serverFrame(1, Data(String(index).utf8))) }
+        await pipe.feed(bytes)
+        let start = ContinuousClock.now
+        for index in 0..<20_000 {
+            guard case .text(let data) = try await socket.receive() else { return XCTFail("not text") }
+            if data != Data(String(index).utf8) { return XCTFail("frame \(index)") }
+        }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+        socket.abort()
+    }
+
+    func testBrokenControlFramesEndTheConnection() async throws {
+        for frame in [serverFrame(9, Data("x".utf8), fin: false), serverFrame(9, Data(repeating: 1, count: 200))] {
+            let (pipe, socket) = try await openSocket()
+            await pipe.feed(frame)
+            do {
+                _ = try await socket.receive()
+                XCTFail("accepted")
+            } catch RexWebSocketError.protocolViolation {}
+            let closed = await waitUntil { await pipe.isClosed }
+            XCTAssertTrue(closed)
+        }
+    }
+
+    // MARK: - Control channel
+
+    func testAnEventThatCannotBeReadCountsAsLost() async throws {
+        let (pipe, channel, _) = try await openControlChannel()
+        await pipe.feed(serverFrame(1, Data(#"{"type":"event","seq":5,"payload":{"type":"client_prompt_requested","payload":{"call_id":"c","session_id":"s","prompt":{}}}}"#.utf8)))
+        await pipe.feed(serverFrame(1, Data(#"{"type":"event","seq":6,"payload":{"type":"keymap_changed","payload":{}}}"#.utf8)))
+        var seen: [Int] = []
+        for await (seq, event) in channel.events {
+            seen.append(seq)
+            if seq == 5 {
+                guard case .dropped(_, let session, _) = event else { return XCTFail("\(event)") }
+                XCTAssertEqual(session, "s")
+            } else {
+                break
+            }
+        }
+        XCTAssertEqual(seen, [5, 6])
+        channel.close()
+    }
+
+    func testARefusalInAnUnknownShapeStillAnswersItsRequest() async throws {
+        let (pipe, channel, _) = try await openControlChannel()
+        let response = channel.send("session.list", RexEmptyPayload())
+        await pipe.feed(serverFrame(1, Data(#"{"type":"response","id":"1","seq":1,"error":{"message":"no"}}"#.utf8)))
+        do {
+            _ = try await response.value()
+            XCTFail("expected an error")
+        } catch let error as RexRemoteError {
+            XCTAssertEqual(error.message, "no")
+        }
+        channel.close()
+    }
+
+    func testTheServersCloseFrameIsAnsweredBeforeThePipeCloses() async throws {
+        let (pipe, channel, offset) = try await openControlChannel()
+        await pipe.slowWrites(.milliseconds(200))
+        await pipe.feed(serverFrame(8, Data([0x03, 0xE9])))
+        for await _ in channel.events {}
+        let closed = await waitUntil { await pipe.isClosed }
+        XCTAssertTrue(closed)
+        let sent = clientFrames(await pipe.written(from: offset))
+        XCTAssertEqual(sent.map(\.opcode), [8])
+    }
+
+    func testGarbageClosesTheSocketAsWell() async throws {
+        let (pipe, channel, _) = try await openControlChannel()
+        let response = channel.send("session.list", RexEmptyPayload())
+        await pipe.feed(serverFrame(1, Data("not json".utf8)))
+        do {
+            _ = try await response.value()
+            XCTFail("expected the connection to end")
+        } catch RexError.closed {}
+        let closed = await waitUntil { await pipe.isClosed }
+        XCTAssertTrue(closed)
+    }
+
+    // MARK: - Opening
+
+    func testOpeningEndsAtItsLimitAndClosesWhatComesLate() async throws {
+        let pipe = FakeRexPipe()
+        var transport = RexPipeTransport(isRemote: true, dial: {
+            // A channel open on a dead link ignores cancellation.
+            await withCheckedContinuation { done in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) { done.resume() }
+            }
+            return pipe
+        })
+        transport.openTimeout = 0.2
+        let start = ContinuousClock.now
+        do {
+            _ = try await transport.openSocket(path: "/api/control", subprotocol: Rex.controlSubprotocol)
+            XCTFail("expected a timeout")
+        } catch RexError.timedOut {}
+        XCTAssertLessThan(start.duration(to: .now), .milliseconds(500))
+        let closed = await waitUntil { await pipe.isClosed }
+        XCTAssertTrue(closed)
+    }
+
+    func testADialWithLimitsOfItsOwnMayOutlastTheHandshakeLimit() async throws {
+        let pipe = FakeRexPipe()
+        var transport = RexPipeTransport(isRemote: true, dialLimitsItself: true, dial: {
+            // Two relays that never answer, then one that does.
+            try await Task.sleep(for: .milliseconds(500))
+            return pipe
+        })
+        transport.openTimeout = 0.2
+        async let opening = transport.openSocket(path: "/api/control", subprotocol: Rex.controlSubprotocol)
+        _ = try await acceptUpgrade(on: pipe, subprotocol: Rex.controlSubprotocol)
+        try await opening.abort()
+    }
+
+    func testOnlyRefusalsCountAgainstAStream() {
+        let repeating: [Error] = [
+            RexDataStreamError.rejected(reason: 0x06), RexDataStreamError.rejected(reason: 0x07),
+            RexWebSocketError.handshake("x"), RexError.malformed("x"), RexError.refused(status: 500, message: ""), RexWebSocketError.tooLarge,
+            RexRemoteError(code: "not_found", message: "", status: 404)
+        ]
+        for error in repeating { XCTAssertTrue(RexDataStreamError.isLikelyToRepeat(error), "\(error)") }
+        let passing: [Error] = [
+            RexDataStreamError.interrupted, RexDataStreamError.rejected(reason: 0x01), RexError.closed,
+            RexError.timedOut(method: "x"), RexWebSocketError.closed(code: 1006, reason: ""), URLError(.timedOut)
+        ]
+        for error in passing { XCTAssertFalse(RexDataStreamError.isLikelyToRepeat(error), "\(error)") }
+    }
+
+    func testOpeningReturnsWhatFinishedBeforeAnyoneWaited() async throws {
+        for _ in 0..<200 {
+            let value = try await rexBounded(5, discard: { _ in XCTFail("discarded") }) { 7 }
+            XCTAssertEqual(value, 7)
+        }
+    }
+
+    func testAnUpgradeCutShortIsAnInterruptionAndAWrongOneIsNot() async throws {
+        for (answer, isHandshake) in [
+            (nil, false),
+            ("HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: wrong\r\n\r\n", true)
+        ] as [(String?, Bool)] {
+            let pipe = FakeRexPipe()
+            async let opening = RexWebSocket.connect(pipe: pipe, host: "rex", path: "/api/data", subprotocol: "x")
+            try await pipe.waitForWritten(1)
+            if let answer { await pipe.feed(Data(answer.utf8)) } else { await pipe.finish() }
+            do {
+                _ = try await opening
+                XCTFail("opened")
+            } catch {
+                XCTAssertEqual(RexDataStreamError.isLikelyToRepeat(error), isHandshake, "\(error)")
+            }
+        }
+    }
+
+    func testAWelcomeThatNeverComesEndsTheAttempt() async throws {
+        let (pipe, socket) = try await openSocket()
+        let hello = RexHello(
+            apiRevision: Rex.apiRevision, apiMinRevision: Rex.minimumRevision,
+            client: RexClientInfo(platform: "ios", name: "rootshell", version: "1.0", label: nil))
+        do {
+            _ = try await RexControlChannel.open(socket: socket, hello: hello, timeout: 0.2, onClose: { _ in })
+            XCTFail("opened")
+        } catch RexWebSocketError.closed {}
+        let closed = await waitUntil { await pipe.isClosed }
+        XCTAssertTrue(closed)
+    }
+
+    func testADataHandshakeWithoutAnAnswerIsAnInterruption() async throws {
+        let pipe = FakeRexPipe()
+        var transport = RexPipeTransport(isRemote: true, dial: { pipe })
+        transport.openTimeout = 0.3
+        async let opening = RexDataStream.open(transport: transport, ticket: "AAECAwQFBgcICQoLDA0ODw")
+        _ = try await acceptUpgrade(on: pipe, subprotocol: Rex.terminalSubprotocol)
+        do {
+            _ = try await opening
+            XCTFail("expected an interruption")
+        } catch RexDataStreamError.interrupted {}
     }
 }
 

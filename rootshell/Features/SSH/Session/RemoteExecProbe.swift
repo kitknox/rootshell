@@ -270,23 +270,17 @@ enum RemoteExecProbe {
             throw ProbeError.unsupportedSession
         }
 
-        let cap = maxResponseBytes
-        let deadline = timeout
-
-        return try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask { @Sendable in
-                let buffer = try await client.executeCommand(command, maxResponseSize: cap)
+        do {
+            // Not a task group, for the reason given above: opening a channel
+            // on a dead connection ignores cancellation too.
+            return try await withTimeout(seconds: timeout) {
+                let buffer = try await client.executeCommand(command, maxResponseSize: maxResponseBytes)
                 // Tolerant decode, matching session discovery: a truncated
                 // response should still parse to whatever arrived intact.
                 return String(decoding: Data(buffer: buffer), as: UTF8.self)
             }
-            group.addTask { @Sendable in
-                try await Task.sleep(for: .seconds(deadline))
-                throw ProbeError.timedOut
-            }
-            let first = try await group.next()!
-            group.cancelAll()
-            return first
+        } catch is TimeoutError {
+            throw ProbeError.timedOut
         }
         #else
         throw ProbeError.unsupportedSession

@@ -181,7 +181,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
         // this one now, rather than when its backoff runs out.
         herdrController?.gatewayDidReconnect()
         herdrCoreController?.gatewayDidReconnect()
-        RexController.controller(forGateway: uuid)?.linkDidReturn()
+        RexController.controller(forGateway: uuid)?.gatewayDidReconnect()
 
         #if targetEnvironment(macCatalyst)
         if let attachment = restoredLocalMultiplexerAttachment, attachment.isHerdrControl {
@@ -242,8 +242,13 @@ extension Ghostty.TerminalView {
         #endif
     }
     var terminalHasTmuxController: Bool { tmuxController != nil }
-    var terminalTmuxGatewayWasWorking: Bool { tmuxController?.answeredSinceReconnect == true }
+    var terminalCarriesRex: Bool { RexController.controller(forGateway: uuid) != nil }
+    var terminalGatewayWasWorking: Bool {
+        if let tmuxController { return tmuxController.answeredSinceReconnect }
+        return RexController.controller(forGateway: uuid)?.gatewayWasWorking == true
+    }
     func terminalGatewayReconnectionChanged(_ state: ReconnectionManager.State) {
+        RexController.controller(forGateway: uuid)?.gatewayReconnectionChanged(state)
         let clientSurvives = switch connectionConfig {
         case .ssh, .kubernetes: false
         default: true
