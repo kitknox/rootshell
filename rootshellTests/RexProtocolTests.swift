@@ -1265,6 +1265,24 @@ final class RexProtocolTests: XCTestCase {
         }
     }
 
+    func testQueuedFontActionsKeepOriginatingBlockAcrossFocusChanges() {
+        let raw = Data(#"""
+        {"client_actions":[
+            {"action":"client.font.increase"},
+            {"action":"pane.focus","args":{"direction":"right"}},
+            {"action":"client.font.decrease"},
+            {"action":"client.font.reset"}
+        ]}
+        """#.utf8)
+        let result = RexRunActionResult(raw: raw)
+        let queued = result.queued(sessionID: "session:s", blockID: "block:a")
+        XCTAssertEqual(queued.map(\.blockID), ["block:a", nil, "block:a", "block:a"])
+
+        let withoutBlock = result.queued(sessionID: "session:s")
+        XCTAssertEqual(withoutBlock.map(\.action), queued.map(\.action))
+        XCTAssertTrue(withoutBlock.allSatisfy { $0.blockID == nil && $0.sessionID == "session:s" })
+    }
+
     func testLuaBrowserQueueKeepsOriginatingBlock() throws {
         let raw = Data(#"{"client_actions":[{"action":"client.browser.open","args":{"placement":"floating","url":"https://rootshell.com"}},{"action":"client.browser.reload"},{"action":"pane.split"}]}"#.utf8)
         let queued = RexRunActionResult(raw: raw).queued(sessionID: "session:s", blockID: "block:b")

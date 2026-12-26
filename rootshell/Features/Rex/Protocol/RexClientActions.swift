@@ -444,10 +444,14 @@ nonisolated struct RexRunActionResult: Sendable {
         return items.enumerated().compactMap { index, item in
             guard let action = item["action"] as? String else { return nil }
             let args = item["args"].flatMap { $0 is NSNull ? nil : try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
-            // A menu action may finish after the user has switched windows.
-            let localPane = RexLocalPaneAction(rawValue: action) != nil
+            // Focus can change while Lua runs or an earlier queued action executes.
+            // Keep font changes on the original pane and local panes in its window.
+            let keepOrigin = switch RexClientAction(rawValue: action) {
+            case .increaseFontSize, .decreaseFontSize, .resetFontSize: true
+            default: RexLocalPaneAction(rawValue: action) != nil
+            }
             return RexPerformRequest(callID: "queued-\(index)", action: action, args: args, origin: "script",
-                                     sessionID: sessionID, blockID: localPane ? blockID : nil, requesterName: nil)
+                                     sessionID: sessionID, blockID: keepOrigin ? blockID : nil, requesterName: nil)
         }
     }
 }
