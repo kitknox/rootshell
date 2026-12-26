@@ -388,11 +388,13 @@ actor TSSHCallGate {
 
     /// Has every transport check its path now, headless ones and relays
     /// included. Never waits: a return to the app must not depend on Go.
-    nonisolated func wakeTransports(pathChanged: Bool) {
+    nonisolated func wakeTransports(pathChanged: Bool, onTailnetOnly: Bool = false) {
         let transports = registry.withLock { Array($0.transports.values) }
         for transport in transports {
             nonisolated(unsafe) let t = transport
-            workerQueue.async { t.wake(pathChanged) }
+            workerQueue.async {
+                if !onTailnetOnly || t.usesTailnet() { t.wake(pathChanged) }
+            }
         }
     }
 

@@ -35,6 +35,15 @@ final class TSSHTransportWaker {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.wake(pathChanged: false) }
         }
+        #if !CHINA_BUILD
+        // In-app Tailscale was suspended too, and comes back a moment later. Not
+        // a wake for everyone: it could cut another connection's attempt short.
+        NotificationCenter.default.addObserver(
+            forName: TailnetInAppEngine.didBecomeRunningNotification, object: nil, queue: .main
+        ) { _ in
+            TSSHCallGate.shared.wakeTransports(pathChanged: false, onTailnetOnly: true)
+        }
+        #endif
     }
 
     private func wake(pathChanged: Bool) {

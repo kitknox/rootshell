@@ -260,11 +260,12 @@ nonisolated enum TailnetGo {
     }
 
     /// Replaces the engine's UDP sockets, which iOS may reclaim while the app
-    /// is suspended. Open tailnet connections survive.
-    static func resetSockets() async throws {
+    /// is suspended, and renews what expired in the time away. Open tailnet
+    /// connections survive.
+    static func resetSockets(away: Duration) async throws {
         try await run {
             var error: NSError?
-            try check(IosbridgeTailnetResetSockets(&error), error)
+            try check(IosbridgeTailnetResetSockets(Int64(away.milliseconds), &error), error)
         }
     }
 }

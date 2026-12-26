@@ -19,7 +19,8 @@ final class TailnetInAppEngine {
     static let shared = TailnetInAppEngine()
 
     /// Posted on the main actor when the in-app Tailscale engine transitions to
-    /// `Running`, so sessions sleeping in reconnect backoff can retry right away.
+    /// `Running`, or carries traffic again after a suspension, so sessions
+    /// sleeping in reconnect backoff can retry right away.
     static let didBecomeRunningNotification = Notification.Name("TailnetInAppEngineDidBecomeRunning")
 
     private static let logger = Logger(subsystem: "com.rootshell", category: "TailnetInApp")
@@ -38,8 +39,8 @@ final class TailnetInAppEngine {
     private var trafficTask: Task<Void, Never>?
     /// Continuations awaiting `Running` (or early exit on `needsLogin`/`stop`).
     private var readyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
-    /// Monotonically incremented each time the engine transitions to `Running`,
-    /// so callers can detect transitions that occurred while an error crossed actors.
+    /// Monotonically incremented with every `didBecomeRunningNotification`, so
+    /// callers can detect one that came while an error crossed actors.
     private(set) var runningGeneration: UInt64 = 0
     #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
     private var feedsLiveActivity = false
@@ -104,7 +105,7 @@ final class TailnetInAppEngine {
             return
         }
         resetTask = Task {
-            let resetSucceeded = await resetSockets()
+            let resetSucceeded = await resetSockets(away: away)
             // After the reset, so a netmon rebind doesn't race BindClose/BindUpdate.
             // When ResetSockets succeeded it already rebound and re-STUNned, so only
             // push an event if the physical interface changed; on failure force a check.
@@ -120,13 +121,15 @@ final class TailnetInAppEngine {
     /// Returns true if sockets were rebound cleanly (or the engine was
     /// restarted cleanly after a stuck reset); false on a bind/restart failure
     /// so the caller forces a fallback network refresh.
-    private func resetSockets() async -> Bool {
+    private func resetSockets(away: Duration) async -> Bool {
         let started = ContinuousClock.now
         let stops = stopCount
         Self.debugLog("socket reset started")
         do {
-            try await TailnetGo.resetSockets()
+            try await TailnetGo.resetSockets(away: away)
             Self.debugLog("socket reset finished in \(ContinuousClock.now - started)")
+            // Also succeeds, doing nothing, while a stop() is closing the engine.
+            if stopCount == stops, TailnetGo.isRunning { noteRunning() }
             return true
         } catch let error as TailnetGo.GoError where error.isResetStuck {
             // The engine is wedged; a fresh one replaces the force quit this
@@ -491,8 +494,7 @@ final class TailnetInAppEngine {
             cachePeers(newStatus)
             resolveReadyWaiters(running: true)
             if !wasRunning {
-                runningGeneration &+= 1
-                NotificationCenter.default.post(name: Self.didBecomeRunningNotification, object: nil)
+                noteRunning()
             }
         } else if newStatus.needsLogin {
             // Only wake active `ensureRunning()` callers (which will start the
@@ -500,6 +502,11 @@ final class TailnetInAppEngine {
             // not reopen a dismissed sign-in sheet or restart after sign-out.
             resolveReadyWaiters(running: false)
         }
+    }
+
+    private func noteRunning() {
+        runningGeneration &+= 1
+        NotificationCenter.default.post(name: Self.didBecomeRunningNotification, object: nil)
     }
 
     // MARK: - Traffic
