@@ -276,20 +276,38 @@ extension Ghostty.TerminalView {
         }
         guard !discardDisplacedComposition() else { return }
 
-        // Some CJK IMEs commit by setting markedText to the final candidate
-        // then calling unmarkText(). Flush the composed text to the terminal
-        // before clearing, otherwise the candidate is silently dropped.
-        if let text = markedTextString, !text.isEmpty {
-            // A committed candidate ends a pending sequence, as a key would.
-            KeySequenceTracker.shared.resetIfOwnedBy(self)
-            if let data = text.data(using: .utf8) {
-                sendUserInput(data, documentMutation: committedCompositionMutation(text))
-            }
+        // Some CJK IMEs set the final candidate and then only unmark it.
+        if let text = markedTextString, finishMarkedTextCommit(text) {
+            insertText(text)
         }
+        #endif
+    }
+
+    var hasToolbarShortcutModifier: Bool {
+        !activeKeyboardModifiers.intersection([.command, .control, .alt]).isEmpty
+    }
+
+    /// Clear preedit before dispatch: a shortcut can change the first responder.
+    /// Return true only when the caller should process the commit as a typed key.
+    func finishMarkedTextCommit(_ text: String) -> Bool {
         markedTextString = nil
         markedTextSelectedRange = NSRange(location: NSNotFound, length: 0)
         syncIMEPreedit(nil)
-        #endif
+        guard !text.isEmpty else { return false }
+
+        if correctionContext.isToolbarChordCommit(
+            text, hasShortcutModifier: hasToolbarShortcutModifier, dictationDeliveryDepth: dictationDeliveryDepth
+        ) {
+            clearPendingKeyboardSelections()
+            return true
+        }
+
+        KeySequenceTracker.shared.resetIfOwnedBy(self)
+        sendUserInput(Data(text.utf8), documentMutation: committedCompositionMutation(text))
+        if hasToolbarShortcutModifier {
+            keyboardAccessoryController?.clearOneShotModifiers()
+        }
+        return false
     }
 
     /// Marked text committed while dictation is receiving belongs to the
@@ -497,13 +515,8 @@ extension Ghostty.TerminalView {
             }
 
             clearKoreanCompositionIfNeeded(external: false)
-            markedTextString = nil
-            markedTextSelectedRange = NSRange(location: NSNotFound, length: 0)
-            syncIMEPreedit(nil)
-            if !text.isEmpty {
-                if let data = text.data(using: .utf8) {
-                    sendUserInput(data, documentMutation: committedCompositionMutation(text))
-                }
+            if finishMarkedTextCommit(text) {
+                insertText(text)
             }
             return
         }

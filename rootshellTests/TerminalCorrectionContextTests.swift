@@ -10,6 +10,22 @@ final class TerminalCorrectionContextTests: XCTestCase {
 
     private func region(_ context: Context) -> NSRange? { context.dictationRegion }
 
+    func testToolbarChordRequiresSingleCommittedASCIILetterOutsideDictation() {
+        var context = Context()
+        func accepts(_ text: String, modified: Bool = true, depth: Int = 0) -> Bool {
+            context.isToolbarChordCommit(text, hasShortcutModifier: modified, dictationDeliveryDepth: depth)
+        }
+        XCTAssertTrue(accepts("c"))
+        XCTAssertTrue(accepts("C"))
+        XCTAssertFalse(accepts("c", modified: false))
+        for text in ["", "ci", "c ", "ni hao", "词", "ç", "c\u{301}", "1", " ", "\n"] {
+            XCTAssertFalse(accepts(text), text)
+        }
+        XCTAssertFalse(accepts("c", depth: 1))
+        context.apply(.dictationBegan)
+        XCTAssertFalse(accepts("c"))
+    }
+
     // MARK: Session lifecycle
 
     func testBeganRecordsRegionStartAndRevokesQuickType() {
