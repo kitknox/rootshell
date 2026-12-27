@@ -10,9 +10,7 @@ struct HerdrCoreGatewayView: View {
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
     @Environment(\.colorScheme) private var systemColorScheme
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 40
-    /// The terminal and the core it belonged to when Kill was chosen.
-    @State private var pendingKill: HerdrCore.Terminal?
-    @State private var pendingKillCore: String?
+    @State private var dialogs = HerdrCoreTabDialogCoordinator()
 
     static let installCommand = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh"
 
@@ -27,19 +25,7 @@ struct HerdrCoreGatewayView: View {
             .environment(\.sheetThemeColors, theme.themeColors)
             .tint(theme.accentColor)
             .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
-            .confirmationDialog(
-                pendingKill.map { String(localized: "Kill \($0.displayName)?") } ?? "",
-                isPresented: Binding(get: { pendingKill != nil }, set: { if !$0 { pendingKill = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("Kill Terminal", role: .destructive) {
-                    if let terminal = pendingKill { controller.kill(terminal.address, core: pendingKillCore) }
-                    pendingKill = nil
-                }
-                Button("Cancel", role: .cancel) { pendingKill = nil }
-            } message: {
-                Text("The program is hung up and ends. Detaching keeps it running instead.")
-            }
+            .herdrCoreTabDialogs(coordinator: dialogs)
             #if targetEnvironment(macCatalyst)
             .catalystCursorRegion()
             #endif
@@ -173,10 +159,7 @@ struct HerdrCoreGatewayView: View {
                         isOpen: controller.openAddresses.contains(entry.address),
                         open: { controller.open(entry.address) },
                         newTerminal: { controller.newTerminal(near: entry.address) },
-                        kill: {
-                            pendingKillCore = controller.coreID
-                            pendingKill = terminal
-                        },
+                        kill: { dialogs.requestKill(terminal, controller: controller) },
                         setKeep: { controller.setKeep(entry.address, keep: $0) },
                         remove: { controller.remove(entry.address) }
                     )

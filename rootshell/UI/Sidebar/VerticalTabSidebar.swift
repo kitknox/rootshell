@@ -323,6 +323,7 @@ struct VerticalTabSidebar: View {
     @State private var renameTarget: SplitPaneView?
     @State private var paneName = ""
     @State private var herdrDialogs = HerdrTabDialogCoordinator()
+    @State private var herdrCoreDialogs = HerdrCoreTabDialogCoordinator()
 
     // Keys route through the UIKit-backed `SidebarSearchField`, not `.onKeyPress`.
     @State private var highlightedRowID: String?
@@ -671,6 +672,7 @@ struct VerticalTabSidebar: View {
         .background(sidebarShortcutCatchers)
         .tmuxTabDialogs(coordinator: tmuxDialogs, controller: tmuxController)
         .herdrTabDialogs(coordinator: herdrDialogs)
+        .herdrCoreTabDialogs(coordinator: herdrCoreDialogs)
         .alert("Rename Pane", isPresented: Binding(
             get: { renameTarget != nil },
             set: { if !$0 { renameTarget = nil } }
@@ -2240,6 +2242,7 @@ struct VerticalTabSidebar: View {
         groupOverrideMenuItem(for: tab)
         Divider()
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
+        HerdrCoreKillMenuItem(tab: tab, dialogs: herdrCoreDialogs)
         RexDetachMenuItems(tab: tab)
         MultiplexerDetachMenuItem(tab: tab) { tab in
             _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxController)
@@ -2434,6 +2437,7 @@ struct VerticalTabSidebar: View {
                        systemImage: terminal.keep == true ? "pin.slash" : "pin") {
                     controller.setKeep(address, keep: terminal.keep != true)
                 }
+                HerdrCoreKillButton(controller: controller, terminal: terminal, dialogs: herdrCoreDialogs)
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint(Text("Opens the herdr-core terminal in a tab"))

@@ -14,7 +14,7 @@ The gateway tab keeps your shell. While connected it is covered by the terminal 
 - **New Terminal** starts the host's shell in a new terminal. When the host has templates, its menu lists them too.
 - **Show Finished** includes terminals whose program ended. Their context menu removes them.
 - **New herdr-core Terminal**, on a space or in a terminal's menu, starts one in the same space.
-- A terminal's context menu can **Kill** it (after confirmation) or toggle **Keep After Loss**, which restarts a shell in place if its program is lost.
+- A terminal's context menu can **Kill** it (after confirmation) or toggle **Keep After Loss**, which restarts a shell in place if its program is lost. **Kill** is also in the menu of its tab.
 - **Detach from herdr-core**, or Escape on the gateway, returns the gateway to its shell and closes the opened tabs. Nothing running in the core is affected.
 
 New Tab (⌘T) from a herdr-core tab or its gateway starts a new herdr-core terminal, in the same space as the tab. herdr-core terminals are single surfaces, so splitting one does nothing.

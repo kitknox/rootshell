@@ -371,6 +371,7 @@ struct TabBar: View {
     /// @State persists across menu presentations.
     @State private var tmuxDialogs = TmuxTabDialogCoordinator()
     @State private var herdrDialogs = HerdrTabDialogCoordinator()
+    @State private var herdrCoreDialogs = HerdrCoreTabDialogCoordinator()
 
     /// Gates the attention dot on tabs. (id=agent-attention)
     @Setting(Settings.CodingAgents.attentionBadges) private var attentionBadgesEnabled
@@ -418,6 +419,7 @@ struct TabBar: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .tmuxTabDialogs(coordinator: tmuxDialogs, controller: tmuxController)
         .herdrTabDialogs(coordinator: herdrDialogs)
+        .herdrCoreTabDialogs(coordinator: herdrCoreDialogs)
         .overlay {
             if canAcceptWindowTransferDrop {
                 Color.clear
@@ -631,6 +633,7 @@ struct TabBar: View {
             dialogs: tmuxDialogs
         )
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
+        HerdrCoreKillMenuItem(tab: tab, dialogs: herdrCoreDialogs)
         RexDetachMenuItems(tab: tab)
         MultiplexerDetachMenuItem(tab: tab) { tab in
             _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxController)
