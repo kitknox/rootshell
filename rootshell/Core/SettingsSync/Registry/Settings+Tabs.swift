@@ -289,6 +289,10 @@ nonisolated extension Settings {
             "extendUnderHomeIndicator", default: false, group: .window, policy: .localByDefault,
             configKey: "extend-under-home-indicator",
             title: String(localized: "Extend Under Home Indicator", comment: "Setting title"))
+        static let dimInactivePanes = SettingKey(
+            "dimInactivePanes", default: true, group: .window,
+            configKey: "dim-inactive-panes",
+            title: String(localized: "Dim Inactive Panes", comment: "Setting title"))
         static let splitFocusBorderStyle = SettingKey(
             "splitFocusBorderStyle", default: SplitFocusBorderStyle.subtle, group: .window,
             configKey: "split-focus-border-style",
@@ -360,7 +364,7 @@ nonisolated extension Settings {
         static let all: [AnySettingDefinition] = [
             hideTitleBar.erased, tabsInTitlebar.erased, fullScreenMode.erased,
             fullScreenLaunchNoticeDismissed.erased, extendUnderHomeIndicator.erased,
-            splitFocusBorderStyle.erased, splitFocusBorderColor.erased, splitFocusBorderCustomColor.erased,
+            dimInactivePanes.erased, splitFocusBorderStyle.erased, splitFocusBorderColor.erased, splitFocusBorderCustomColor.erased,
             roundedPanes.erased,
             showRemotePorts.erased,
             confirmBeforeClosingPane.erased, confirmBeforeClosingTab.erased,

@@ -716,7 +716,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         let cornerChanges = SettingsStore.shared.changes()
         hostTintTasks = [
             Task { @MainActor [weak self] in
-                for await change in settingChanges where change.contains(Settings.Theme.hostTint.name) {
+                for await change in settingChanges where change.contains(Settings.Theme.hostTint.name)
+                    || change.contains(Settings.Window.dimInactivePanes.name) {
                     self?.updateFocusAppearance()
                 }
             },
@@ -2219,12 +2220,21 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         borderEligibility = newEligibility
     }
 
+    static let inactiveTerminalOpacity = 0.7
+
     private func applyFocusAppearance(to pane: SplitPaneView, showBorder: Bool) {
         let identifier = ObjectIdentifier(pane)
         let isFocused = pane === focusedPane
 
         // Apply border to the attached container instead of the pane directly
         guard let container = attachedContainers[identifier] else { return }
+
+        // Fade the terminal inside its wrapper so the card and focus chrome
+        // stay opaque. A zoomed leaf can still be eligible for a border.
+        if let terminal = pane.asTerminal, container.superview === self {
+            terminal.isDimmedInSplit = showBorder && tree?.zoomed == nil && focusedPane != nil && !isFocused
+                && !pane.isDetachedForFullScreen && SettingsStore.shared.value(Settings.Window.dimInactivePanes)
+        }
 
         // Checked out for full screen: never paint a focus border around the
         // window-level takeover (for non-terminal panes the container IS the

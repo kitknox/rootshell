@@ -833,6 +833,7 @@ struct WindowPanesSettingsView: View {
     // Padding guides show briefly after a padding change.
     @State private var paddingMoment = false
     @State private var paddingToken = 0
+    @Setting(Settings.Window.dimInactivePanes) private var dimInactivePanes
     @Setting(Settings.Window.splitFocusBorderStyle) private var splitFocusBorderStyle
     @Setting(Settings.Window.splitFocusBorderColor) private var splitFocusBorderColor
     @Setting(Settings.Window.splitFocusBorderCustomColor) private var splitFocusBorderCustomHex
@@ -902,6 +903,12 @@ struct WindowPanesSettingsView: View {
                     Settings.Window.roundedPanes,
                     title: "Rounded Panes",
                     description: "Draws terminal panes, splits, and docked sidebars as rounded cards with gaps between them.")
+                .themedRow()
+
+                SettingDescribedToggle(
+                    Settings.Window.dimInactivePanes,
+                    title: "Dim Inactive Panes",
+                    description: "Fades terminal content in unfocused split panes.")
                 .themedRow()
 
                 Picker(selection: $splitFocusBorderStyle) {
@@ -986,6 +993,7 @@ struct WindowPanesSettingsView: View {
         values.paddingX = Double(paddingManager.userPaddingX)
         values.paddingY = Double(paddingManager.userPaddingY)
         values.rounded = roundedPanes ? 1 : 0
+        values.inactiveOpacity = dimInactivePanes ? SplitTreeHostingView.inactiveTerminalOpacity : 1
         values.borderWidth = Double(splitFocusBorderStyle.borderWidth)
         values.borderOpacity = Double(splitFocusBorderStyle.opacity)
         switch splitFocusBorderColor {

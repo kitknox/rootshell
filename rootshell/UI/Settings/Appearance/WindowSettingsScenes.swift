@@ -156,12 +156,13 @@ nonisolated struct PanesSceneValues: Equatable, Sendable {
     var borderWidth = 2.0
     var borderOpacity = 1.0
     var borderColor = PreviewRGB(0.54, 0.71, 0.98)
+    var inactiveOpacity = 1.0
     var remotePorts = 0.0
     /// 1 shortly after a padding change: the insets are drawn as guides.
     var paddingMoment = 0.0
 
     var vector: PreviewVector {
-        PreviewVector([paddingX, paddingY, rounded, borderWidth, borderOpacity] + borderColor.components + [remotePorts, paddingMoment])
+        PreviewVector([paddingX, paddingY, rounded, borderWidth, borderOpacity] + borderColor.components + [remotePorts, paddingMoment, inactiveOpacity])
     }
 
     init() {}
@@ -169,6 +170,7 @@ nonisolated struct PanesSceneValues: Equatable, Sendable {
     init(_ v: PreviewVector) {
         paddingX = v[0]; paddingY = v[1]; rounded = v[2]; borderWidth = v[3]; borderOpacity = v[4]
         borderColor = PreviewRGB(v[5], v[6], v[7]); remotePorts = v[8]; paddingMoment = v[9]
+        inactiveOpacity = v[10]
     }
 }
 
@@ -205,7 +207,7 @@ nonisolated enum PanesScene {
                 let focus = paneIndex == 1 ? focusRight : 1 - focusRight
                 layer.drawLayer { paneLayer in
                     paneLayer.clip(to: paneShape)
-                    paneLayer.opacity = 0.62 + 0.38 * focus
+                    paneLayer.opacity = v.inactiveOpacity + (1 - v.inactiveOpacity) * focus
                     kit.terminal(&paneLayer, in: pane, padX: padX, padY: padY, lineHeight: 9.5, typing: paneIndex == 1)
                 }
                 if v.paddingMoment > 0.01 {

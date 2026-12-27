@@ -226,6 +226,8 @@ extension SplitTreeHostingView {
         } else {
             container = pane
         }
+        // A terminal moved out of an inactive split can reuse its wrapper.
+        pane.asTerminal?.isDimmedInSplit = false
         floatingContainers[identifier] = container
         if container.superview !== content {
             container.removeFromSuperview()

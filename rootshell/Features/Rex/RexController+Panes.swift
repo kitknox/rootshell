@@ -63,8 +63,8 @@ extension RexController {
     func applyAvailability(of block: RexBlock) {
         let id = block.blockId
         guard let view = paneViews[id] else { return }
+        view.isRexPaneUnavailable = !block.isAvailable
         if !block.isAvailable {
-            view.alpha = 0.55
             view.rexPaneLabel = block.availability?.message ?? String(localized: "Pane unavailable")
             input.discardPending(for: id)
             tickets[id] = nil
@@ -77,12 +77,9 @@ extension RexController {
                 session.lastSentFocus = nil
                 view.resetTypingPrediction()
             }
-        } else {
-            view.alpha = 1
-            if let session = paneSessions[id], session.isUnavailable {
-                session.isUnavailable = false
-                attach(session)
-            }
+        } else if let session = paneSessions[id], session.isUnavailable {
+            session.isUnavailable = false
+            attach(session)
         }
     }
 

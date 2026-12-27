@@ -619,6 +619,23 @@ extension Ghostty {
             }
         }
         var isRexPane: Bool { rexPaneBinding != nil }
+
+        // Server snapshots report availability independently of local focus.
+        // Restoring an available pane must preserve its current split dimming.
+        var isRexPaneUnavailable = false {
+            didSet { if oldValue != isRexPaneUnavailable { updatePaneOpacity() } }
+        }
+        var isDimmedInSplit = false {
+            didSet { if oldValue != isDimmedInSplit { updatePaneOpacity() } }
+        }
+
+        private func updatePaneOpacity() {
+            let focusOpacity = isDimmedInSplit ? SplitTreeHostingView.inactiveTerminalOpacity : 1
+            UIView.performWithoutAnimation {
+                self.alpha = self.isRexPaneUnavailable ? 0.55 : focusOpacity
+            }
+        }
+
         /// A terminal on a machine added to the core (`box/t7`): no file or
         /// exec route from here reaches its host.
         var isHerdrCoreMachinePane: Bool { herdrCorePaneBinding?.address.contains("/") == true }

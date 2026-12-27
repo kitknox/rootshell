@@ -277,6 +277,7 @@ enum QuickSettingsCatalog {
             toggle(Settings.Keyboard.swapCommandOption),
             choices(Settings.Keyboard.optionKeyAsAlt, label: { $0.displayName }),
             toggle(Settings.Keyboard.composeAutocorrect),
+            toggle(Settings.Window.dimInactivePanes),
             choices(Settings.Window.splitFocusBorderStyle, label: { $0.displayName }),
             choices(Settings.Window.splitFocusBorderColor, label: { $0.displayName }),
             entry(Settings.Window.splitFocusBorderCustomColor, .color).requiring {
