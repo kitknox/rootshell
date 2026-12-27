@@ -574,6 +574,7 @@ struct TabBar: View {
             onShowTmuxSessions: onShowTmuxSessions
         )
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
+        HerdrCoreTabMenuItems(tab: tab)
         RexTabMenuItems(tab: tab)
         LocalFloatingPanesMenuItems(tab: tab)
         if canTransferToNearby(tab) {

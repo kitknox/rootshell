@@ -122,7 +122,7 @@ struct HerdrCoreGatewayView: View {
             if outline.showsSpaceHeaders {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(outline.spaces) { space in
-                        section(space.displayTitle, systemImage: "square.grid.2x2",
+                        section(space.displayTitle, systemImage: "square.grid.2x2", newTerminalSource: space.addresses.first,
                                 entries: space.tabs.flatMap(\.entries), terminals: terminals, theme: theme)
                     }
                     if !outline.loose.isEmpty {
@@ -138,16 +138,24 @@ struct HerdrCoreGatewayView: View {
     }
 
     private func section(
-        _ title: String, systemImage: String, entries: [HerdrCoreOutline.Entry],
+        _ title: String, systemImage: String, newTerminalSource: String? = nil, entries: [HerdrCoreOutline.Entry],
         terminals: [String: HerdrCore.Terminal], theme: ResolvedSheetTheme
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.leading, 4)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let newTerminalSource {
+                    HerdrCoreNewTerminalButton(controller: controller, source: newTerminalSource)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 4)
             card(entries: entries, terminals: terminals, theme: theme)
         }
     }
@@ -164,6 +172,7 @@ struct HerdrCoreGatewayView: View {
                         depth: entry.depth,
                         isOpen: controller.openAddresses.contains(entry.address),
                         open: { controller.open(entry.address) },
+                        newTerminal: { controller.newTerminal(near: entry.address) },
                         kill: {
                             pendingKillCore = controller.coreID
                             pendingKill = terminal
@@ -264,6 +273,7 @@ private struct HerdrCoreTerminalRow: View {
     let depth: Int
     let isOpen: Bool
     let open: () -> Void
+    let newTerminal: () -> Void
     let kill: () -> Void
     let setKeep: (Bool) -> Void
     let remove: () -> Void
@@ -312,6 +322,7 @@ private struct HerdrCoreTerminalRow: View {
         .contextMenuWithIcons {
             if terminal.isLive {
                 Button(isOpen ? "Show" : "Open", systemImage: "rectangle.portrait.and.arrow.right", action: open)
+                Button("New herdr-core Terminal", systemImage: "plus.rectangle.on.rectangle", action: newTerminal)
                 Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",
                        systemImage: terminal.keep == true ? "pin.slash" : "pin") {
                     setKeep(terminal.keep != true)

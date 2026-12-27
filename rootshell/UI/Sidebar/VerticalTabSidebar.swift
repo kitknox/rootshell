@@ -1477,6 +1477,10 @@ struct VerticalTabSidebar: View {
                 } menu: {
                     if let controller = HerdrController.controller(forGateway: ownerID) {
                         HerdrWorkspaceMenuItems(controller: controller, workspaceID: workspaceID, onAction: { herdrDialogs.showWorkspaces(controller, action: $0) })
+                    } else if let controller = HerdrCoreController.controller(forGateway: ownerID) {
+                        HerdrCoreNewTerminalButton(
+                            controller: controller,
+                            source: controller.outline.spaces.first { $0.id == workspaceID }?.addresses.first)
                     }
                 }
                 .equatable()
@@ -2228,6 +2232,7 @@ struct VerticalTabSidebar: View {
         connectionAddressCopyItems(for: tab)
         connectionInfoItem(for: tab)
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
+        HerdrCoreTabMenuItems(tab: tab)
         RexTabMenuItems(tab: tab)
         LocalFloatingPanesMenuItems(tab: tab)
         transferAndThemeItems(for: tab)
@@ -2424,6 +2429,7 @@ struct VerticalTabSidebar: View {
             }
             .contextMenuWithIcons {
                 Button("Open", systemImage: "rectangle.portrait.and.arrow.right") { activateRow(row) }
+                HerdrCoreNewTerminalButton(controller: controller, source: address)
                 Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",
                        systemImage: terminal.keep == true ? "pin.slash" : "pin") {
                     controller.setKeep(address, keep: terminal.keep != true)
