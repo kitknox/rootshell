@@ -27,24 +27,32 @@ struct CursorStageLook: Equatable {
     /// Ghostty's pixel adjustments.
     var thickness: Int
     var height: Int
+    var roundness = 0.0
+    var line = false
+    var shadow = false
+    var matchesText = false
+    var autoContrast = false
     var auroraA: PreviewRGB
     var auroraB: PreviewRGB
 
     var aurora: (PreviewRGB, PreviewRGB) { (auroraA, auroraB) }
     var isLight: Bool { background.luminance > 0.5 }
 
-    /// The drawn cursor, which is also the rect Ghostty hands its shaders.
-    func cursorRect(in cell: CGRect, fontSize: CGFloat, displayScale: CGFloat) -> CGRect {
-        var rect = cell
-        let pixel = 1 / max(displayScale, 1)
-        let stroke = max(pixel, (fontSize * 0.09 * displayScale).rounded() * pixel + CGFloat(thickness) * pixel)
-        let grow = CGFloat(height) * pixel
-        rect = CGRect(x: rect.minX, y: rect.minY - grow, width: rect.width, height: max(rect.height + grow, pixel))
-        switch style {
-        case .block, .blockHollow: return rect
-        case .bar: return CGRect(x: rect.minX, y: rect.minY, width: stroke, height: rect.height)
-        case .underline: return CGRect(x: rect.minX, y: rect.maxY - stroke, width: rect.width, height: stroke)
-        }
+    /// The drawn cursor. Its rect is also what Ghostty hands its shaders.
+    func cursorShape(in cell: CGRect, displayScale: CGFloat) -> CursorStageShape {
+        CursorStageShape(style: style, cell: cell, roundness: roundness, thickness: thickness, height: height,
+                         displayScale: displayScale)
+    }
+
+    /// Closer to the background than this, a cursor color is hard to find.
+    static let minContrast = 1.8
+
+    /// The cursor's color on a cell with `ink` text, and that of the text it covers.
+    func cursorColors(on ink: PreviewRGB) -> (cursor: PreviewRGB, text: PreviewRGB) {
+        let wanted = matchesText ? ink : cursor
+        guard autoContrast, wanted.contrast(with: background) < Self.minContrast else { return (wanted, cursorText) }
+        if ink.contrast(with: background) >= Self.minContrast { return (ink, background) }
+        return (background.luminance > 0.5 ? .black : .white, background)
     }
 
     func ink(_ ink: CursorStageInk) -> PreviewRGB {
@@ -143,22 +151,39 @@ struct CursorStageTerminal: View {
     var body: some View {
         let layout = CursorStageLayout(size: size, script: script, inset: inset)
         let font = Font.system(size: layout.fontSize, design: .monospaced)
-        let currentRect = cursorRect(frame.cell, layout)
-        let previousRect = cursorRect(frame.previous, layout)
+        let shape = look.cursorShape(in: layout.rect(frame.cell), displayScale: displayScale)
+        let previousRect = look.cursorShape(in: layout.rect(frame.previous), displayScale: displayScale).rect
+        let glyph = character(at: frame.cell, layout: layout)
+        let colors = look.cursorColors(on: look.ink(glyph?.ink ?? .foreground))
 
         ZStack(alignment: .topLeading) {
             look.background.color()
+            if look.line {
+                Rectangle()
+                    .fill((colors.cursor.contrast(with: look.background) < CursorStageLook.minContrast
+                        ? look.foreground : colors.cursor).color(0.09))
+                    .frame(width: size.width, height: layout.cell.height)
+                    .offset(y: layout.rect(frame.cell).minY)
+            }
             if script.statusLine { statusBar(layout) }
+            if look.shadow { CursorStageShadow(shape: shape, cursor: colors.cursor, opacity: look.cursorOpacity) }
             ForEach(Array(visibleRuns(layout).enumerated()), id: \.offset) { _, run in
                 cellText(run.text, ink: look.ink(run.ink), at: CursorStageCell(row: run.row, col: run.col),
                          layout: layout, font: run.bold ? font.weight(.bold) : font)
             }
-            cursor(currentRect, layout: layout, font: font)
+            shape.path.fill(colors.cursor.color(look.cursorOpacity))
+            if look.style == .block, let glyph {
+                cellText(glyph.text, ink: colors.text, at: frame.cell, layout: layout,
+                         font: glyph.bold ? font.weight(.bold) : font)
+                    // Only where a rounded cursor covers it.
+                    .mask(alignment: .topLeading) { shape.path }
+            }
         }
         .frame(width: size.width, height: size.height)
         .layerEffect(
             CursorStageShader.trail(effect: effect, size: size, cellHeight: layout.cell.height, scale: displayScale, time: time,
-                                    change: frame.change, current: currentRect, previous: previousRect, look: look),
+                                    change: frame.change, current: shape.rect, previous: previousRect,
+                                    radius: shape.radius, cursorColor: colors.cursor, look: look),
             maxSampleOffset: .zero,
             isEnabled: effect != .none
         )
@@ -236,44 +261,16 @@ struct CursorStageTerminal: View {
     }
 
     /// The character under `cell`, for the block cursor's inverted glyph.
-    private func character(at cell: CursorStageCell, layout: CursorStageLayout) -> (String, Bool)? {
+    private func character(at cell: CursorStageCell, layout: CursorStageLayout)
+        -> (text: String, bold: Bool, ink: CursorStageInk)? {
         for run in visibleRuns(layout).reversed() where run.row == cell.row {
             let offset = cell.col - run.col
             guard offset >= 0, offset < run.text.count else { continue }
             let index = run.text.index(run.text.startIndex, offsetBy: offset)
             let character = String(run.text[index])
-            return character == " " ? nil : (character, run.bold)
+            return character == " " ? nil : (character, run.bold, run.ink)
         }
         return nil
-    }
-
-    // MARK: Cursor
-
-    private func cursorRect(_ cell: CursorStageCell, _ layout: CursorStageLayout) -> CGRect {
-        look.cursorRect(in: layout.rect(cell), fontSize: layout.fontSize, displayScale: displayScale)
-    }
-
-    @ViewBuilder
-    private func cursor(_ rect: CGRect, layout: CursorStageLayout, font: Font) -> some View {
-        let color = look.cursor.color(look.cursorOpacity)
-        switch look.style {
-        case .blockHollow:
-            let pixel = 1 / max(displayScale, 1)
-            let stroke = max(pixel, (layout.fontSize * 0.09 * displayScale).rounded() * pixel)
-            Rectangle()
-                .strokeBorder(color, lineWidth: stroke)
-                .frame(width: rect.width, height: rect.height)
-                .offset(x: rect.minX, y: rect.minY)
-        default:
-            Rectangle()
-                .fill(color)
-                .frame(width: rect.width, height: rect.height)
-                .offset(x: rect.minX, y: rect.minY)
-            if look.style == .block, let glyph = character(at: frame.cell, layout: layout) {
-                cellText(glyph.0, ink: look.cursorText, at: frame.cell, layout: layout,
-                         font: glyph.1 ? font.weight(.bold) : font)
-            }
-        }
     }
 }
 
@@ -287,8 +284,8 @@ enum CursorStageShader {
     static let terminalRows: CGFloat = 40
 
     static func trail(effect: CursorEffect, size: CGSize, cellHeight: CGFloat, scale: CGFloat, time: Double,
-                      change: Double, current: CGRect, previous: CGRect, look: CursorStageLook,
-                      overlay: Bool = false) -> Shader {
+                      change: Double, current: CGRect, previous: CGRect, radius: CGFloat,
+                      cursorColor: PreviewRGB, look: CursorStageLook, overlay: Bool = false) -> Shader {
         func rect(_ r: CGRect) -> Shader.Argument {
             .float4(r.minX * scale, (size.height - r.minY) * scale, r.width * scale, r.height * scale)
         }
@@ -298,12 +295,13 @@ enum CursorStageShader {
         let function = overlay ? library.paneCursorTrail : library.cursorTrail
         return function(
             .float(effect.shaderIndex),
-            .float4(size.height * scale, scale, (overlay ? size.height : max(size.height, cellHeight * terminalRows)) * scale, 0),
+            .float4(size.height * scale, scale, (overlay ? size.height : max(size.height, cellHeight * terminalRows)) * scale,
+                    radius * scale),
             .float2(Float(time), Float(change)),
             rect(current),
             rect(previous),
             // Ghostty's cursor color carries the cursor opacity in its alpha.
-            color(look.cursor, alpha: look.cursorOpacity),
+            color(cursorColor, alpha: look.cursorOpacity),
             color(look.auroraA),
             color(look.auroraB)
         )

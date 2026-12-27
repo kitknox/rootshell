@@ -14,7 +14,6 @@ struct CursorSettingsView: View {
     @State private var stageClock = CursorStageClock()
     @State private var cursorSwiftColor: Color = .white
     @State private var cursorTextSwiftColor: Color = .black
-    @State private var hasCursorColor = false
     @State private var hasCursorTextColor = false
 
     var body: some View {
@@ -32,20 +31,37 @@ struct CursorSettingsView: View {
             }
 
             Section {
-                ForEach(CursorStyle.allCases, id: \.self) { style in
-                    Button {
-                        cursorManager.cursorStyle = style
-                    } label: {
-                        CursorStyleRow(style: style, isSelected: cursorManager.cursorStyle == style)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .themedRow()
+                CursorShapeGrid(look: stageLook, selection: cursorManager.cursorStyle) { style in
+                    cursorManager.cursorStyle = style
                 }
+                .disabled(SettingFileLock.isReadOnly(Settings.Cursor.style.name))
+                .themedRow()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Roundness")
+                            .settingRow(Settings.Cursor.cornerRadius)
+                        Spacer()
+                        Text(cursorManager.cursorCornerRadius, format: .wholePercent)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $cursorManager.cursorCornerRadius, in: 0.0...1.0, step: 0.05) {
+                        Text("Roundness")
+                    }
+                    .disabled(SettingFileLock.isReadOnly(Settings.Cursor.cornerRadius.name))
+                }
+                .themedRow()
+
+                SettingDescribedToggle(
+                    Settings.Cursor.allowShapeChange,
+                    isOn: $cursorManager.cursorAllowShapeChange,
+                    title: "Let Apps Change Shape",
+                    description: "Programs can ask for a block, bar or underline. Editors that draw their own cursor, such as Helix, aren’t affected.")
+                .themedRow()
             } header: {
-                Text("Style")
-            } footer: {
-                Text("Choose how the insertion point appears inside each character cell.")
+                Text("Shape")
+                    .settingRow(Settings.Cursor.style)
             }
 
             Section {
@@ -94,23 +110,23 @@ struct CursorSettingsView: View {
             }
 
             Section {
-                Toggle(isOn: $hasCursorColor) {
-                    HStack(spacing: 6) {
-                        Text("Custom Cursor Color")
-                        SettingPinTag(Settings.Cursor.color.erased)
+                Picker(selection: colorSource) {
+                    ForEach(CursorColorSource.allCases, id: \.self) { source in
+                        Text(source.displayName).tag(source)
                     }
+                } label: {
+                    Text("Cursor Color")
+                        .settingRow(Settings.Cursor.color)
                 }
+                .disabled(SettingFileLock.isReadOnly(Settings.Cursor.color.name))
                 .themedRow()
-                .settingContextMenu(Settings.Cursor.color)
-                if hasCursorColor {
-                    ColorPicker(selection: $cursorSwiftColor, supportsOpacity: false) {
-                        Text("Cursor Color")
-                            .settingRow(Settings.Cursor.color)
-                    }
-                    .onChange(of: cursorSwiftColor) { _, newValue in
-                        cursorManager.cursorColor = newValue.hexString
-                    }
-                    .themedRow()
+                if cursorManager.cursorColorSource == .custom {
+                    ColorPicker("Custom Color", selection: $cursorSwiftColor, supportsOpacity: false)
+                        .onChange(of: cursorSwiftColor) { _, newValue in
+                            cursorManager.cursorColor = newValue.hexString
+                        }
+                        .disabled(SettingFileLock.isReadOnly(Settings.Cursor.color.name))
+                        .themedRow()
                 }
 
                 Toggle(isOn: $hasCursorTextColor) {
@@ -131,29 +147,61 @@ struct CursorSettingsView: View {
                     }
                     .themedRow()
                 }
-            } header: {
-                Text("Colors")
-            } footer: {
-                Text("Customize the cursor and text-under-cursor colors. When disabled, the theme defaults are used.")
-            }
 
-            Section {
+                SettingDescribedToggle(
+                    Settings.Cursor.autoContrast,
+                    isOn: $cursorManager.cursorAutoContrast,
+                    title: "Keep Cursor Visible",
+                    description: "Uses the text color where the cursor would blend into the background.")
+                .themedRow()
+
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Opacity")
                             .settingRow(Settings.Cursor.opacity)
                         Spacer()
                         Text(cursorManager.cursorOpacity, format: .wholePercent)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
-                    Slider(value: $cursorManager.cursorOpacity, in: 0.0...1.0, step: 0.05)
+                    Slider(value: $cursorManager.cursorOpacity, in: 0.0...1.0, step: 0.05) {
+                        Text("Opacity")
+                    }
                 }
                 .themedRow()
             } header: {
-                Text("Opacity")
+                Text("Color")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Inactive Cursor")
+                        .settingRow(Settings.Cursor.inactiveStyle)
+                    CursorInactiveGrid(look: stageLook, selection: cursorManager.cursorInactiveStyle) { style in
+                        cursorManager.cursorInactiveStyle = style
+                    }
+                    .disabled(SettingFileLock.isReadOnly(Settings.Cursor.inactiveStyle.name))
+                }
+                .padding(.vertical, 4)
+                .themedRow()
+
+                SettingDescribedToggle(
+                    Settings.Cursor.line,
+                    isOn: $cursorManager.cursorLine,
+                    title: "Cursor Line",
+                    description: "Tints the row the cursor is on, except in full-screen programs.")
+                .themedRow()
+
+                SettingDescribedToggle(
+                    Settings.Cursor.shadow,
+                    isOn: $cursorManager.cursorShadow,
+                    title: "Shadow",
+                    description: "Helps the cursor stand out over busy backgrounds.")
+                .themedRow()
+            } header: {
+                Text("Visibility")
             } footer: {
-                Text("Controls cursor transparency. \(1.0.formatted(.wholePercent)) is fully opaque.")
+                Text("The inactive cursor shows in panes and windows that aren’t focused.")
             }
 
             Section {
@@ -179,20 +227,15 @@ struct CursorSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { SettingsScreenPinMenu(groups: [.cursor]) }
         .onAppear {
-            hasCursorColor = cursorManager.cursorColor != nil
             hasCursorTextColor = cursorManager.cursorTextColor != nil
-            if let hex = cursorManager.cursorColor, let color = Color(hex: hex) {
+            if cursorManager.cursorColorSource == .custom, let hex = cursorManager.cursorColor, let color = Color(hex: hex) {
                 cursorSwiftColor = color
+            } else {
+                // Custom starts from the color it replaces.
+                cursorSwiftColor = stageLook.cursor.color()
             }
             if let hex = cursorManager.cursorTextColor, let color = Color(hex: hex) {
                 cursorTextSwiftColor = color
-            }
-        }
-        .onChange(of: hasCursorColor) { _, enabled in
-            if enabled {
-                cursorManager.cursorColor = cursorSwiftColor.hexString
-            } else {
-                cursorManager.cursorColor = nil
             }
         }
         .onChange(of: hasCursorTextColor) { _, enabled in
@@ -200,6 +243,18 @@ struct CursorSettingsView: View {
                 cursorManager.cursorTextColor = cursorTextSwiftColor.hexString
             } else {
                 cursorManager.cursorTextColor = nil
+            }
+        }
+    }
+
+    private var colorSource: Binding<CursorColorSource> {
+        Binding {
+            cursorManager.cursorColorSource
+        } set: { source in
+            switch source {
+            case .theme: cursorManager.cursorColor = nil
+            case .matchText: cursorManager.cursorColor = CursorManager.matchTextColor
+            case .custom: cursorManager.cursorColor = cursorSwiftColor.hexString
             }
         }
     }
@@ -217,123 +272,3 @@ struct CursorSettingsView: View {
         cursorManager.cursorHeight == 0 ? "Default" : "\(cursorManager.cursorHeight)px"
     }
 }
-
-private struct CursorStyleRow: View {
-    let style: CursorStyle
-    let isSelected: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            CursorStylePreview(style: style, isSelected: isSelected)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(style.displayName)
-                    .foregroundStyle(.primary)
-
-                Text(style.previewDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 12)
-
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.tint)
-            }
-        }
-    }
-}
-
-private struct CursorStylePreview: View {
-    let style: CursorStyle
-    let isSelected: Bool
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(tileBackground)
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(tileBorder, lineWidth: 1)
-
-                ZStack {
-                    cursorShape
-
-                    Text("A")
-                        .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(glyphColor)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(width: 46, height: 46)
-            .accessibilityHidden(true)
-    }
-
-    private var tileBackground: Color {
-        Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.05)
-    }
-
-    private var tileBorder: Color {
-        Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.08)
-    }
-
-    private var cursorColor: Color {
-        isSelected ? .accentColor : Color.primary.opacity(colorScheme == .dark ? 0.85 : 0.72)
-    }
-
-    private var glyphColor: Color {
-        switch style {
-        case .block:
-            return Color(uiColor: .systemBackground)
-        case .bar, .underline, .blockHollow:
-            return .primary
-        }
-    }
-
-    @ViewBuilder
-    private var cursorShape: some View {
-        switch style {
-        case .block:
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(cursorColor)
-                .frame(width: 22, height: 24)
-
-        case .bar:
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(cursorColor)
-                .frame(width: 4, height: 24)
-                .offset(x: -9)
-
-        case .underline:
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(cursorColor)
-                .frame(width: 22, height: 4)
-                .offset(y: 12)
-
-        case .blockHollow:
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .stroke(cursorColor, lineWidth: 2)
-                .frame(width: 22, height: 24)
-        }
-    }
-}
-
-private extension CursorStyle {
-    var previewDescription: String {
-        switch self {
-        case .block:
-            return String(localized: "Fills the full character cell", comment: "Cursor style preview description")
-        case .bar:
-            return String(localized: "Shows a slim vertical beam", comment: "Cursor style preview description")
-        case .underline:
-            return String(localized: "Drawn along the bottom edge", comment: "Cursor style preview description")
-        case .blockHollow:
-            return String(localized: "Outlines the character cell", comment: "Cursor style preview description")
-        }
-    }
-}
-
-// MARK: - AI Agent Font Settings
-

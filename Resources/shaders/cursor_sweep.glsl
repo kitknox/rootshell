@@ -84,6 +84,12 @@ float getSdfRectangle(in vec2 point, in vec2 center, in vec2 halfSize)
     return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
 }
 
+// The cursor's own rect, with its corners rounded as they are drawn.
+float getSdfCursor(in vec2 p, in vec2 xy, in vec2 b) {
+    float r = min(iCursorRadius * 2.0 / iResolution.y, min(b.x, b.y));
+    return getSdfRectangle(p, xy, b - r) - r;
+}
+
 // Based on Inigo Quilez's 2D distance functions article: https://iquilezles.org/articles/distfunctions2d/
 // Potencially optimized by eliminating conditionals and loops to enhance performance and reduce branching
 
@@ -153,7 +159,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
     vec2 centerCC = currentCursor.xy - (currentCursor.zw * offsetFactor);
     vec2 centerCP = previousCursor.xy - (previousCursor.zw * offsetFactor);
 
-    float sdfCurrentCursor = getSdfRectangle(vu, centerCC, currentCursor.zw * 0.5);
+    float sdfCurrentCursor = getSdfCursor(vu, centerCC, currentCursor.zw * 0.5);
     
      float lineLength = distance(centerCC, centerCP);
 	

@@ -724,6 +724,24 @@ enum BackupImporter {
         if UserDefaults.standard.object(forKey: "cursorHeight") != nil {
             cursor.cursorHeight = UserDefaults.standard.integer(forKey: "cursorHeight")
         }
+        if UserDefaults.standard.object(forKey: "cursorCornerRadius") != nil {
+            cursor.cursorCornerRadius = UserDefaults.standard.double(forKey: "cursorCornerRadius")
+        }
+        if UserDefaults.standard.object(forKey: "cursorAllowShapeChange") != nil {
+            cursor.cursorAllowShapeChange = UserDefaults.standard.bool(forKey: "cursorAllowShapeChange")
+        }
+        if let inactiveRaw = UserDefaults.standard.string(forKey: "cursorInactiveStyle") {
+            cursor.cursorInactiveStyle = CursorInactiveStyle(rawValue: inactiveRaw) ?? .hollow
+        }
+        if UserDefaults.standard.object(forKey: "cursorLine") != nil {
+            cursor.cursorLine = UserDefaults.standard.bool(forKey: "cursorLine")
+        }
+        if UserDefaults.standard.object(forKey: "cursorShadow") != nil {
+            cursor.cursorShadow = UserDefaults.standard.bool(forKey: "cursorShadow")
+        }
+        if UserDefaults.standard.object(forKey: "cursorAutoContrast") != nil {
+            cursor.cursorAutoContrast = UserDefaults.standard.bool(forKey: "cursorAutoContrast")
+        }
 
         // Transparency
         let transparency = TransparencyManager.shared

@@ -163,8 +163,11 @@ struct CursorEffectStageCard: View {
     private static let panelInset: CGFloat = 12
     private static let textInset: CGFloat = 8
 
+    /// The cursor line stays out of full-screen programs, so it plays at a prompt.
     private var script: CursorStageScript {
-        .editor(style: look.style.rawValue, effect: effect.rawValue)
+        look.line
+            ? .prompt(style: look.style.rawValue, effect: effect.rawValue)
+            : .editor(style: look.style.rawValue, effect: effect.rawValue)
     }
 
     var body: some View {
@@ -199,13 +202,14 @@ struct CursorEffectStageCard: View {
         .accessibilityValue(Text(effect.displayName))
         .onAppear { path.script = script }
         .onChange(of: look.style) { _, _ in path.script = script }
+        .onChange(of: look.line) { _, _ in replay() }
         .onChange(of: effect) { _, _ in replay() }
     }
 
     /// Reduce Motion holds a frame partway through the `gg` jump.
     private var still: Double? {
         guard reduceMotion else { return nil }
-        let jump = path.script.steps.first { $0.keys == "gg" }?.at ?? 0
+        let jump = path.script.steps.first { $0.keys == "gg" }?.at ?? path.script.steps.last?.at ?? 0
         return path.start + jump + max(effect.trailDuration, 0.2) * 0.35
     }
 
@@ -353,7 +357,7 @@ private struct CursorEffectCaption: View {
 // MARK: - Tiles
 
 /// Shrinks under a finger, like a card being pressed.
-private struct CursorTilePressStyle: ButtonStyle {
+struct CursorTilePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
@@ -457,7 +461,7 @@ private struct CursorEffectNoneTile: View {
     }
 }
 
-private enum CursorTileChrome {
+enum CursorTileChrome {
     static func fill(_ colors: SheetThemeColors?) -> Color {
         colors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
     }
@@ -476,7 +480,7 @@ private enum CursorTileChrome {
     }
 }
 
-private struct CursorEffectCheck: View {
+struct CursorEffectCheck: View {
     var body: some View {
         Image(systemName: "checkmark.circle.fill")
             .font(.system(size: 20, weight: .semibold))
@@ -565,6 +569,11 @@ extension CursorStageLook {
         cursorOpacity = manager.cursorOpacity
         thickness = manager.cursorThickness
         height = manager.cursorHeight
+        roundness = manager.cursorCornerRadius
+        line = manager.cursorLine
+        shadow = manager.cursorShadow
+        matchesText = manager.cursorColorSource == .matchText
+        autoContrast = manager.cursorAutoContrast
     }
 
     private static func rgb(_ color: Color) -> PreviewRGB {

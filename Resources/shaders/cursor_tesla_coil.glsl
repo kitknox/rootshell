@@ -42,6 +42,12 @@ float getSdfRectangle(in vec2 p, in vec2 xy, in vec2 b) {
     return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
 }
 
+// The cursor's own rect, with its corners rounded as they are drawn.
+float getSdfCursor(in vec2 p, in vec2 xy, in vec2 b) {
+    float r = min(iCursorRadius * 2.0 / iResolution.y, min(b.x, b.y));
+    return getSdfRectangle(p, xy, b - r) - r;
+}
+
 // Based on Inigo Quilez's 2D distance functions article: https://iquilezles.org/articles/distfunctions2d/
 float seg(in vec2 p, in vec2 a, in vec2 b, inout float s, float d) {
     vec2 e = b - a;
@@ -154,6 +160,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     #if !defined(WEB)
     fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
     #endif
+    // No cursor to charge.
+    if (min(iCurrentCursor.z, iCurrentCursor.w) <= 0.0) return;
     
     // Normalization for fragCoord to a space of -1 to 1;
     vec2 vu = normalize(fragCoord, 1.);
@@ -170,7 +178,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float easedProgress = ease(progress);
     
     float lineLength = distance(centerCC, centerCP_new);
-    float sdfCursor = getSdfRectangle(vu, centerCC, currentCursor.zw * 0.5);
+    float sdfCursor = getSdfCursor(vu, centerCC, currentCursor.zw * 0.5);
     float cursorAlpha = 1.0 - smoothstep(0.0, 0.01, sdfCursor);
 
     // At rest only the cursor tint remains. Skip arc noise and division by zero.

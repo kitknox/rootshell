@@ -883,10 +883,10 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         let theme = ThemeManager.shared.themeInfo(for: name)?.colors ?? .default
         let look = CursorStageLook(theme: theme, cursor: manager)
         let scale = max(1, traitCollection.displayScale)
-        let previous = look.cursorRect(in: source, fontSize: old.fontSizeOverride ?? FontManager.shared.currentFontSize,
-                                       displayScale: scale)
-        let current = look.cursorRect(in: destination, fontSize: new.fontSizeOverride ?? FontManager.shared.currentFontSize,
-                                      displayScale: scale)
+        let previous = look.cursorShape(in: source, displayScale: scale).rect
+        let current = look.cursorShape(in: destination, displayScale: scale)
+        // The text it lands on isn't known here; most prompts use the default color.
+        let cursorColor = look.cursorColors(on: look.foreground).cursor
         let size = bounds.size
         let cap = PowerManager.shared.coreFrameRange.max
         let interval = cap == 0 ? nil : 1.0 / Double(cap)
@@ -897,8 +897,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                 let elapsed = CACurrentMediaTime() - start
                 Rectangle().fill(CursorStageShader.trail(
                     effect: effect, size: size, cellHeight: destination.height, scale: scale,
-                    time: phase + elapsed, change: phase, current: current, previous: previous,
-                    look: look, overlay: true))
+                    time: phase + elapsed, change: phase, current: current.rect, previous: previous,
+                    radius: current.radius, cursorColor: cursorColor, look: look, overlay: true))
             }
             .ignoresSafeArea()
         }

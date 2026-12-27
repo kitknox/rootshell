@@ -32,6 +32,16 @@ nonisolated struct PreviewRGB: Equatable, Sendable {
     var luminance: Double { 0.2126 * r + 0.7152 * g + 0.0722 * b }
     var components: [Double] { [r, g, b] }
 
+    /// WCAG contrast ratio.
+    func contrast(with other: PreviewRGB) -> Double {
+        func light(_ c: PreviewRGB) -> Double {
+            func linear(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        }
+        let a = light(self), b = light(other)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
     func mix(_ other: PreviewRGB, _ t: Double) -> PreviewRGB {
         PreviewRGB(r + (other.r - r) * t, g + (other.g - g) * t, b + (other.b - b) * t)
     }

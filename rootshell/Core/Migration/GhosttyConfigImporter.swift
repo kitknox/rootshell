@@ -365,7 +365,16 @@ final class GhosttyConfigImporter {
             }
 
         case "cursor-color":
-            if let normalized = ColorParser.normalize(value) {
+            if value.lowercased() == CursorManager.matchTextColor {
+                plan.recognized.append(
+                    RecognizedChange(
+                        category: .cursor, key: key,
+                        summary: String(localized: "Cursor color → \(CursorColorSource.matchText.displayName)",
+                                        comment: "Migration preview"),
+                        payload: .cursorColor(CursorManager.matchTextColor)
+                    )
+                )
+            } else if let normalized = ColorParser.normalize(value) {
                 plan.recognized.append(
                     RecognizedChange(
                         category: .cursor, key: key,
@@ -379,7 +388,16 @@ final class GhosttyConfigImporter {
             }
 
         case "cursor-text":
-            if let normalized = ColorParser.normalize(value) {
+            if value.lowercased() == "cell-background" {
+                plan.recognized.append(
+                    RecognizedChange(
+                        category: .cursor, key: key,
+                        summary: String(localized: "Cursor text color → cell background",
+                                        comment: "Migration preview"),
+                        payload: .cursorTextColor(nil)
+                    )
+                )
+            } else if let normalized = ColorParser.normalize(value) {
                 plan.recognized.append(
                     RecognizedChange(
                         category: .cursor, key: key,

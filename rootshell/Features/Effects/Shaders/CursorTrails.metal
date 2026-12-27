@@ -22,6 +22,8 @@ struct CursorTrailContext {
     float4 cursorColor;
     float4 colorA;
     float4 colorB;
+    // iCursorRadius: the current cursor's corner radius, in pixels.
+    float radius;
 };
 
 typedef thread const CursorTrailContext &Ctx;
@@ -45,6 +47,12 @@ static float4 ndcRect(float4 r, float2 res) {
 static float sdRect(float2 p, float2 center, float2 halfSize) {
     float2 d = abs(p - center) - halfSize;
     return length(max(d, float2(0.0))) + min(max(d.x, d.y), 0.0);
+}
+
+// The cursor's own rect, with its corners rounded as they are drawn.
+static float sdCursor(float2 p, float2 center, float2 halfSize, Ctx c) {
+    float r = min(c.radius * 2.0 / c.res.y, min(halfSize.x, halfSize.y));
+    return sdRect(p, center, halfSize - r) - r;
 }
 
 static float seg(float2 p, float2 a, float2 b, thread float &s, float d) {
@@ -150,7 +158,7 @@ static float4 warp(float2 fragCoord, float4 fragColor, Ctx c) {
     float2 halfSizeCC = currentCursor.zw * 0.5;
     float2 centerCP = previousCursor.xy - (previousCursor.zw * offsetFactor);
 
-    float sdfCurrentCursor = sdRect(vu, centerCC, halfSizeCC);
+    float sdfCurrentCursor = sdCursor(vu, centerCC, halfSizeCC, c);
     float lineLength = distance(centerCC, centerCP);
     float minDist = currentCursor.w * THRESHOLD_MIN_DISTANCE;
     float4 newColor = fragColor;
@@ -272,7 +280,7 @@ static float4 sweep(float2 fragCoord, float4 fragColor, Ctx c) {
     float4 previousCursor = ndcRect(c.prev, c.res);
     float2 centerCC = currentCursor.xy - (currentCursor.zw * offsetFactor);
     float2 centerCP = previousCursor.xy - (previousCursor.zw * offsetFactor);
-    float sdfCurrentCursor = sdRect(vu, centerCC, currentCursor.zw * 0.5);
+    float sdfCurrentCursor = sdCursor(vu, centerCC, currentCursor.zw * 0.5, c);
     float lineLength = distance(centerCC, centerCP);
     float4 newColor = fragColor;
     float minDist = currentCursor.w * 1.5;
@@ -307,7 +315,7 @@ static float4 neonGlow(float2 fragCoord, float4 fragColor, Ctx c, bool aurora) {
     float4 previousCursor = ndcRect(c.prev, c.res);
     float2 centerCC = currentCursor.xy - (currentCursor.zw * offsetFactor);
     float2 centerCP = previousCursor.xy - (previousCursor.zw * offsetFactor);
-    float sdfCurrentCursor = sdRect(vu, centerCC, currentCursor.zw * 0.5);
+    float sdfCurrentCursor = sdCursor(vu, centerCC, currentCursor.zw * 0.5, c);
     float lineLength = distance(centerCC, centerCP);
     float minDist = currentCursor.w * 1.5;
     float progress = clamp((c.time - c.change) / DURATION, 0.0, 1.0);
@@ -372,7 +380,7 @@ static float4 tail(float2 fragCoord, float4 fragColor, Ctx c) {
     float2 centerCC = currentCursor.xy - (currentCursor.zw * offsetFactor);
     float2 centerCP = previousCursor.xy - (previousCursor.zw * offsetFactor);
     float lineLength = length(centerCP - centerCC);
-    float sdfCurrentCursor = sdRect(vu, centerCC, currentCursor.zw * 0.5);
+    float sdfCurrentCursor = sdCursor(vu, centerCC, currentCursor.zw * 0.5, c);
     float4 newColor = fragColor;
     float minDist = currentCursor.w * THRESHOLD_MIN_DISTANCE;
     float progress = clamp((c.time - c.change) / DURATION, 0.0, 1.0);
@@ -452,7 +460,7 @@ static float4 blaze(float2 fragCoord, float4 fragColor, Ctx c) {
         float distanceToEnd = distance(vu, centerCC);
         float alphaModifier = min(distanceToEnd / (lineLength * easedProgress), 1.0);
 
-        float sdfCursor = sdRect(vu, currentCursor.xy - (currentCursor.zw * offsetFactor), currentCursor.zw * 0.5);
+        float sdfCursor = sdCursor(vu, currentCursor.xy - (currentCursor.zw * offsetFactor), currentCursor.zw * 0.5, c);
         float sdfTrail = sdParallelogram(vu, v0, v1, v2, v3);
 
         newColor = mix(newColor, TRAIL_COLOR_ACCENT, 1.0 - sstep(sdfTrail, -0.01, 0.001));
@@ -499,6 +507,7 @@ static float4 teslaCoil(float2 fragCoord, float4 fragColor, Ctx c) {
     const float4 ELECTRIC_COLOR = float4(1.0, 0.3, 0.3, 1.0);
     const float GLOW_INTENSITY = 0.3;
     const float TAIL_EXTENSION = 1.5;
+    if (min(c.cur.z, c.cur.w) <= 0.0) return fragColor;
 
     float2 vu = ndc(fragCoord, 1.0, c.res);
     float4 currentCursor = ndcRect(c.cur, c.res);
@@ -512,7 +521,7 @@ static float4 teslaCoil(float2 fragCoord, float4 fragColor, Ctx c) {
     float easedProgress = y * y * y;
 
     float lineLength = distance(centerCC, centerCPNew);
-    float sdfCursor = sdRect(vu, centerCC, currentCursor.zw * 0.5);
+    float sdfCursor = sdCursor(vu, centerCC, currentCursor.zw * 0.5, c);
     float cursorAlpha = 1.0 - sstep(0.0, 0.01, sdfCursor);
 
     if (easedProgress <= 0.0 || lineLength == 0.0) {
@@ -730,14 +739,14 @@ static float4 drawTrail(float2 fragCoord, float4 base, float effect, Ctx c) {
 }
 
 /// `effect` follows `CursorEffect.shaderIndex`. `frame` is (height px, px per point,
-/// iResolution.y, 0): a small stage passes a full terminal's height, so the
+/// iResolution.y, cursor radius px): a small stage passes a full terminal's height, so the
 /// shaders' screen-relative glows keep their size against a cell. `clock` is
 /// (iTime, iTimeCursorChange); cursor rects arrive in Ghostty's pixel convention.
 [[ stitchable ]] half4 cursorTrail(float2 position, SwiftUI::Layer layer, float effect, float4 frame, float2 clock,
                                    float4 current, float4 previous,
                                    float4 cursorColor, float4 colorA, float4 colorB) {
     float4 base = float4(layer.sample(position));
-    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB};
+    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB, frame.w};
     float2 fragCoord = float2(position.x * frame.y, frame.x - position.y * frame.y);
 
     return half4(drawTrail(fragCoord, base, effect, c));
@@ -749,7 +758,7 @@ static float4 drawTrail(float2 fragCoord, float4 base, float effect, Ctx c) {
 [[ stitchable ]] half4 paneCursorTrail(float2 position, float effect, float4 frame, float2 clock,
                                        float4 current, float4 previous,
                                        float4 cursorColor, float4 colorA, float4 colorB) {
-    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB};
+    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB, frame.w};
     float2 point = float2(position.x * frame.y, frame.x - position.y * frame.y);
     float3 ink = saturate(drawTrail(point, float4(0, 0, 0, 1), effect, c).rgb);
     float3 paper = saturate(drawTrail(point, float4(1), effect, c).rgb);

@@ -25,6 +25,8 @@ struct QuickSetting: Identifiable {
     var unavailableReason: () -> String? = { nil }
     /// Per-font entries store a blob; their editor's choices are the validation.
     var validatesWithEditor = false
+    /// Values a color editor takes besides hex, with their names.
+    var colorKeywords: [String: String] = [:]
     let read: () -> CodableValue?
     let write: (CodableValue?) -> Void
     var id: String { definition.name }
@@ -40,6 +42,7 @@ struct QuickSetting: Identifiable {
         let value = read()
         if case .choices(let choices) = editor,
            let choice = choices().first(where: { $0.value == value }) { return choice.title }
+        if case .string(let text)? = value, let name = colorKeywords[text] { return name }
         return value?.displayString ?? String(localized: "Default")
     }
 
@@ -64,7 +67,7 @@ struct QuickSetting: Identifiable {
                 return String(localized: "Enter a value from \(range.lowerBound.formatted()) to \(range.upperBound.formatted()).")
             }
         case .color:
-            if case .string(let hex) = value, !QuickSettingsInput.isHexColor(hex) {
+            if case .string(let hex) = value, colorKeywords[hex] == nil, !QuickSettingsInput.isHexColor(hex) {
                 return String(localized: "Enter a six-digit hex color, such as #AABBCC.")
             }
         case .text:
@@ -80,6 +83,12 @@ struct QuickSetting: Identifiable {
     func requiring(_ reason: @escaping () -> String?) -> Self {
         var copy = self
         copy.unavailableReason = reason
+        return copy
+    }
+
+    func acceptingColors(_ keywords: [String: String]) -> Self {
+        var copy = self
+        copy.colorKeywords = keywords
         return copy
     }
 
@@ -248,7 +257,15 @@ enum QuickSettingsCatalog {
             number(Settings.Cursor.opacity, 0...1, step: 0.05, set: { CursorManager.shared.cursorOpacity = $0 }),
             integer(Settings.Cursor.thickness, -4...10, set: { CursorManager.shared.cursorThickness = $0 }),
             integer(Settings.Cursor.height, -4...10, set: { CursorManager.shared.cursorHeight = $0 }),
-            entry(Settings.Cursor.color, .color, set: { CursorManager.shared.cursorColor = $0 }),
+            number(Settings.Cursor.cornerRadius, 0...1, step: 0.05, set: { CursorManager.shared.cursorCornerRadius = $0 }),
+            toggle(Settings.Cursor.allowShapeChange, set: { CursorManager.shared.cursorAllowShapeChange = $0 }),
+            choices(Settings.Cursor.inactiveStyle, label: { $0.displayName }, set: { CursorManager.shared.cursorInactiveStyle = $0 }),
+            toggle(Settings.Cursor.line, set: { CursorManager.shared.cursorLine = $0 }),
+            toggle(Settings.Cursor.shadow, set: { CursorManager.shared.cursorShadow = $0 }),
+            toggle(Settings.Cursor.autoContrast, set: { CursorManager.shared.cursorAutoContrast = $0 }),
+            entry(Settings.Cursor.color, .color, set: { CursorManager.shared.cursorColor = $0 })
+                .acceptingColors([CursorManager.matchTextColor: CursorColorSource.matchText.displayName])
+                .annotated(String(localized: "Enter \(CursorManager.matchTextColor) to match the text under the cursor.")),
             entry(Settings.Cursor.textColor, .color, set: { CursorManager.shared.cursorTextColor = $0 }),
         ]
         entries += [

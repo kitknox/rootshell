@@ -107,6 +107,41 @@ extension CursorStageScript {
         )
     }
 
+    /// A shell session with the cursor working its way along a command.
+    static func prompt(style: String, effect: String) -> CursorStageScript {
+        let body: [[(String, CursorStageInk)]] = [
+            [("~", .palette(4)), (" ❯ ", .palette(2)), ("cat config", .foreground)],
+            [("cursor-style", .palette(4)), ("  = ", .foreground), (style, .palette(2))],
+            [("cursor-effect", .palette(4)), (" = ", .foreground), (effect, .palette(2))],
+            [],
+            [("~", .palette(4)), (" ❯ ", .palette(2)), ("ls", .foreground)],
+            [("docs/  src/", .palette(4)), ("  notes.md", .foreground)],
+            [("~", .palette(4)), (" ❯ ", .palette(2))],
+        ]
+        var runs: [CursorStageRun] = []
+        for (row, line) in body.enumerated() {
+            var col = 0
+            for (text, ink) in line {
+                runs.append(CursorStageRun(row: row, col: col, text: text, ink: ink))
+                col += text.count
+            }
+        }
+        let typed = "git log --oneline"
+        let row = body.count - 1, start = 4
+        var steps = [CursorStageStep(at: 0, cell: CursorStageCell(row: row, col: start))]
+        for count in 1...typed.count {
+            steps.append(CursorStageStep(at: 1.2 + Double(count) * 0.09, cell: CursorStageCell(row: row, col: start + count),
+                                         typed: count))
+        }
+        let end = start + typed.count
+        for (at, col) in [(4.0, start), (5.4, start + 8), (6.8, end)] {
+            steps.append(CursorStageStep(at: at, cell: CursorStageCell(row: row, col: col), typed: typed.count))
+        }
+        return CursorStageScript(
+            rows: body.count, minColumns: 34, runs: runs,
+            typing: CursorStageRun(row: row, col: start, text: typed, ink: .foreground), steps: steps, loop: 8.4)
+    }
+
     /// A short shell session the gallery tiles loop through.
     static let shell: CursorStageScript = {
         let runs = [
