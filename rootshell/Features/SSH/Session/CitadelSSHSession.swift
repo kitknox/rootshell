@@ -1687,8 +1687,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     private func startAskpassForwarding(client: SSHClient) {
         stopAskpassForwarding()
         let server = RemoteAskpassServer(
-            remoteHost: config.host,
-            remoteUser: config.username,
+            config: config,
             sessionName: config.displayName,
             onRequest: { [weak self] request in
                 guard let handler = self?.onAskpassRequest else { return request.completion(nil) }

@@ -7,19 +7,32 @@ struct SavedPasswordsView: View {
     @State private var showingError = false
     @State private var errorMessage = ""
     @State private var headerReplay = 0
+    private let credentials = RemoteAskpassPasswordList.shared
+    @State private var deletingCredentials = false
 
     var body: some View {
         List {
-            Section {
+            if let total = credentials.totalCount(sshCount: passwordManager.savedPasswords.count) {
                 SavedPasswordsHeaderView(
-                    passwordCount: passwordManager.savedPasswords.count,
+                    passwordCount: total,
                     replayTrigger: headerReplay
                 )
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+                .onChange(of: passwordManager.savedPasswords.count) { old, new in
+                    if new > old { headerReplay += 1 }
+                }
+            } else if credentials.readError == nil {
+                ProgressView()
             }
-            .onChange(of: passwordManager.savedPasswords.count) { old, new in
-                if new > old { headerReplay += 1 }
+
+            if let error = credentials.readError {
+                Section {
+                    Button("Retry") { Task { await credentials.refresh() } }
+                        .themedRow()
+                } footer: {
+                    Text("Couldn’t refresh credential requests. \(error)")
+                }
             }
 
             if !passwordManager.savedPasswords.isEmpty {
@@ -29,6 +42,29 @@ struct SavedPasswordsView: View {
                             .themedRow()
                     }
                     .onDelete(perform: deletePasswords)
+                }
+            }
+
+            if let credentialPasswords = credentials.entries, !credentialPasswords.isEmpty {
+                Section {
+                    ForEach(credentialPasswords) { password in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(password.prompt.isEmpty ? String(localized: "Password") : password.prompt)
+                                .font(.body.weight(.medium))
+                            Text(password.connection)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .themedRow()
+                    }
+                    .onDelete { offsets in
+                        deleteCredentialPasswords(offsets.map { credentialPasswords[$0] })
+                    }
+                    .deleteDisabled(deletingCredentials)
+                } header: {
+                    Text("Credential Requests")
+                } footer: {
+                    Text("Saved while answering a remote program. Kept on this device, and sent only after Face ID, Touch ID, or your passcode.")
                 }
             }
 
@@ -72,7 +108,9 @@ struct SavedPasswordsView: View {
             }
         }
         .themedList()
+        .task { await credentials.refresh() }
         .refreshable {
+            await credentials.refresh()
             await passwordManager.refreshPasswordsAsync()
             headerReplay += 1
         }
@@ -98,6 +136,22 @@ struct SavedPasswordsView: View {
             let password = passwordManager.savedPasswords[index]
             passwordToDelete = password
             showingDeleteConfirmation = true
+        }
+    }
+
+    private func deleteCredentialPasswords(_ entries: [RemoteAskpassSavedPassword]) {
+        guard !deletingCredentials else { return }
+        deletingCredentials = true
+        Task {
+            defer { deletingCredentials = false }
+            do {
+                for entry in entries {
+                    try await credentials.delete(entry)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                showingError = true
+            }
         }
     }
 

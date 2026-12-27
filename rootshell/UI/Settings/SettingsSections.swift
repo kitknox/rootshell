@@ -262,6 +262,15 @@ struct SettingsAppearanceSection: View {
 /// Settings → Connections: hub rows grouped into keys, sessions, sharing,
 /// accounts, and history.
 struct SettingsConnectionsSection: View {
+    private let credentials = RemoteAskpassPasswordList.shared
+
+    private var passwordSummary: String {
+        guard let total = credentials.totalCount(sshCount: SSHPasswordManager.shared.savedPasswords.count) else {
+            return credentials.readError == nil ? "…" : String(localized: "Unavailable")
+        }
+        return count(total)
+    }
+
     @ObservedObject var sshKeyManager = SSHKeyManager.shared
     @ObservedObject var sshHistoryManager = SSHConnectionHistoryManager.shared
     @ObservedObject var hssConfigManager = HSSConfigManager.shared
@@ -286,6 +295,7 @@ struct SettingsConnectionsSection: View {
             historySection
         }
         .themedList()
+        .task { await credentials.refresh() }
         .navigationTitle("Connections")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Clear Connection History", isPresented: $showClearHistoryAlert) {
@@ -318,7 +328,7 @@ struct SettingsConnectionsSection: View {
             .themedRow()
 
             NavigationLink(value: SettingsSearchDestination.savedPasswords) {
-                hubRow("lock", Text("Saved Passwords"), value: count(SSHPasswordManager.shared.savedPasswords.count))
+                hubRow("lock", Text("Saved Passwords"), value: passwordSummary)
             }
             .themedRow()
 

@@ -279,7 +279,6 @@ struct MainView: View {
 
     // Credential requests from `rootshell-askpass`, presented one at a time.
     @State var askpassQueue: [RemoteAskpassRequest] = []
-    @State var showAskpassPrompt = false
     
     
     @State var windowSceneSessionID: String?

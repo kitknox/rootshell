@@ -16,6 +16,25 @@ install -m 755 scripts/rootshell-askpass "$HOME/bin/"
 
 The helper needs `perl`, `socat`, or an `nc` that supports `-U`. Most Linux distributions and macOS include `perl`.
 
+## Save a password
+
+Turn on **Save Password** in the sheet before you tap **Send**. The next time the same prompt arrives on the same connection, the sheet offers **Send Saved Password**, which asks for Face ID, Touch ID, or your passcode and sends it.
+
+```mermaid
+flowchart LR
+    A[Program asks] --> B[Sheet: host, command, prompt]
+    B -->|Send Saved Password| C[Face ID or passcode] --> E[Program gets the value]
+    B -->|type or AutoFill, Send| D{Replace saved password?}
+    D -->|Yes| C
+    D -->|No| E
+```
+
+An entry matches the destination user, host, port, prompt text, and ordered list of jump hosts. Each jump includes its user, host, and port. The same address reached through two different bastions has separate entries.
+
+If the password changes, type the new one. **Replace Saved Password** is already on. Tap **Send** and authenticate to replace the saved value and send it. Cancelling authentication leaves the request open and the old password unchanged. Remove an entry with **Forget Saved Password** in the sheet or in **Settings → Saved Passwords**.
+
+The switch is missing when the device has no passcode.
+
 ## Examples
 
 ```sh
@@ -43,9 +62,11 @@ Set `ROOTSHELL_ASKPASS_DIR` to look in a directory other than `~/.rootshell`.
 
 ## Security
 
-- Any process running as your remote user (or as root) can **ask**. Nothing is sent unless you fill the field and tap **Send** for that request.
+- Any process running as your remote user (or as root) can **ask**. Nothing is sent unless you tap **Send** for that request, or tap **Send Saved Password** and pass Face ID, Touch ID, or the passcode.
 - The command shown in the sheet is reported by the server and can be spoofed by the requesting process. Treat it as a hint, and cancel requests you did not expect.
-- Rootshell does not store, log, or cache the value. Each request needs its own approval.
+- Rootshell does not log or cache the value, and stores it only if you turn on **Save Password**. Each request needs its own approval.
+- A saved password is kept in this device's Keychain, where the Secure Enclave guards it. It is not synced or included in backups, and iOS erases it if you turn off the device passcode.
+- The prompt is chosen by the requesting process, so a malicious one can use the text of a prompt you saved. Read the sheet before you approve, as you would before typing the password.
 - Only one request per connection is shown at a time; others are refused with `busy`. An unanswered request is cancelled after two minutes, and its sheet closes as soon as the helper exits or the connection ends.
 
 ## Troubleshooting

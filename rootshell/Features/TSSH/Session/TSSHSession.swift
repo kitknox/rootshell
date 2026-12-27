@@ -2298,8 +2298,7 @@ final class TrzszSession: TerminalSession, MainChannelReplacing {
     private func startAskpassForwarding(transport: TrzszGoTransport, transportRef: TSSHTransportRef) {
         stopAskpassForwarding()
         let server = RemoteAskpassServer(
-            remoteHost: config.sshConfig.host,
-            remoteUser: config.sshConfig.username,
+            config: config.sshConfig,
             sessionName: config.displayName,
             onRequest: { [weak self] request in
                 guard let handler = self?.onAskpassRequest else { return request.completion(nil) }

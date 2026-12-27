@@ -21,7 +21,9 @@ final class RemoteAskpassServer {
     nonisolated static let answerTimeout: Duration = .seconds(120)
 
     let remoteHost: String
+    let remotePort: Int
     let remoteUser: String
+    let jumpChain: [RemoteAskpassSavedPassword.Hop]
     let sessionName: String
 
     /// Request delivery and withdrawal are both synchronous so the UI sees
@@ -33,14 +35,15 @@ final class RemoteAskpassServer {
     private var isShutDown = false
 
     init(
-        remoteHost: String,
-        remoteUser: String,
+        config: SSHConfig,
         sessionName: String,
         onRequest: @escaping @MainActor (RemoteAskpassRequest) -> Void,
         onWithdrawal: @escaping @MainActor (UUID) -> Void
     ) {
-        self.remoteHost = remoteHost
-        self.remoteUser = remoteUser
+        remoteHost = config.host
+        remotePort = config.port
+        remoteUser = config.username
+        jumpChain = config.jumpChain.map { .init(host: $0.host, port: $0.port, user: $0.username) }
         self.sessionName = sessionName
         self.onRequest = onRequest
         self.onWithdrawal = onWithdrawal
@@ -122,7 +125,9 @@ final class RemoteAskpassServer {
             onRequest(RemoteAskpassRequest(
                 id: id,
                 remoteHost: remoteHost,
+                remotePort: remotePort,
                 remoteUser: remoteUser,
+                jumpChain: jumpChain,
                 sessionName: sessionName,
                 prompt: request.prompt,
                 command: request.command,

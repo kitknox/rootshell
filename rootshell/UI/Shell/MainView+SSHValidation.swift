@@ -194,12 +194,16 @@ extension MainView {
 
 extension MainView {
 
+    /// The queue presents the sheet itself. With a separate flag, the first
+    /// sheet was built from the state before the request arrived, and was
+    /// blank. Requests leave the queue only through respond and withdraw.
+    var presentedAskpassRequest: Binding<RemoteAskpassRequest?> {
+        Binding(get: { askpassQueue.first }, set: { _ in })
+    }
+
     @MainActor
     func enqueueAskpassRequest(_ request: RemoteAskpassRequest) {
         askpassQueue.append(request)
-        if !showAskpassPrompt {
-            showAskpassPrompt = true
-        }
     }
 
     /// Answers request `id`, never whichever is first: a sheet still showing a
@@ -209,12 +213,10 @@ extension MainView {
         guard let index = askpassQueue.firstIndex(where: { $0.id == id }) else { return }
         let request = askpassQueue.remove(at: index)
         request.completion(value)
-        showAskpassPrompt = !askpassQueue.isEmpty
     }
 
     @MainActor
     func withdrawAskpassRequest(id: UUID) {
         askpassQueue.removeAll { $0.id == id }
-        showAskpassPrompt = !askpassQueue.isEmpty
     }
 }
