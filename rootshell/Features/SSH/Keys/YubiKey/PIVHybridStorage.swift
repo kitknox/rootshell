@@ -13,7 +13,31 @@ nonisolated protocol PIVHybridSlotSession: Sendable {
     func putObject(_ data: Data, objectId: Data) async throws(PIVSessionError)
 }
 
-extension PIVSession: PIVHybridSlotSession {
+nonisolated enum PIVDeletionResult: Equatable, Sendable {
+    case complete
+    case cleanupRequired(String)
+}
+
+nonisolated protocol PIVDeletionSession: PIVHybridSlotSession {
+    var supportsKeyDeletion: Bool { get async }
+    func privateKeySPKI(in slot: PIV.Slot) async throws -> Data?
+    func deleteKey(in slot: PIV.Slot) async throws
+}
+
+extension PIVSession: PIVDeletionSession {
+    var supportsKeyDeletion: Bool {
+        get async { await supports(.moveDelete) }
+    }
+
+    func privateKeySPKI(in slot: PIV.Slot) async throws -> Data? {
+        do {
+            return try await getMetadata(in: slot).publicKey.spki
+        } catch where error.responseStatus?.status == .referencedDataNotFound {
+            // Only an explicit empty slot (0x6a88) confirms absence.
+            return nil
+        }
+    }
+
     func currentSlotSPKI(in slot: PIV.Slot) async throws -> Data? {
         if await supports(.metadata) {
             return try await getMetadata(in: slot).publicKey.spki
@@ -77,20 +101,71 @@ nonisolated struct PIVHybridStorage {
         guard try await session.getObject(objectId: id) == sealed else { throw Self.invalid }
     }
 
-    /// Validates everything before the first change. Without a certificate this
-    /// finishes an interrupted deletion, using the binding in the object itself.
-    static func deleteCertificateAndHybrid(session: any PIVHybridSlotSession, slot: PIV.Slot) async throws {
+    /// Use the certificate the user saw, independently of live metadata.
+    /// Security.framework cannot extract Ed25519 on every supported OS.
+    static func certificateSPKI(_ certificate: X509Cert) -> Data? {
+        if let key = certificate.publicKey { return key.spki }
+        guard let root = TKBERTLVRecord(from: certificate.der), root.tag == 0x30,
+              let tbs = TKBERTLVRecord.sequenceOfRecords(from: root.value)?.first, tbs.tag == 0x30,
+              let fields = TKBERTLVRecord.sequenceOfRecords(from: tbs.value) else { return nil }
+        let index = fields.first?.tag == 0xa0 ? 6 : 5
+        guard fields.indices.contains(index), fields[index].tag == 0x30 else { return nil }
+        return fields[index].data
+    }
+
+    /// Keep the certificate discoverable until destruction and cleanup are
+    /// confirmed, so an interrupted deletion can be retried on the same slot.
+    @MainActor
+    static func deleteKey(
+        session: any PIVDeletionSession, slot: PIV.Slot, expectedSPKI: Data?,
+        expectedHybrid: Bool, cleanupOnly: Bool, authenticate: () async throws -> Void
+    ) async throws -> PIVDeletionResult {
+        guard await session.supportsKeyDeletion else {
+            throw YubiKeyError.keyDeletionFailed(
+                "Deleting a private key requires YubiKey firmware 5.7 or later. Nothing was deleted."
+            )
+        }
+        let changed = YubiKeyError.keyDeletionFailed(
+            "The slot changed or its key could not be verified. Scan the YubiKey again before continuing."
+        )
+        guard let expectedSPKI, !expectedSPKI.isEmpty else { throw changed }
+        try await authenticate()
         let certificate = try await session.existingCertificate(in: slot)
-        let hybrid = try certificate.flatMap(PIVHybridKey.parse)
+        if let certificate {
+            guard certificateSPKI(certificate) == expectedSPKI,
+                  (try PIVHybridKey.parse(certificate) != nil) == expectedHybrid else { throw changed }
+        }
+        // An NFC disconnect can lose the reply after certificate removal.
+        // Only the original hybrid key authorizes touching the slot object.
         var storage: Self?
-        if certificate == nil || hybrid != nil,
-           let data = try await read(objectID(slot), session: session) {
-            let found = try hybrid.map { Self(slot: slot, spki: $0.hardware.spki) }
-                ?? Self(object: data, id: objectID(slot))
+        if expectedHybrid,
+           let data = try await read(objectID(slot), session: session), !data.isEmpty {
+            let found = Self(slot: slot, spki: expectedSPKI)
             _ = try found.removingHybrid(from: data)
             storage = found
         }
-        try await retire(storage, certificate: certificate, in: slot, session: session)
+
+        // Check live metadata immediately before destruction. A replacement
+        // can occupy the same serial and slot under the original certificate.
+        if let live = try await session.privateKeySPKI(in: slot) {
+            guard !cleanupOnly, live == expectedSPKI else { throw changed }
+            try await session.deleteKey(in: slot)
+            guard try await session.privateKeySPKI(in: slot) == nil else {
+                throw YubiKeyError.keyDeletionFailed("The slot still contains a key. Scan the YubiKey again.")
+            }
+        }
+
+        // All firmware supporting deletion is new enough to change the object
+        // before the certificate. Keep the certificate for retries until last.
+        do {
+            try await storage?.removeHybrid(session: session)
+            if certificate != nil {
+                try await session.deleteCertificate(in: slot)
+            }
+            return .complete
+        } catch {
+            return .cleanupRequired(error.localizedDescription)
+        }
     }
 
     /// The certificate goes first: firmware before 5.4.3 crashes when an object

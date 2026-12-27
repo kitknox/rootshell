@@ -38,6 +38,8 @@ final class YubiKeyKeyDiscovery {
     func discoverPIVKeys(yubiKeySerial: UInt32) async throws -> [DiscoveredYubiKeyKey] {
         let session = try await connectionManager.getPIVSession()
         let onFIPSKey = connectionManager.lastReadDevice?.requiresPIVPIN == true
+        let supportsMetadata = await session.supports(.metadata)
+        let supportsDeletion = await session.supports(.moveDelete)
         var discoveredKeys: [DiscoveredYubiKeyKey] = []
 
         // Check each PIV slot
@@ -72,18 +74,18 @@ final class YubiKeyKeyDiscovery {
 
                 let fingerprint = generateFingerprint(sshPublicKeyData)
 
-                // Firmware 5.3+ reports the policies the key was made with.
-                let metadata = try? await session.getMetadata(in: pivSlot)
-
-                let discovered = DiscoveredYubiKeyKey(
+                var discovered = DiscoveredYubiKeyKey(
                     yubiKeySerial: yubiKeySerial,
                     slot: slot,
                     algorithm: algorithm,
                     publicKeyData: sshPublicKeyData,
                     fingerprint: fingerprint,
-                    pinPolicy: metadata.map { YubiKeyPINPolicy($0.pinPolicy).resolved(for: slot, onFIPSKey: onFIPSKey) },
-                    touchPolicy: metadata.map { YubiKeyTouchPolicy($0.touchPolicy).resolved }
+                    hardwareSPKI: PIVHybridStorage.certificateSPKI(certificate)
                 )
+
+                await discovered.verifySlot(
+                    supportsMetadata: supportsMetadata, supportsDeletion: supportsDeletion, onFIPSKey: onFIPSKey
+                ) { try await session.getMetadata(in: $0) }
                 discoveredKeys.append(discovered)
 
                 Self.logger.info("Found PIV key in slot \(slot.rawValue): \(algorithm.rawValue)")
@@ -107,6 +109,7 @@ final class YubiKeyKeyDiscovery {
         name: String,
         yubiKeySerial: UInt32
     ) throws -> SSHKey {
+        try discovered.validateForImport()
         let keyManager = SSHKeyManager.shared
 
         // Check for duplicate by fingerprint

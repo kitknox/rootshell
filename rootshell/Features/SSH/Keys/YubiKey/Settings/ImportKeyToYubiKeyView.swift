@@ -24,6 +24,7 @@ struct ImportKeyToYubiKeyView: View {
     @State private var touchPolicy: YubiKeyTouchPolicy = .slotDefault
     @State private var deleteAfterImport: Bool = false
     @State private var isImporting = false
+    @State private var isWriting = false
     @State private var errorMessage: String?
     @State private var showingError = false
     @State private var showingOverwriteWarning = false
@@ -214,6 +215,7 @@ struct ImportKeyToYubiKeyView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     PanelBarButton.close("Cancel") { dismiss() }
+                        .disabled(isWriting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     PanelBarButton.confirm("Import") {
@@ -235,7 +237,7 @@ struct ImportKeyToYubiKeyView: View {
                     performImport(to: target)
                 }
             } message: { target in
-                Text("If a key already exists in \(target.slot.displayName) on YubiKey \(String(target.serial)), it will be permanently replaced. The private key will move from software storage to your YubiKey hardware.")
+                Text("If a key already exists in \(target.slot.displayName) on YubiKey \(String(target.serial)), it will be permanently replaced. A copy of your private key will be stored on the YubiKey.")
             }
             .alert("Import Error", isPresented: $showingError) {
                 Button("OK", role: .cancel) {}
@@ -261,6 +263,7 @@ struct ImportKeyToYubiKeyView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(isWriting)
         .onDisappear {
             importTask?.cancel()
         }
@@ -346,6 +349,9 @@ struct ImportKeyToYubiKeyView: View {
                 // The write itself runs in its own task, which dismissal does not
                 // cancel: stopping midway could leave the slot holding a key
                 // without its certificate.
+                // Keep the sheet until we can present the cleanup outcome.
+                isWriting = true
+                defer { isWriting = false }
                 let deleteSoftwareCopy = deleteAfterImport
                 let pinPolicy = pinPolicy
                 let touchPolicy = touchPolicy
@@ -376,29 +382,60 @@ struct ImportKeyToYubiKeyView: View {
 
 // MARK: - Import Result View
 
-/// View shown after successful import
+/// Hardware import succeeded, but the original may still need cleanup.
 struct ImportKeyResultView: View {
     @Environment(\.sheetThemeColors) private var sheetThemeColors
     let result: YubiKeyKeyImporter.ImportResult
     let onDismiss: () -> Void
+
+    @State private var softwareCopy: YubiKeyImportSoftwareCopy
+    @State private var retryFailed = false
+
+    init(result: YubiKeyKeyImporter.ImportResult, onDismiss: @escaping () -> Void) {
+        self.result = result
+        self.onDismiss = onDismiss
+        _softwareCopy = State(initialValue: result.softwareCopy)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     VStack(spacing: 12) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 48))
-                            .themedForeground(.green)
-
-                        Text("Key Imported Successfully")
-                            .font(.headline)
-
-                        Text("Your key is now stored on the YubiKey hardware. The private key cannot be extracted.")
-                            .font(.subheadline)
-                            .themedForeground(.secondary)
-                            .multilineTextAlignment(.center)
+                        if case let .deletionFailed(keyID, message) = softwareCopy {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 48))
+                                .themedForeground(.orange)
+                            Text("Keychain Deletion Failed")
+                                .font(.headline)
+                            Text("Your key was imported to the YubiKey. An exportable copy may still be in Keychain.")
+                            Text(message)
+                                .font(.subheadline)
+                                .themedForeground(.secondary)
+                            Button("Retry Keychain Deletion", role: .destructive) {
+                                softwareCopy = .delete(keyID: keyID, using: SSHKeyManager.shared.deleteKey(id:))
+                                if case .deletionFailed = softwareCopy { retryFailed = true }
+                            }
+                            .buttonStyle(.borderless)
+                            .alert("Keychain Deletion Failed", isPresented: $retryFailed) {
+                                Button("OK", role: .cancel) {}
+                            } message: {
+                                Text(message)
+                            }
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 48))
+                                .themedForeground(.green)
+                            Text("Key Imported Successfully")
+                                .font(.headline)
+                            if softwareCopy == .deleted {
+                                Text("Your key is stored on the YubiKey. The original was deleted from Keychain.")
+                            } else {
+                                Text("Your key is stored on the YubiKey. The original was kept in Keychain.")
+                            }
+                        }
                     }
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .themedRow()
@@ -448,7 +485,7 @@ struct ImportKeyResultView: View {
                 }
             }
             .themedList()
-            .navigationTitle("Import Complete")
+            .navigationTitle("YubiKey Import")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

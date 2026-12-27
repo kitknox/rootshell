@@ -17,8 +17,8 @@ import CCryptoBoringSSL
 
 /// Imports existing SSH private keys from Keychain to YubiKey PIV slots
 ///
-/// After import, the private key material moves from software storage to hardware,
-/// where it becomes non-exportable. The public key and metadata remain accessible.
+/// Import creates a non-exportable hardware copy. Removing the software
+/// original is a separate operation that can fail after the import succeeds.
 @MainActor
 final class YubiKeyKeyImporter {
     private nonisolated static let logger = Logger(
@@ -137,6 +137,8 @@ final class YubiKeyKeyImporter {
         let yubiKeySSHKey: SSHKey
         let publicKeyString: String
         let fingerprint: String
+        let softwareCopy: YubiKeyImportSoftwareCopy
+        let hardwareSPKI: Data?
     }
 
     /// PIV sends an imported private key in the clear, and NFC can be overheard
@@ -314,11 +316,13 @@ final class YubiKeyKeyImporter {
         }
 
         // 7. Generate and store certificate
+        let hardwareSPKI: Data?
         if let mldsaPublicKey {
+            hardwareSPKI = mldsaPublicKey.spki
             let der = YubiKeyKeyConverter.mldsaSlotCertificate(for: mldsaPublicKey, commonName: sshKey.name)
             try await session.putCertificate(X509Cert(der: der), in: slot.toYubiKitSlot, compressed: false)
         } else {
-            try await createAndStoreCertificate(
+            hardwareSPKI = try await createAndStoreCertificate(
                 session: session,
                 slot: slot.toYubiKitSlot,
                 publicKeyData: publicKeyData,
@@ -377,20 +381,22 @@ final class YubiKeyKeyImporter {
         // 9. Save the new YubiKey reference (allows duplicate fingerprint with different key type)
         try keyManager.saveYubiKeyReference(newSSHKey, allowDuplicateFingerprint: true)
 
-        // 10. Optionally delete the original software key
-        if deleteFromKeychain {
-            Self.logger.info("Deleting original software key from Keychain")
-            try? keyManager.deleteKey(id: keyID)
+        // 10. A cleanup failure must never send the user through import again.
+        let softwareCopy: YubiKeyImportSoftwareCopy = deleteFromKeychain
+            ? .delete(keyID: keyID, using: keyManager.deleteKey(id:))
+            : .kept
+        if case .deletionFailed = softwareCopy {
+            Self.logger.error("Hardware import succeeded but Keychain deletion failed")
         }
-
-        Self.logger.info("Key import completed successfully")
 
         let publicKeyString = formatSSHPublicKeyString(publicKeyData, algorithm: algorithm, comment: "YubiKey-imported")
 
         return ImportResult(
             yubiKeySSHKey: newSSHKey,
             publicKeyString: publicKeyString,
-            fingerprint: fingerprint
+            fingerprint: fingerprint,
+            softwareCopy: softwareCopy,
+            hardwareSPKI: hardwareSPKI
         )
     }
 
@@ -948,7 +954,7 @@ final class YubiKeyKeyImporter {
         publicKeyData: Data,
         algorithm: YubiKeyAlgorithm,
         keyName: String
-    ) async throws {
+    ) async throws -> Data? {
         let serialNumber = UInt64.random(in: 1...UInt64.max)
 
         let certificateData: Data
@@ -972,6 +978,7 @@ final class YubiKeyKeyImporter {
 
         let x509Cert = X509Cert(der: certificateData)
         try await session.putCertificate(x509Cert, in: slot, compressed: false)
+        return PIVHybridStorage.certificateSPKI(x509Cert)
     }
 
     /// Build a minimal self-signed certificate for RSA/ECDSA

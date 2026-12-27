@@ -63,23 +63,52 @@ struct YubiKeyManagementView: View {
             if !listedKeys.isEmpty {
                 Section {
                     ForEach(listedKeys) { key in
-                        DiscoveredKeyRow(key: key, savedKey: savedKey(for: key)) { name in
-                            importKey(key, name: name)
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                keyToDelete = key
-                                showingDeleteConfirmation = true
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                        switch key.state {
+                        case .unverified:
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label("Unverified slot \(key.slot?.shortName ?? "")", systemImage: "exclamationmark.triangle")
+                                    .font(.headline)
+                                Text("Couldn’t verify the private key. Reconnect the YubiKey and choose Refresh PIV Keys.")
+                                    .font(.subheadline)
+                                    .themedForeground(.secondary)
                             }
+                            .themedRow()
+                        case .inconsistent:
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label("Inconsistent slot \(key.slot?.shortName ?? "")", systemImage: "exclamationmark.triangle")
+                                    .font(.headline)
+                                Text("The certificate has no matching private key in this slot. Check the key and certificate before importing.")
+                                    .font(.subheadline)
+                                    .themedForeground(.secondary)
+                            }
+                            .themedRow()
+                        case .needsCleanup:
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("No private key in \(key.slot?.displayName ?? "this slot")")
+                                Button("Clean Up Slot…", role: .destructive) { requestDeletion(key) }
+                                    .buttonStyle(.borderless)
+                            }
+                            .themedRow()
+                        case .available:
+                            DiscoveredKeyRow(key: key, savedKey: savedKey(for: key)) { name in
+                                importKey(key, name: name)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    requestDeletion(key)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                            .themedRow()
                         }
-                        .themedRow()
                     }
                 } header: {
                     Text("Keys on YubiKey")
                 } footer: {
-                    Text("Swipe left on a key to delete it from the YubiKey.")
+                    if listedKeys.contains(where: { $0.state == .available }) {
+                        Text("Swipe left on a key to delete it from the YubiKey.")
+                    }
                 }
             }
 
@@ -204,11 +233,12 @@ struct YubiKeyManagementView: View {
             }
             .themedSubSheet(sheetThemeColors)
         }
-        .sheet(isPresented: $showingImportSheet) {
+        .sheet(isPresented: $showingImportSheet, onDismiss: {
+            showingImportResultSheet = importResult != nil
+        }) {
             ImportKeyToYubiKeyView { result in
                 importResult = result
                 showingImportSheet = false
-                showingImportResultSheet = true
                 let key = result.yubiKeySSHKey
                 if let info = key.yubiKeyInfo, let blob = key.publicKeyBlob {
                     showKeyInSlot(DiscoveredYubiKeyKey(
@@ -217,6 +247,7 @@ struct YubiKeyManagementView: View {
                         algorithm: info.algorithm,
                         publicKeyData: blob,
                         fingerprint: key.fingerprint,
+                        hardwareSPKI: result.hardwareSPKI, state: .available,
                         pinPolicy: info.pinPolicy,
                         touchPolicy: info.touchPolicy
                     ))
@@ -224,7 +255,7 @@ struct YubiKeyManagementView: View {
             }
             .themedSubSheet(sheetThemeColors)
         }
-        .sheet(isPresented: $showingImportResultSheet) {
+        .sheet(isPresented: $showingImportResultSheet, onDismiss: { importResult = nil }) {
             if let result = importResult {
                 ImportKeyResultView(result: result) {
                     showingImportResultSheet = false
@@ -233,21 +264,25 @@ struct YubiKeyManagementView: View {
                 .themedSubSheet(sheetThemeColors)
             }
         }
-        .alert("Delete Key from YubiKey?", isPresented: $showingDeleteConfirmation) {
-            Button("Cancel", role: .cancel) {
-                keyToDelete = nil
-            }
+        .alert(
+            keyToDelete?.state == .needsCleanup ? Text("Clean Up YubiKey Slot?") : Text("Delete Key from YubiKey?"),
+            isPresented: $showingDeleteConfirmation, presenting: keyToDelete
+        ) { key in
+            Button("Cancel", role: .cancel) { keyToDelete = nil }
             Button("Delete", role: .destructive) {
-                if let key = keyToDelete {
-                    deleteKeyFromYubiKey(key)
-                }
                 keyToDelete = nil
+                deleteKeyFromYubiKey(key)
             }
-        } message: {
-            if let key = keyToDelete {
-                Text("This will permanently delete the key from \(key.slot?.displayName ?? "this slot"). This cannot be undone.")
+        } message: { key in
+            let slot = key.slot?.displayName ?? "this slot"
+            if key.state == .needsCleanup {
+                if key.algorithm.isHybrid {
+                    Text("This permanently deletes the certificate and hybrid key data in \(slot) on YubiKey \(String(key.yubiKeySerial)) and removes matching saved references. This cannot be undone.")
+                } else {
+                    Text("This permanently deletes the certificate in \(slot) on YubiKey \(String(key.yubiKeySerial)) and removes matching saved references. This cannot be undone.")
+                }
             } else {
-                Text("This will permanently delete the key from the YubiKey. This cannot be undone.")
+                Text("This will permanently delete the key from \(slot). This cannot be undone.")
             }
         }
         .overlay {
@@ -313,6 +348,7 @@ struct YubiKeyManagementView: View {
 
     /// The saved key holding this slot's public key, if any.
     private func savedKey(for key: DiscoveredYubiKeyKey) -> SSHKey? {
+        guard key.state == .available else { return nil }
         let matches = keyManager.savedKeys.filter { $0.fingerprint == key.fingerprint }
         return matches.first { $0.yubiKeyInfo?.serialNumber == key.yubiKeySerial } ?? matches.first
     }
@@ -593,7 +629,7 @@ struct YubiKeyManagementView: View {
         let pivKeys = try await discovery.discoverPIVKeys(yubiKeySerial: serial)
         discoveredKeys = pivKeys
         // Saved keys have no Import button, so bring their policies up to date here.
-        for key in pivKeys {
+        for key in pivKeys where key.state == .available {
             guard let slot = key.slot, savedKey(for: key)?.yubiKeyInfo?.pivSlot == slot else { continue }
             keyManager.updateYubiKeyPolicies(
                 serial: serial, slot: slot, pinPolicy: key.pinPolicy, touchPolicy: key.touchPolicy
@@ -604,6 +640,9 @@ struct YubiKeyManagementView: View {
     private func importKey(_ key: DiscoveredYubiKeyKey, name: String) {
         Task {
             do {
+                guard listedKeys.contains(where: { $0.id == key.id && $0.state == .available }) else {
+                    throw YubiKeyError.importFailed("This slot changed. Select the key again.")
+                }
                 let discovery = YubiKeyKeyDiscovery()
                 // Use serial from discovered key (captured during discovery)
                 // so import works even after NFC session is closed
@@ -651,7 +690,17 @@ struct YubiKeyManagementView: View {
         }
     }
 
+    private func requestDeletion(_ key: DiscoveredYubiKeyKey) {
+        keyToDelete = key
+        showingDeleteConfirmation = true
+    }
+
     private func deleteKeyFromYubiKey(_ key: DiscoveredYubiKeyKey) {
+        guard key.canConfirmRemoval(in: listedKeys) else {
+            errorMessage = String(localized: "The slot changed. Refresh PIV Keys and try again.")
+            showingError = true
+            return
+        }
         guard let slot = key.slot else {
             errorMessage = "Cannot delete this key - no PIV slot specified"
             showingError = true
@@ -665,20 +714,41 @@ struct YubiKeyManagementView: View {
 
             do {
                 let slotManager = YubiKeySlotManager()
-                try await slotManager.deleteKey(in: slot, expectedSerial: key.yubiKeySerial)
+                let result = try await slotManager.deleteKey(
+                    in: slot, expectedSerial: key.yubiKeySerial,
+                    expectedSPKI: key.hardwareSPKI, expectedHybrid: key.algorithm.isHybrid,
+                    cleanupOnly: key.state == .needsCleanup
+                )
 
-                // Remove from discovered keys list
-                discoveredKeys.removeAll { $0.id == key.id }
+                var warnings: [String] = []
+                switch result {
+                case .complete:
+                    discoveredKeys.removeAll { $0.id == key.id }
+                case .cleanupRequired(let reason):
+                    if let index = discoveredKeys.firstIndex(where: { $0.id == key.id }) {
+                        discoveredKeys[index].state = .needsCleanup
+                    }
+                    warnings.append(String(localized: "The private key is gone. Use Clean Up Slot to remove the remaining slot data. \(reason)"))
+                }
 
                 // Also remove from SSHKeyManager if imported
                 // Find any SSHKey that references this slot and serial
                 let matchingKeys = keyManager.savedKeys.filter { sshKey in
                     guard let info = sshKey.yubiKeyInfo else { return false }
                     return info.serialNumber == key.yubiKeySerial && info.pivSlot == slot
+                        && sshKey.publicKeyBlob == key.publicKeyData
                 }
 
                 for matchingKey in matchingKeys {
-                    try? keyManager.deleteKey(id: matchingKey.id)
+                    do {
+                        try keyManager.deleteKey(id: matchingKey.id)
+                    } catch {
+                        warnings.append(String(localized: "The private key is gone, but its saved reference could not be removed. \(error.localizedDescription)"))
+                    }
+                }
+                if !warnings.isEmpty {
+                    errorMessage = warnings.joined(separator: "\n")
+                    showingError = true
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -794,7 +864,7 @@ struct DiscoveredKeyRow: View {
                             LabeledContent("PIN", value: pinPolicy.displayName)
                                 .themedRow()
                         } else {
-                            LabeledContent("Requires PIN", value: key.requiresPIN ? "Yes" : "No")
+                            LabeledContent("PIN") { Text("Unknown (ask every use)") }
                                 .themedRow()
                         }
                         if let touchPolicy = key.touchPolicy {
@@ -859,7 +929,7 @@ struct YubiKeyKeyRow: View {
                 name: key.badgedName,
                 algorithm: info.algorithm,
                 slot: info.pivSlot,
-                requiresPIN: info.pinPolicy?.requiresPIN ?? false,
+                requiresPIN: info.pinPolicy.requiresPIN,
                 requiresTouch: info.touchPolicy.map { $0.resolved != .never } ?? false
             )
         }
@@ -1214,6 +1284,7 @@ struct GenerateYubiKeyKeyView: View {
                     let reference = DiscoveredYubiKeyKey(
                         yubiKeySerial: target.serial, slot: key.slot, algorithm: key.algorithm,
                         publicKeyData: key.publicKeyData, fingerprint: key.fingerprint,
+                        hardwareSPKI: key.hardwareSPKI, state: .available,
                         pinPolicy: key.pinPolicy, touchPolicy: key.touchPolicy
                     )
                     let label = generated.count == 1 ? name : "\(name) — \(key.algorithm.displayName)"

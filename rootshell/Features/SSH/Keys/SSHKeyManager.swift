@@ -1300,6 +1300,10 @@ class SSHKeyManager: ObservableObject {
         }
     }
 
+    func clearYubiKeyPINPolicy(serial: UInt32, slot: PIVSlot) {
+        updateYubiKeyInfo(serial: serial, slot: slot) { $0.pinPolicy = nil }
+    }
+
     /// Record what kind of YubiKey this is on every key that lives on it.
     func updateYubiKeyFormFactor(serial: UInt32, formFactor: FormFactor) {
         guard formFactor != .unknown else { return }

@@ -288,6 +288,13 @@ nonisolated enum PIVPIN {
     }
 }
 
+/// A missing policy is unknown, distinct from a deliberate slot default.
+/// Require fresh entry until metadata or provisioning establishes the policy.
+nonisolated extension Optional where Wrapped == YubiKeyPINPolicy {
+    var requiresPIN: Bool { self != .never }
+    var verifiesEachUse: Bool { self?.verifiesEachUse ?? true }
+}
+
 /// The PIV PIN the signer may send without asking. A slot that wants the PIN for
 /// every use only gets one typed for the operation in progress.
 nonisolated struct PIVPINMemory {
@@ -297,11 +304,11 @@ nonisolated struct PIVPINMemory {
     /// only copy, dropped once the YubiKey accepts it or the operation ends.
     private var entered: String?
 
-    func pin(for policy: YubiKeyPINPolicy) -> String? {
+    func pin(for policy: YubiKeyPINPolicy?) -> String? {
         entered ?? (policy.verifiesEachUse ? nil : kept)
     }
 
-    mutating func enter(_ pin: String, for policy: YubiKeyPINPolicy) {
+    mutating func enter(_ pin: String, for policy: YubiKeyPINPolicy?) {
         entered = pin
         if !policy.verifiesEachUse { kept = pin }
     }
@@ -319,6 +326,23 @@ nonisolated struct PIVPINMemory {
     mutating func forget() {
         entered = nil
         kept = nil
+    }
+}
+
+/// The hardware reference has already been saved. A retry only touches the
+/// original Keychain item, even when the two keys share a fingerprint.
+nonisolated enum YubiKeyImportSoftwareCopy: Sendable, Equatable {
+    case kept
+    case deleted
+    case deletionFailed(keyID: UUID, message: String)
+
+    static func delete(keyID: UUID, using deleteKey: (UUID) throws -> Void) -> Self {
+        do {
+            try deleteKey(keyID)
+            return .deleted
+        } catch {
+            return .deletionFailed(keyID: keyID, message: error.localizedDescription)
+        }
     }
 }
 
@@ -578,7 +602,7 @@ struct YubiKeyReference: Sendable, Hashable {
     /// Algorithm for signature formatting
     let algorithm: YubiKeyAlgorithm
 
-    /// Recorded PIN policy; nil falls back to the slot's default.
+    /// Nil means the policy is unknown and requires fresh PIN entry.
     let pinPolicy: YubiKeyPINPolicy?
 }
 
@@ -694,13 +718,81 @@ struct DiscoveredYubiKeyKey: Identifiable, Sendable {
     /// SHA256 fingerprint (hex string without colons)
     let fingerprint: String
 
-    /// Resolved policies as the key reports them; nil when it can't (before 5.3).
-    let pinPolicy: YubiKeyPINPolicy?
-    let touchPolicy: YubiKeyTouchPolicy?
+    /// Hardware identity from the certificate or the just-written key.
+    let hardwareSPKI: Data?
+
+    enum SlotState: Sendable {
+        case unverified
+        case available
+        case needsCleanup
+        case inconsistent
+    }
+
+    var state: SlotState = .unverified
+
+    /// Only policies belonging to the public key represented by this row.
+    var pinPolicy: YubiKeyPINPolicy?
+    var touchPolicy: YubiKeyTouchPolicy?
+
+    /// The firmware capability is known before reading the slot. A failed
+    /// read on a capable key must never enable certificate-only import.
+    @MainActor
+    mutating func verifySlot(
+        supportsMetadata: Bool, supportsDeletion: Bool, onFIPSKey: Bool,
+        read: (PIV.Slot) async throws -> PIV.SlotMetadata
+    ) async {
+        state = .unverified
+        pinPolicy = nil
+        touchPolicy = nil
+        guard let slot else { return }
+        guard supportsMetadata else {
+            state = .available
+            return
+        }
+        do {
+            let metadata = try await read(slot.toYubiKitSlot)
+            applyMetadata(
+                liveSPKI: metadata.publicKey.spki,
+                pin: YubiKeyPINPolicy(metadata.pinPolicy).resolved(for: slot, onFIPSKey: onFIPSKey),
+                touch: YubiKeyTouchPolicy(metadata.touchPolicy).resolved
+            )
+        } catch let error as PIVSessionError where error.responseStatus?.status == .referencedDataNotFound {
+            state = supportsDeletion ? .needsCleanup : .inconsistent
+        } catch {
+            state = .unverified
+        }
+    }
+
+    mutating func applyMetadata(liveSPKI: Data, pin: YubiKeyPINPolicy, touch: YubiKeyTouchPolicy) {
+        guard hardwareSPKI == liveSPKI else {
+            state = .inconsistent
+            pinPolicy = nil
+            touchPolicy = nil
+            return
+        }
+        state = .available
+        pinPolicy = pin
+        touchPolicy = touch
+    }
+
+    func validateForImport() throws {
+        if state == .unverified {
+            throw YubiKeyError.importFailed("The private key could not be verified. Refresh PIV Keys and try again.")
+        }
+        guard state == .available else {
+            throw YubiKeyError.importFailed("The slot has no private key matching this certificate.")
+        }
+    }
+
+    /// The alert must still describe the same row and operation after a rescan.
+    func canConfirmRemoval(in rows: [Self]) -> Bool {
+        guard state == .available || state == .needsCleanup else { return false }
+        return rows.contains { $0.id == id && $0.state == state }
+    }
 
     /// Whether the key requires PIN for signing
     var requiresPIN: Bool {
-        (pinPolicy ?? slot?.defaultPINPolicy)?.requiresPIN ?? true
+        pinPolicy.requiresPIN
     }
 
     /// Suggested name for import

@@ -96,7 +96,69 @@ final class PIVHybridTests: XCTestCase {
         return object
     }
 
-    func testDeletionRemovesCertificateBeforeSeed() async throws {
+    private func delete(
+        _ session: ReplacementSession, expected: X509Cert, cleanupOnly: Bool = false,
+        authenticate: () async throws -> Void = {}
+    ) async throws -> PIVDeletionResult {
+        try await PIVHybridStorage.deleteKey(
+            session: session, slot: .retired1, expectedSPKI: PIVHybridStorage.certificateSPKI(expected),
+            expectedHybrid: try PIVHybridKey.parse(expected) != nil,
+            cleanupOnly: cleanupOnly, authenticate: authenticate
+        )
+    }
+
+    func testDeletionRejectsReplacementUnderOldOrNewCertificate() async throws {
+        let (old, _, oldData) = try replacementFixture()
+        let (new, _, newData) = try replacementFixture()
+        let replacement = try XCTUnwrap(PIVHybridKey.parse(new)).hardware.spki
+        for (cert, data) in [(old, oldData), (new, newData)] {
+            let session = ReplacementSession(certificate: cert, data: data, liveSPKI: replacement)
+            do {
+                _ = try await delete(session, expected: old)
+                XCTFail("Stale row must require rediscovery")
+            } catch YubiKeyError.keyDeletionFailed {}
+            let attempts = await session.deleteAttempts
+            let remaining = await session.certificate
+            let object = await session.data
+            XCTAssertEqual(attempts, 0)
+            XCTAssertEqual(remaining?.der, cert.der)
+            XCTAssertEqual(object, data)
+        }
+    }
+
+    func testCleanupRetryNeverDestroysAReimportedKey() async throws {
+        let (cert, _, data) = try replacementFixture()
+        let session = ReplacementSession(certificate: cert, data: data)
+        do {
+            _ = try await delete(session, expected: cert, cleanupOnly: true)
+            XCTFail("Cleanup must refuse an occupied slot")
+        } catch YubiKeyError.keyDeletionFailed {}
+        let attempts = await session.deleteAttempts
+        XCTAssertEqual(attempts, 0)
+    }
+
+    func testConfirmedDestructionWithIncompleteCleanupCanBeRetried() async throws {
+        let (certificate, _, data) = try replacementFixture()
+        for failure in [ReplacementSession.Failure.removeSeed, .removeCertificate] {
+            let session = ReplacementSession(certificate: certificate, data: data, failure: failure)
+            let result = try await delete(session, expected: certificate)
+            guard case .cleanupRequired = result else { return XCTFail("Expected partial deletion") }
+            let live = try await session.privateKeySPKI(in: .retired1)
+            let remaining = await session.certificate
+            let object = await session.data
+            XCTAssertNil(live)
+            XCTAssertEqual(remaining?.der, certificate.der)
+            XCTAssertEqual(object, failure == .removeSeed ? data : Data())
+            let retry = try await delete(session, expected: certificate, cleanupOnly: true)
+            let attempts = await session.deleteAttempts
+            let after = await session.certificate
+            XCTAssertEqual(retry, .complete)
+            XCTAssertEqual(attempts, 1)
+            XCTAssertNil(after)
+        }
+    }
+
+    func testDeletionKeepsCertificateUntilKeyAndSeedAreRemoved() async throws {
         let (certificate, storage, data) = try replacementFixture()
         let foreign = Data([1, 65, 0, 0, 1, 99])
         // Without a certificate, this is a retry after an interrupted deletion.
@@ -105,8 +167,8 @@ final class PIVHybridTests: XCTestCase {
                 (data, Data()), (unsealed(data), Data()),
                 (data + foreign, PIVHybridStorage.magic + storage.binding + foreign)
             ] {
-                let session = ReplacementSession(certificate: cert, data: object)
-                try await PIVHybridStorage.deleteCertificateAndHybrid(session: session, slot: .retired1)
+                let session = ReplacementSession(certificate: cert, data: object, liveSPKI: PIVHybridStorage.certificateSPKI(certificate))
+                _ = try await delete(session, expected: certificate)
                 let after = await session.data
                 let remaining = await session.certificate
                 let atWrite = await session.certificateAtObjectWrite
@@ -114,7 +176,154 @@ final class PIVHybridTests: XCTestCase {
                 XCTAssertEqual(after, expected)
                 XCTAssertEqual(ids, [storage.id])
                 XCTAssertNil(remaining)
-                XCTAssertNil(atWrite)
+                XCTAssertEqual(atWrite?.der, cert?.der)
+                let deleted = await session.deleteAttempts
+                XCTAssertEqual(deleted, 1)
+            }
+        }
+    }
+
+    func testConventionalDeletionDestroysKeyAndLeavesOtherObjectsAlone() async throws {
+        let (hybrid, _, data) = try replacementFixture()
+        let key = try XCTUnwrap(PIVHybridKey.parse(hybrid))
+        let certificate = X509Cert(der: PIVSSHCertificate.encode(hardware: key.hardware, yubikeyAgent: true))
+        let session = ReplacementSession(certificate: certificate, data: data)
+        _ = try await delete(session, expected: certificate)
+        let keyPresent = try await session.privateKeySPKI(in: .retired1) != nil
+        let remaining = await session.certificate
+        let object = await session.data
+        XCTAssertFalse(keyPresent)
+        XCTAssertNil(remaining)
+        XCTAssertEqual(object, data)
+    }
+
+    func testConventionalCleanupAfterLostCertificateReplyIgnoresSlotObjects() async throws {
+        let (hybrid, _, sealed) = try replacementFixture()
+        let key = try XCTUnwrap(PIVHybridKey.parse(hybrid))
+        let certificate = X509Cert(der: PIVSSHCertificate.encode(hardware: key.hardware, yubikeyAgent: true))
+        // A matching hybrid record and completely unrelated data are both off limits.
+        for data in [sealed, Data("unrelated".utf8)] {
+            let session = ReplacementSession(certificate: certificate, data: data, failure: .lostCertificateReply)
+            let result = try await delete(session, expected: certificate)
+            guard case .cleanupRequired = result else { return XCTFail("Expected a lost reply") }
+            let remaining = await session.certificate
+            XCTAssertNil(remaining)
+            let retry = try await delete(session, expected: certificate, cleanupOnly: true)
+            let attempts = await session.deleteAttempts
+            let object = await session.data
+            let reads = await session.objectReads
+            let writes = await session.writtenIDs
+            XCTAssertEqual(retry, .complete)
+            XCTAssertEqual(attempts, 1)
+            XCTAssertEqual(object, data)
+            XCTAssertEqual(reads, 0)
+            XCTAssertTrue(writes.isEmpty)
+        }
+    }
+
+    func testOnlyUnsupportedFirmwarePermitsCertificateOnlyImport() async throws {
+        let (cert, _, _) = try replacementFixture()
+        let key = try XCTUnwrap(PIVHybridKey.parse(cert))
+        var row = DiscoveredYubiKeyKey(
+            yubiKeySerial: 1, slot: .retired1, algorithm: key.algorithm,
+            publicKeyData: try key.publicBlob(), fingerprint: "fixture", hardwareSPKI: key.hardware.spki
+        )
+        await row.verifySlot(supportsMetadata: false, supportsDeletion: false, onFIPSKey: false) { _ in
+            XCTFail("Unsupported firmware should not receive a metadata request")
+            throw PIVSessionError.featureNotSupported(source: .here())
+        }
+        XCTAssertNoThrow(try row.validateForImport())
+        XCTAssertNil(row.pinPolicy)
+        XCTAssertNil(row.touchPolicy)
+
+        let failures: [PIVSessionError] = [
+            .connectionError(.connectionLost, source: .here()),
+            .responseParseError("Invalid metadata", source: .here()),
+            .featureNotSupported(source: .here())
+        ]
+        for failure in failures {
+            row.applyMetadata(liveSPKI: key.hardware.spki, pin: .once, touch: .always)
+            await row.verifySlot(supportsMetadata: true, supportsDeletion: true, onFIPSKey: false) { _ in
+                throw failure
+            }
+            XCTAssertEqual(row.state, .unverified)
+            XCTAssertNil(row.pinPolicy)
+            XCTAssertNil(row.touchPolicy)
+            XCTAssertThrowsError(try row.validateForImport())
+            XCTAssertFalse(row.canConfirmRemoval(in: [row]))
+        }
+    }
+
+    func testCleanupConfirmationIsBoundToThePresentedRowAndAction() throws {
+        let (cert, _, _) = try replacementFixture()
+        let key = try XCTUnwrap(PIVHybridKey.parse(cert))
+        func candidate() throws -> DiscoveredYubiKeyKey {
+            DiscoveredYubiKeyKey(
+                yubiKeySerial: 1, slot: .retired1, algorithm: key.algorithm,
+                publicKeyData: try key.publicBlob(), fingerprint: "fixture",
+                hardwareSPKI: key.hardware.spki, state: .needsCleanup
+            )
+        }
+        let presented = try candidate()
+        XCTAssertThrowsError(try presented.validateForImport())
+        XCTAssertTrue(presented.canConfirmRemoval(in: [presented]))
+        XCTAssertFalse(presented.canConfirmRemoval(in: []))
+        let rescanned = try candidate()
+        XCTAssertFalse(presented.canConfirmRemoval(in: [rescanned]))
+        var changed = presented
+        changed.state = .available
+        XCTAssertFalse(presented.canConfirmRemoval(in: [changed]))
+        XCTAssertFalse(changed.canConfirmRemoval(in: [presented]))
+    }
+
+    func testDiscoveryRejectsReplacementPoliciesAndImportUnderStaleCertificate() throws {
+        let (old, _, _) = try replacementFixture()
+        let (replacement, _, _) = try replacementFixture()
+        let key = try XCTUnwrap(PIVHybridKey.parse(old))
+        let live = try XCTUnwrap(PIVHybridKey.parse(replacement)).hardware.spki
+        var row = DiscoveredYubiKeyKey(
+            yubiKeySerial: 1, slot: .retired1, algorithm: key.algorithm,
+            publicKeyData: try key.publicBlob(), fingerprint: "fixture",
+            hardwareSPKI: PIVHybridStorage.certificateSPKI(old)
+        )
+        // Before checking the firmware and live slot, a certificate alone is insufficient.
+        XCTAssertThrowsError(try row.validateForImport())
+        XCTAssertNil(row.pinPolicy)
+        row.applyMetadata(liveSPKI: key.hardware.spki, pin: .always, touch: .always)
+        XCTAssertEqual(row.state, .available)
+        XCTAssertEqual(row.pinPolicy, .always)
+        XCTAssertEqual(row.touchPolicy, .always)
+        row.applyMetadata(liveSPKI: live, pin: .once, touch: .never)
+        XCTAssertEqual(row.state, .inconsistent)
+        XCTAssertNil(row.pinPolicy)
+        XCTAssertNil(row.touchPolicy)
+        XCTAssertThrowsError(try row.validateForImport())
+    }
+
+    func testUnconfirmedDeletionLeavesCertificateAndSeedForRetry() async throws {
+        let (certificate, _, data) = try replacementFixture()
+        for failure in [ReplacementSession.Failure.unsupported, .delete, .stillPresent, .verification] {
+            let session = ReplacementSession(certificate: certificate, data: data, failure: failure)
+            do {
+                _ = try await delete(session, expected: certificate) {
+                    XCTAssertNotEqual(failure, .unsupported)
+                }
+                XCTFail("Expected deletion to fail for \(failure)")
+            } catch YubiKeyError.keyDeletionFailed {}
+            let remaining = await session.certificate
+            let object = await session.data
+            let attempts = await session.deleteAttempts
+            XCTAssertEqual(remaining?.der, certificate.der)
+            XCTAssertEqual(object, data)
+            XCTAssertEqual(attempts, failure == .unsupported ? 0 : 1)
+
+            // A lost reply after destruction must not require a second deletion.
+            if failure == .verification {
+                _ = try await delete(session, expected: certificate)
+                let afterRetry = await session.certificate
+                let totalAttempts = await session.deleteAttempts
+                XCTAssertNil(afterRetry)
+                XCTAssertEqual(totalAttempts, 1)
             }
         }
     }
@@ -123,11 +332,13 @@ final class PIVHybridTests: XCTestCase {
         let (certificate, _, data) = try replacementFixture()
         let session = ReplacementSession(certificate: certificate, data: data.dropLast())
         do {
-            try await PIVHybridStorage.deleteCertificateAndHybrid(session: session, slot: .retired1)
+            _ = try await delete(session, expected: certificate)
             XCTFail("Expected a malformed object error")
         } catch YubiKeyError.keyConversionFailed {}
         let remaining = await session.certificate
         let ids = await session.writtenIDs
+        let attempts = await session.deleteAttempts
+        XCTAssertEqual(attempts, 0)
         XCTAssertEqual(remaining?.der, certificate.der)
         XCTAssertTrue(ids.isEmpty)
     }
@@ -152,6 +363,37 @@ final class PIVHybridTests: XCTestCase {
         XCTAssertFalse(policy.resolved(for: slot, onFIPSKey: false).requiresPIN)
         XCTAssertFalse(YubiKeyPINPolicy.never.resolved(for: slot, onFIPSKey: true).requiresPIN)
         XCTAssertEqual(YubiKeyPINPolicy.always.resolved(for: slot, onFIPSKey: true), .always)
+    }
+
+    func testUnknownPINPolicyRequiresFreshEntryEvenAfterSessionVerification() {
+        let unknown: YubiKeyPINPolicy? = nil
+        XCTAssertTrue(unknown.requiresPIN)
+        XCTAssertTrue(unknown.verifiesEachUse)
+        var memory = PIVPINMemory()
+        memory.enter("123456", for: .once)
+        memory.dropEnteredPIN()
+        XCTAssertNil(memory.pin(for: unknown))
+        memory.enter("654321", for: unknown)
+        XCTAssertEqual(memory.pin(for: unknown), "654321")
+        memory.dropEnteredPIN()
+        XCTAssertNil(memory.pin(for: unknown))
+        XCTAssertEqual(memory.pin(for: .once), "123456")
+    }
+
+    func testSoftwareCleanupFailureAndRetryTargetOnlyOriginalKey() {
+        let original = UUID()
+        let result = YubiKeyImportSoftwareCopy.delete(keyID: original) { id in
+            XCTAssertEqual(id, original)
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecInteractionNotAllowed))
+        }
+        guard case let .deletionFailed(keyID, message) = result else {
+            return XCTFail("Expected a retryable Keychain failure")
+        }
+        XCTAssertFalse(message.isEmpty)
+        var deleted: [UUID] = []
+        let retry = YubiKeyImportSoftwareCopy.delete(keyID: keyID) { deleted.append($0) }
+        XCTAssertEqual(retry, .deleted)
+        XCTAssertEqual(deleted, [original])
     }
 
     func testEveryUsePINIsNotKept() {
@@ -513,24 +755,65 @@ final class PIVHybridTests: XCTestCase {
     }
 }
 
-private actor ReplacementSession: PIVHybridSlotSession {
+private actor ReplacementSession: PIVDeletionSession {
+    enum Failure { case unsupported, delete, stillPresent, verification, removeSeed, removeCertificate, lostCertificateReply }
+    private var failure: Failure?
+    private var keyPresent = true
+    private(set) var deleteAttempts = 0
+
+    var supportsKeyDeletion: Bool { failure != .unsupported }
+
+    func privateKeySPKI(in slot: PIV.Slot) throws -> Data? {
+        if failure == .verification && !keyPresent {
+            failure = nil
+            throw YubiKeyError.keyDeletionFailed("Disconnected")
+        }
+        guard keyPresent else { return nil }
+        return liveSPKI ?? certificate.flatMap(PIVHybridStorage.certificateSPKI)
+    }
+
+    func deleteKey(in slot: PIV.Slot) throws {
+        deleteAttempts += 1
+        if failure == .delete { throw YubiKeyError.keyDeletionFailed("Refused") }
+        keyPresent = failure == .stillPresent
+    }
+
     private(set) var certificate: X509Cert?
     let liveSPKI: Data?
     private(set) var certificateAtObjectWrite: X509Cert?
     private(set) var data: Data
     private(set) var writtenIDs: [Data] = []
 
-    init(certificate: X509Cert?, data: Data, liveSPKI: Data? = nil) {
+    init(certificate: X509Cert?, data: Data, liveSPKI: Data? = nil, failure: Failure? = nil) {
+        self.failure = failure
         self.liveSPKI = liveSPKI
         self.certificate = certificate
         self.data = data
     }
 
     func currentSlotSPKI(in slot: PIV.Slot) -> Data? { liveSPKI }
-    func deleteCertificate(in slot: PIV.Slot) { certificate = nil }
+    func deleteCertificate(in slot: PIV.Slot) throws(PIVSessionError) {
+        if failure == .removeCertificate {
+            failure = nil
+            throw .dataProcessingError("Certificate deletion failed", source: .here())
+        }
+        certificate = nil
+        if failure == .lostCertificateReply {
+            failure = nil
+            throw .connectionError(.connectionLost, source: .here())
+        }
+    }
     func existingCertificate(in slot: PIV.Slot) -> X509Cert? { certificate }
-    func getObject(objectId: Data) -> Data { data }
-    func putObject(_ data: Data, objectId: Data) {
+    private(set) var objectReads = 0
+    func getObject(objectId: Data) -> Data {
+        objectReads += 1
+        return data
+    }
+    func putObject(_ data: Data, objectId: Data) throws(PIVSessionError) {
+        if failure == .removeSeed {
+            failure = nil
+            throw .dataProcessingError("Seed deletion failed", source: .here())
+        }
         certificateAtObjectWrite = certificate
         writtenIDs.append(objectId)
         self.data = data

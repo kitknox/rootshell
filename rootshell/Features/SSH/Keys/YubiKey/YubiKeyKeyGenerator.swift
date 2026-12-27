@@ -205,6 +205,7 @@ final class YubiKeyKeyGenerator {
             slot: slot,
             algorithm: algorithm,
             publicKeyData: sshPublicKeyData,
+            hardwareSPKI: generatedKey.spki,
             fingerprint: fingerprint,
             sshPublicKeyString: formatSSHPublicKeyString(sshPublicKeyData, algorithm: algorithm, name: name),
             pinPolicy: written.pin,
@@ -748,6 +749,7 @@ struct GeneratedYubiKeyKey: Sendable {
 
     /// Public key in SSH wire format
     let publicKeyData: Data
+    let hardwareSPKI: Data
 
     /// SHA256 fingerprint (hex string)
     let fingerprint: String
