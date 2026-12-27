@@ -905,6 +905,14 @@ struct WindowPanesSettingsView: View {
                     description: "Draws terminal panes, splits, and docked sidebars as rounded cards with gaps between them.")
                 .themedRow()
 
+                if roundedPanes {
+                    SettingDescribedToggle(
+                        Settings.Shaders.effectInPaneGaps,
+                        title: "Effect in Pane Gaps",
+                        description: "Continues the background effect through the gaps between splits, over the window backdrop.")
+                    .themedRow()
+                }
+
                 SettingDescribedToggle(
                     Settings.Window.dimInactivePanes,
                     title: "Dim Inactive Panes",

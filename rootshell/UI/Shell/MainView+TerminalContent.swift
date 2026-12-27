@@ -604,7 +604,8 @@ extension MainView {
                         origin: effectFrame.origin,
                         join: topExtension > 0 || bottomExtension > 0 ? integratedTabJoin : nil,
                         gaps: paneCardGaps,
-                        gapTabIDs: effectGapTabIDs))
+                        gapTabIDs: effectGapTabIDs,
+                        gapOpacity: effectInPaneGaps ? PaneCardStyle.gapEffectOpacity : 0))
                     .offset(x: -leadingExtension, y: -topExtension)
                     // Use different blend mode for light vs dark themes
                     .blendMode(effectManager.isLightTheme ? .multiply : .plusLighter)

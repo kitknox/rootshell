@@ -136,6 +136,12 @@ struct TerminalEffectWindowShape: Shape {
         set { sidebarWidth = newValue }
     }
 
+    var withoutGaps: Self {
+        var shape = self
+        shape.gaps = nil
+        return shape
+    }
+
     func path(in rect: CGRect) -> Path {
         let terminal = CGRect(x: rect.minX, y: rect.minY + topExtension,
                               width: rect.width, height: max(0, rect.height - topExtension - bottomExtension))
@@ -171,6 +177,8 @@ struct TerminalEffectWindowClip: ViewModifier {
     let gaps: PaneCardGaps?
     /// The tabs on screen, whose split gaps the effect leaves to the backdrop.
     let gapTabIDs: [UUID]
+    /// How strongly the effect shows in those gaps; 0 leaves them to the backdrop.
+    var gapOpacity: Double = 0
 
     @State private var tracker = IntegratedTabJoinTracker()
 
@@ -179,20 +187,35 @@ struct TerminalEffectWindowClip: ViewModifier {
         if join == nil && !roundedPanes {
             content
         } else {
-            content
-                .clipShape(TerminalEffectWindowShape(
-                    sidebarWidth: sidebarWidth,
-                    topExtension: topExtension,
-                    bottomExtension: bottomExtension,
-                    roundedPanes: roundedPanes,
-                    tabRect: join == nil ? nil : tracker.rect.map(local),
-                    clip: join == nil ? nil : tracker.clip.map(local),
-                    tabPosition: tracker.position,
-                    gaps: roundedPanes ? localGaps : nil))
+            clipped(content, to: TerminalEffectWindowShape(
+                sidebarWidth: sidebarWidth,
+                topExtension: topExtension,
+                bottomExtension: bottomExtension,
+                roundedPanes: roundedPanes,
+                tabRect: join == nil ? nil : tracker.rect.map(local),
+                clip: join == nil ? nil : tracker.clip.map(local),
+                tabPosition: tracker.position,
+                gaps: roundedPanes ? localGaps : nil))
                 .onAppear { if let join { tracker.track(join) } }
                 .onChange(of: join.map { ObjectIdentifier($0) }) { _, _ in
                     if let join { tracker.track(join) }
                 }
+        }
+    }
+
+    @ViewBuilder
+    private func clipped(_ content: Content, to shape: TerminalEffectWindowShape) -> some View {
+        if roundedPanes && gapOpacity > 0 {
+            // Fainter in the gaps, so the cards keep their edges and a
+            // translucent window stays see-through between them.
+            content.mask {
+                ZStack {
+                    shape.withoutGaps.fill(.black.opacity(gapOpacity))
+                    shape.fill(.black)
+                }
+            }
+        } else {
+            content.clipShape(shape)
         }
     }
 

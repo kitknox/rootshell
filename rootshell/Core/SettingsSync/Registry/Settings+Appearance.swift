@@ -298,6 +298,10 @@ nonisolated extension Settings {
             "themeGradientBackdrop", default: false, group: .shaders,
             configKey: "theme-gradient-backdrop",
             title: String(localized: "Theme Gradient Backdrop", comment: "Setting title"))
+        static let effectInPaneGaps = SettingKey(
+            "backgroundEffectInPaneGaps", default: false, group: .shaders, policy: .localByDefault,
+            configKey: "background-effect-in-pane-gaps",
+            title: String(localized: "Effect in Pane Gaps", comment: "Setting title"))
         static let textAboveEffect = SettingKey(
             "backgroundEffectTextAbove", default: true, group: .shaders,
             configKey: "background-effect-text-above",
@@ -308,7 +312,7 @@ nonisolated extension Settings {
             customShadersList.erased, enabledCustomShaders.erased, pendingVideoActivation.erased,
             solarCachedLocation.erased, videoPausedDownloads, effectIncludesPinnedSidebar.erased,
             keyboardBackgroundEffect.erased, keyboardEffectId.erased, sidebarEffectId.erased,
-            themeGradientBackdrop.erased, textAboveEffect.erased, tabCloseEffect.erased,
+            themeGradientBackdrop.erased, effectInPaneGaps.erased, textAboveEffect.erased, tabCloseEffect.erased,
         ]
     }
 }

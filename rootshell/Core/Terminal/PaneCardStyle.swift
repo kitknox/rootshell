@@ -13,6 +13,9 @@ nonisolated enum PaneCardStyle {
     /// divider thickness, so tmux/herdr cell budgeting sees the real gap.
     static let gap: CGFloat = 8
 
+    /// Strength of the background effect in the gaps, relative to the cards.
+    static let gapEffectOpacity = 0.4
+
     /// Rim alpha at the card's bottom, relative to the lit top edge.
     static let rimBottomFraction: CGFloat = 0.35
 
