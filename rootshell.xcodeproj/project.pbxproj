@@ -334,6 +334,21 @@
 		47WASM00000000000000002 /* Wasm in Resources */ = {isa = PBXBuildFile; fileRef = 47WASM00000000000000001 /* Wasm */; platformFilters = (ios, xros, ); };
 		47WASM00000000000000003 /* Wasm in Resources */ = {isa = PBXBuildFile; fileRef = 47WASM00000000000000001 /* Wasm */; platformFilters = (ios, xros, ); };
 		47XZ00012F6A0000AA000001 /* xz_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47XZPKG12FF00000AABB0001 /* xz_ios */; };
+		491B00D952E942F8B46D00AA /* rootshell/Core/Sync/SyncableRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D00BB /* rootshell/Core/Sync/SyncableRecord.swift */; };
+		491B00D952E942F8B46D01AA /* rootshell/Core/Sync/SyncableFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D01BB /* rootshell/Core/Sync/SyncableFileStore.swift */; };
+		491B00D952E942F8B46D02AA /* rootshell/Features/SSH/Config/SSHConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D02BB /* rootshell/Features/SSH/Config/SSHConfig.swift */; };
+		491B00D952E942F8B46D03AA /* rootshell/Features/SSH/Config/SSHConfig+Location.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D03BB /* rootshell/Features/SSH/Config/SSHConfig+Location.swift */; };
+		491B00D952E942F8B46D04AA /* rootshell/Features/SSH/Config/SSHRetryRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D04BB /* rootshell/Features/SSH/Config/SSHRetryRequest.swift */; };
+		491B00D952E942F8B46D05AA /* rootshell/Features/SSH/Keys/DeviceKeyOverride.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D05BB /* rootshell/Features/SSH/Keys/DeviceKeyOverride.swift */; };
+		491B00D952E942F8B46D0EAA /* rootshell/Features/SSH/Keys/DeviceKeyOverrideManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D0EBB /* rootshell/Features/SSH/Keys/DeviceKeyOverrideManager.swift */; };
+		491B00D952E942F8B46D06AA /* rootshell/Features/SSH/Agent/SSHAgentConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D06BB /* rootshell/Features/SSH/Agent/SSHAgentConfig.swift */; };
+		491B00D952E942F8B46D07AA /* rootshell/Features/GPG/Agent/GPGAgentConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D07BB /* rootshell/Features/GPG/Agent/GPGAgentConfig.swift */; };
+		491B00D952E942F8B46D08AA /* rootshell/Features/Askpass/RemoteAskpassConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D08BB /* rootshell/Features/Askpass/RemoteAskpassConfig.swift */; };
+		491B00D952E942F8B46D09AA /* rootshell/Features/TSSH/Config/TSSHRelaySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D09BB /* rootshell/Features/TSSH/Config/TSSHRelaySettings.swift */; };
+		491B00D952E942F8B46D0AAA /* rootshell/Features/KVM/KVMConnectionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D0ABB /* rootshell/Features/KVM/KVMConnectionConfig.swift */; };
+		491B00D952E942F8B46D0BAA /* rootshell/Features/Profiles/ConnectionProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D0BBB /* rootshell/Features/Profiles/ConnectionProfile.swift */; };
+		491B00D952E942F8B46D0CAA /* rootshell/Features/Profiles/ProfileExtensionPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D0CBB /* rootshell/Features/Profiles/ProfileExtensionPayload.swift */; };
+		491B00D952E942F8B46D0DAA /* rootshell/Features/Profiles/SSHRetryProfileUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491B00D952E942F8B46D0DBB /* rootshell/Features/Profiles/SSHRetryProfileUpdate.swift */; };
 		49A64D82640818B24D1124DF /* RFBTransport in Frameworks */ = {isa = PBXBuildFile; productRef = 47564E4300000000000000B2 /* RFBTransport */; };
 		4B5A0C1E000000000000A01 /* rootshell/Core/Networking/IPAddressClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B01 /* rootshell/Core/Networking/IPAddressClass.swift */; };
 		4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */; };
@@ -901,6 +916,21 @@
 		47TINFO012F0000AABB000001 /* terminfo */ = {isa = PBXFileReference; lastKnownFileType = folder; name = terminfo; path = Resources/terminfo; sourceTree = "<group>"; };
 		47VPN0032F460000BBCC0003 /* VPNTunnelExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VPNTunnelExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		47WASM00000000000000001 /* Wasm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Wasm; path = Resources/Wasm; sourceTree = "<group>"; };
+		491B00D952E942F8B46D00BB /* rootshell/Core/Sync/SyncableRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Sync/SyncableRecord.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D01BB /* rootshell/Core/Sync/SyncableFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Sync/SyncableFileStore.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D02BB /* rootshell/Features/SSH/Config/SSHConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/SSHConfig.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D03BB /* rootshell/Features/SSH/Config/SSHConfig+Location.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Features/SSH/Config/SSHConfig+Location.swift"; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D04BB /* rootshell/Features/SSH/Config/SSHRetryRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/SSHRetryRequest.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D05BB /* rootshell/Features/SSH/Keys/DeviceKeyOverride.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/DeviceKeyOverride.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D0EBB /* rootshell/Features/SSH/Keys/DeviceKeyOverrideManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/DeviceKeyOverrideManager.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D06BB /* rootshell/Features/SSH/Agent/SSHAgentConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Agent/SSHAgentConfig.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D07BB /* rootshell/Features/GPG/Agent/GPGAgentConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/GPG/Agent/GPGAgentConfig.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D08BB /* rootshell/Features/Askpass/RemoteAskpassConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Askpass/RemoteAskpassConfig.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D09BB /* rootshell/Features/TSSH/Config/TSSHRelaySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Config/TSSHRelaySettings.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D0ABB /* rootshell/Features/KVM/KVMConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/KVM/KVMConnectionConfig.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D0BBB /* rootshell/Features/Profiles/ConnectionProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Profiles/ConnectionProfile.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D0CBB /* rootshell/Features/Profiles/ProfileExtensionPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Profiles/ProfileExtensionPayload.swift; sourceTree = SOURCE_ROOT; };
+		491B00D952E942F8B46D0DBB /* rootshell/Features/Profiles/SSHRetryProfileUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Profiles/SSHRetryProfileUpdate.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B01 /* rootshell/Core/Networking/IPAddressClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/IPAddressClass.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/HostRuleMatcher.swift; sourceTree = SOURCE_ROOT; };
 		4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Blocking/HostBlocklist.swift; sourceTree = SOURCE_ROOT; };
@@ -1686,6 +1716,21 @@
 				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
 				ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */,
 				ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */,
+				491B00D952E942F8B46D00BB /* rootshell/Core/Sync/SyncableRecord.swift */,
+				491B00D952E942F8B46D01BB /* rootshell/Core/Sync/SyncableFileStore.swift */,
+				491B00D952E942F8B46D02BB /* rootshell/Features/SSH/Config/SSHConfig.swift */,
+				491B00D952E942F8B46D03BB /* rootshell/Features/SSH/Config/SSHConfig+Location.swift */,
+				491B00D952E942F8B46D04BB /* rootshell/Features/SSH/Config/SSHRetryRequest.swift */,
+				491B00D952E942F8B46D05BB /* rootshell/Features/SSH/Keys/DeviceKeyOverride.swift */,
+				491B00D952E942F8B46D0EBB /* rootshell/Features/SSH/Keys/DeviceKeyOverrideManager.swift */,
+				491B00D952E942F8B46D06BB /* rootshell/Features/SSH/Agent/SSHAgentConfig.swift */,
+				491B00D952E942F8B46D07BB /* rootshell/Features/GPG/Agent/GPGAgentConfig.swift */,
+				491B00D952E942F8B46D08BB /* rootshell/Features/Askpass/RemoteAskpassConfig.swift */,
+				491B00D952E942F8B46D09BB /* rootshell/Features/TSSH/Config/TSSHRelaySettings.swift */,
+				491B00D952E942F8B46D0ABB /* rootshell/Features/KVM/KVMConnectionConfig.swift */,
+				491B00D952E942F8B46D0BBB /* rootshell/Features/Profiles/ConnectionProfile.swift */,
+				491B00D952E942F8B46D0CBB /* rootshell/Features/Profiles/ProfileExtensionPayload.swift */,
+				491B00D952E942F8B46D0DBB /* rootshell/Features/Profiles/SSHRetryProfileUpdate.swift */,
 				BC8D9C2CA7364122B84A40BB /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift */,
 				BC8D9C2CA7364122B84A50BB /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift */,
 				BC8D9C2CA7364122B84A51BB /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift */,
@@ -2857,6 +2902,21 @@
 				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
 				ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */,
 				ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */,
+				491B00D952E942F8B46D00AA /* rootshell/Core/Sync/SyncableRecord.swift in Sources */,
+				491B00D952E942F8B46D01AA /* rootshell/Core/Sync/SyncableFileStore.swift in Sources */,
+				491B00D952E942F8B46D02AA /* rootshell/Features/SSH/Config/SSHConfig.swift in Sources */,
+				491B00D952E942F8B46D03AA /* rootshell/Features/SSH/Config/SSHConfig+Location.swift in Sources */,
+				491B00D952E942F8B46D04AA /* rootshell/Features/SSH/Config/SSHRetryRequest.swift in Sources */,
+				491B00D952E942F8B46D05AA /* rootshell/Features/SSH/Keys/DeviceKeyOverride.swift in Sources */,
+				491B00D952E942F8B46D0EAA /* rootshell/Features/SSH/Keys/DeviceKeyOverrideManager.swift in Sources */,
+				491B00D952E942F8B46D06AA /* rootshell/Features/SSH/Agent/SSHAgentConfig.swift in Sources */,
+				491B00D952E942F8B46D07AA /* rootshell/Features/GPG/Agent/GPGAgentConfig.swift in Sources */,
+				491B00D952E942F8B46D08AA /* rootshell/Features/Askpass/RemoteAskpassConfig.swift in Sources */,
+				491B00D952E942F8B46D09AA /* rootshell/Features/TSSH/Config/TSSHRelaySettings.swift in Sources */,
+				491B00D952E942F8B46D0AAA /* rootshell/Features/KVM/KVMConnectionConfig.swift in Sources */,
+				491B00D952E942F8B46D0BAA /* rootshell/Features/Profiles/ConnectionProfile.swift in Sources */,
+				491B00D952E942F8B46D0CAA /* rootshell/Features/Profiles/ProfileExtensionPayload.swift in Sources */,
+				491B00D952E942F8B46D0DAA /* rootshell/Features/Profiles/SSHRetryProfileUpdate.swift in Sources */,
 				BC8D9C2CA7364122B84A40AA /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift in Sources */,
 				BC8D9C2CA7364122B84A50AA /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift in Sources */,
 				BC8D9C2CA7364122B84A51AA /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift in Sources */,

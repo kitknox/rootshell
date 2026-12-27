@@ -145,7 +145,7 @@ These numbers have different meanings:
 - `capabilities.terminal_control_stream` advertises the terminal control stream. rootshell supports protocols 1 and 2 and prefers protocol 3; `control_protocol` reports negotiation on newer servers.
 - `capabilities.control_features` gates individual additions. Shared viewing requires stream protocol 2 or later **and** `shared_attach`, `geometry_ownership`, and `geometry_controller`. The version number alone does not enable it.
 
-See [launch and environment selection](../rootshell/Features/SSH/Config/SSHConfig.swift), [channel transport](../rootshell/Features/Herdr/Transport/HerdrChannelFactory.swift), and [capability checks](../rootshell/Features/Herdr/HerdrServerCapabilities.swift).
+See [launch and environment selection](../rootshell/Features/SSH/Config/SSHConfig+Commands.swift), [channel transport](../rootshell/Features/Herdr/Transport/HerdrChannelFactory.swift), and [capability checks](../rootshell/Features/Herdr/HerdrServerCapabilities.swift).
 
 ### JSON messages and terminal data
 

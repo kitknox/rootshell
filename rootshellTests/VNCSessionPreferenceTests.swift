@@ -1,10 +1,6 @@
 import XCTest
 
-// The unhosted test bundle compiles the VNC models directly. These stand-ins
-// cover the unrelated profile and inline SSH types. Tests use direct routes
-// or a jump profile ID, never inline SSH credentials.
-struct ConnectionProfile {}
-nonisolated struct SSHConfig: Codable, Hashable, Sendable {}
+// These tests never restore inline SSH credentials.
 nonisolated enum SerializableConnectionConfig {
     nonisolated struct SSHConfigSafe: Codable, Equatable, Sendable {
         init(from config: SSHConfig) { fatalError("Unexpected inline SSH jump") }

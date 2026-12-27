@@ -73,11 +73,14 @@ struct SSHConfig: Equatable {
     var keyResolutionHints: [String: String]?
     var jumpChain = [JumpHostConfig(host: "gateway"), JumpHostConfig(host: "bastion")]
     var initialDirectory: String?, launchCommand: String?, muxResumeTarget: String?, multiplexerSessionName: String?
+    var terminalType: String?, rexServerKind: RexServerKind?, rexSessionJoinMode: String?
+    var launchCommandMode = "afterConnect"
     var rexAutoEnable = false, herdrCoreAutoEnable = false, zmxAutoEnable = false
     var tmuxAutoEnable = false, herdrAutoEnable = false
     var tmuxAutoMode = "regular", herdrAutoMode = "regular"
 }
 struct JumpHostDraft {
+    var originalIndex: Int?
     let config: SSHConfig.JumpHostConfig
     let hints: [String: String]?
 }
@@ -177,7 +180,8 @@ source += restore[restore.index("    static func performReconnection("):restore.
 source += """
 }
 """
-source += tabs[tabs.index("struct SSHRetryRequest {"):tabs.index("/// Snapshot taken before showing the chooser")]
+source += (ssh / "Config/SSHRetryRequest.swift").read_text()
+source += tabs[tabs.index("extension SSHRetryRequest {"):tabs.index("/// Snapshot taken before showing the chooser")]
 source += """
 let pane = Ghostty.TerminalView(), neighbor = Ghostty.TerminalView()
 var saved = config

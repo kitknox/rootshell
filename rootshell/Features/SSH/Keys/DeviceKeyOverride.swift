@@ -52,7 +52,7 @@ enum OverrideTarget: Codable, Hashable, Sendable {
 
 /// A per-device override specifying which local key to use for a connection.
 /// Key selection only — auth method type stays as the profile/history defines.
-struct DeviceKeyOverride: Codable, Sendable, Identifiable {
+struct DeviceKeyOverride: Codable, Sendable, Identifiable, Equatable {
     var id: UUID = UUID()
 
     /// What this override applies to

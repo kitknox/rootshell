@@ -223,6 +223,8 @@ struct SSHConnectionView: View {
     /// Deep links also prefill the form. Only a failed pane supplies a reason.
     let initialConfig: SSHConfig?
     let retryFailure: SSHConnectionFailure?
+    let retryProfile: SSHRetryProfileUpdate?
+    @State private var saveToRetryProfile = false
     let onRetryAutoStartEdit: (() -> Void)?
     
     /// Optional initial browse selection (from MainView CMD+B)
@@ -286,6 +288,7 @@ struct SSHConnectionView: View {
     init(
         initialConfig: SSHConfig? = nil,
         retryFailure: SSHConnectionFailure? = nil,
+        retryProfile: SSHRetryProfileUpdate? = nil,
         onRetryAutoStartEdit: (() -> Void)? = nil,
         initialBrowseSelection: BrowseHostSelection? = nil,
         onConnect: @escaping (SSHConfig?, SplitOption) -> Void,
@@ -307,6 +310,7 @@ struct SSHConnectionView: View {
     ) {
         self.initialConfig = initialConfig
         self.retryFailure = retryFailure
+        self.retryProfile = retryProfile
         self.onRetryAutoStartEdit = onRetryAutoStartEdit
         self.initialBrowseSelection = initialBrowseSelection
         self.onConnect = onConnect
@@ -820,6 +824,20 @@ struct SSHConnectionView: View {
                 }
             }
             
+            if let retryProfile {
+                Section {
+                    Toggle(isOn: $saveToRetryProfile) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Save Settings to Profile")
+                            Text(retryProfile.name)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .themedRow()
+                }
+            }
+
             sshServerSection
             sshAuthenticationSection
             DeferredSSHContent { sshAdvancedSection }
@@ -2344,13 +2362,23 @@ struct SSHConnectionView: View {
             return
         }
         
-        // A regular connection is still usable if a Keychain write fails.
-        // A new profile must never point to a password we failed to save.
+        // A profile must never point to a password we failed to save.
         do {
-            try saveRequestedPasswords(required: profileName != nil)
+            var profileConfig = config
+            if saveToRetryProfile || profileName != nil {
+                profileConfig.keyResolutionHints = KeyResolutionHint.hints(for: config)
+            }
+            let submission = SSHProfileSubmission(
+                config: profileConfig, passwordDraft: passwordDraft, savePassword: savePassword,
+                hops: jumpHops.map { .init(originalIndex: $0.originalIndex, savePassword: $0.savePassword) }
+            )
+            try submission.save(to: retryProfile, saveToRetryProfile: &saveToRetryProfile,
+                                creatingProfile: profileName != nil) { value, host, port, username in
+                try SSHPasswordManager.shared.savePassword(value, host: host, port: port, username: username)
+            }
             if let profileName, let onProfileConnect {
                 var profile = try ConnectionProfileManager.shared.createProfile(
-                    name: profileName, sshConfig: profileConfig(from: config), connectionProtocol: connectionProtocol
+                    name: profileName, sshConfig: submission.config, connectionProtocol: connectionProtocol
                 )
                 // Keep one-time credentials only for this connection.
                 profile.sshConfig = config
@@ -2414,42 +2442,6 @@ struct SSHConnectionView: View {
         close()
     }
     
-    private func saveRequestedPasswords(required: Bool) throws {
-        func save(_ password: String, host: String, port: Int, username: String) throws {
-            do {
-                try SSHPasswordManager.shared.savePassword(password, host: host, port: port, username: username)
-            } catch {
-                if required { throw error }
-            }
-        }
-        // A prefilled value may have been deleted while this sheet was open.
-        if authMethod == .password, let password = passwordDraft.valueToSave(requested: savePassword),
-           let port = Int(port) {
-            try save(password, host: hostname.trimmingCharacters(in: .whitespacesAndNewlines), port: port,
-                     username: username.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        for hop in jumpHops where hop.authMethod == .password && hop.savePassword && !hop.password.isEmpty {
-            guard let port = hop.portNumber else { continue }
-            try save(hop.password, host: hop.trimmedHost, port: port, username: hop.trimmedUsername)
-        }
-    }
-
-    private func profileConfig(from config: SSHConfig) -> SSHConfig {
-        var saved = config
-        if case .password = config.authMethod {
-            saved.authMethod = savePassword ? .savedPassword : .password("")
-        }
-        saved.jumpChain = zip(config.jumpChain, jumpHops).map { hop, draft in
-            var savedHop = hop
-            if case .password = hop.authMethod {
-                savedHop.authMethod = draft.savePassword ? .savedPassword : .password("")
-            }
-            return savedHop
-        }
-        saved.keyResolutionHints = KeyResolutionHint.hints(for: saved)
-        return saved
-    }
-
     private func chooseSession(for profileID: UUID) {
         let sessions = ProfileSession.open(for: profileID)
         if sessions.isEmpty {
@@ -2990,7 +2982,11 @@ struct SSHConnectionView: View {
 
     private func restoreSSHOptions(from config: SSHConfig) {
         // Saved hop passwords stay in the Keychain.
-        jumpHops = config.jumpChain.map { JumpHostDraft(config: $0, hints: config.keyResolutionHints) }
+        jumpHops = config.jumpChain.enumerated().map { index, hop in
+            var draft = JumpHostDraft(config: hop, hints: config.keyResolutionHints)
+            draft.originalIndex = index
+            return draft
+        }
         
         // Set agent forwarding settings
         enableAgentForwarding = config.agentConfig.enabled

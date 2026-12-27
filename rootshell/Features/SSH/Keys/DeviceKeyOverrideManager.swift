@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Observation
 import os.log
 
 @MainActor
@@ -20,14 +21,18 @@ final class DeviceKeyOverrideManager {
 
     private let fileURL: URL
 
-    private init() {
+    private convenience init() {
         let documentsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let ghosttyDir = documentsDir.appendingPathComponent(".ghostty", isDirectory: true)
 
         // Ensure directory exists
         try? FileManager.default.createDirectory(at: ghosttyDir, withIntermediateDirectories: true)
 
-        self.fileURL = ghosttyDir.appendingPathComponent("device_key_overrides.json")
+        self.init(fileURL: ghosttyDir.appendingPathComponent("device_key_overrides.json"))
+    }
+
+    init(fileURL: URL) {
+        self.fileURL = fileURL
         load()
     }
 
@@ -58,6 +63,21 @@ final class DeviceKeyOverrideManager {
             overrides.append(override)
         }
         persist()
+    }
+
+    /// Clear superseded device choices and follow retained keys through hop moves.
+    func reconcile(_ edits: SSHRetryProfileUpdate.KeyEdits, forProfile id: UUID) {
+        guard let current = self.override(forProfile: id) else { return }
+        var updated = current
+        edits.apply(to: &updated)
+        guard updated != current else { return }
+        if updated.targetKeyID == nil && updated.jumpHostKeyID == nil &&
+            updated.extraJumpHostKeyIDs == nil && updated.targetFallbackKeyIDs == nil &&
+            updated.jumpHostFallbackKeyIDs == nil {
+            remove(forTarget: current.target)
+        } else {
+            save(updated)
+        }
     }
 
     /// Remove an override by target
