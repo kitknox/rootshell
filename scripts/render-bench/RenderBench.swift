@@ -21,6 +21,8 @@ struct Options {
     var blending = "native"
     var fontSize: Double = 13
     var label = ""
+    /// Extra GhosttyKit config lines, such as "cursor-line = true".
+    var config: [String] = []
 
     init(arguments: [String]) {
         var it = arguments.dropFirst().makeIterator()
@@ -39,6 +41,7 @@ struct Options {
                 blending = mode
             case "--font-size": fontSize = Double(it.next() ?? "") ?? fontSize
             case "--label": label = it.next() ?? ""
+            case "--config": if let line = it.next() { config.append(line) }
             default: break
             }
         }
@@ -244,6 +247,13 @@ struct Scenario: Sendable {
                      }
                      return [out]
                  }),
+        // A cursor resting on letters, for looking at cursor settings.
+        Scenario(name: "cursor", interval: 0,
+                 setup: { rows, cols in
+                     let line = "\(esc)[38;5;244m~/src/rootshell\(esc)[0m \(esc)[38;5;141m❯\(esc)[0m git Wjg commit -m \"cursor\""
+                     return "\(esc)[2J" + at(2) + line + at(3) + line + at(4) + line + at(3, 23)
+                 },
+                 tick: { _, _, _ in [] }),
         // Random writes, styles, scrolls, cursor shapes, wide and tall
         // glyphs, color changes, screen switches and images. Meant for
         // verify mode (--flags 16): every frame must match a full redraw.
@@ -656,6 +666,8 @@ final class BenchGhostty {
         if options.improveTextContrast {
             configText += "\n\(contrastKey) = true\n"
         }
+        for line in options.config { configText += "\n\(line)" }
+        configText += "\n"
         let configPath = NSTemporaryDirectory() + "render-bench.conf"
         try? configText.write(toFile: configPath, atomically: true, encoding: .utf8)
         guard let config = ghostty_config_new() else { fatalError("ghostty_config_new failed") }

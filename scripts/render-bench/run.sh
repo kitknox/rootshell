@@ -14,6 +14,7 @@
 #   --opacity X         background-opacity
 #   --contrast          enable color-preserving text contrast
 #   --blending MODE     native (default), linear, or linear-corrected
+#   --config LINE       extra config line, such as "cursor-line = true"
 #
 # Results land in .build/render-bench/results/<label>.jsonl and are printed
 # as a table. Compare two runs with scripts/render-bench/compare.sh.
@@ -39,7 +40,7 @@ while [[ $# -gt 0 ]]; do
         --device) DEVICE="$2"; shift 2 ;;
         --label) LABEL="$2"; shift 2 ;;
         --keep) KEEP=true; shift ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         --) shift; BENCH_ARGS=("$@"); break ;;
         *) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
     esac
