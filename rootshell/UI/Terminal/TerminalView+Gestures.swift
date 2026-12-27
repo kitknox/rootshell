@@ -707,19 +707,28 @@ extension Ghostty.TerminalView {
     /// Handle two-finger long press to open new connection sheet
     @objc func handleTwoFingerLongPress(_ gesture: UILongPressGestureRecognizer) {
         // A slow pinch moves little enough to pass for a hold.
-        guard gesture.state == .began, !isPinchingFont else { return }
+        guard gesture.state == .began else { return }
+        openTabFromTwoFingerPress()
+    }
+
+    fileprivate func openTabFromTwoFingerPress() {
+        guard !isPinchingFont else { return }
         triggerHapticFeedback()
         NotificationCenter.default.post(name: .newTab, object: self)
     }
 
     /// Handle pinch gesture for font size adjustment (scroll mode on iOS, touch displays on Mac)
     @objc func handlePinchZoom(_ gesture: UIPinchGestureRecognizer) {
+        handleFontPinch(gesture.state, scale: gesture.scale)
+    }
+
+    fileprivate func handleFontPinch(_ state: UIGestureRecognizer.State, scale: CGFloat) {
         guard surface != nil, ghosttyApp != nil else { return }
 
-        switch gesture.state {
+        switch state {
         case .began:
             fontPinch.startSize = displayedFontSize
-            fontPinch.anchorScale = gesture.scale
+            fontPinch.anchorScale = scale
             fontPinch.pendingSize = nil
             isPinchingFont = true
             enclosingTerminalScrollView?.beginFontPinch()
@@ -729,8 +738,8 @@ extension Ghostty.TerminalView {
             updateDimensionOverlay()
 
         case .changed:
-            guard gesture.scale > 0 else { return }
-            fontPinch.pendingSize = fontPinch.size(atScale: gesture.scale)
+            guard scale > 0 else { return }
+            fontPinch.pendingSize = fontPinch.size(atScale: scale)
             applyPendingPinchFontSize()
 
         case .ended, .cancelled, .failed:
@@ -3422,6 +3431,157 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
     }
 }
 
+#if os(iOS) && !targetEnvironment(macCatalyst)
+/// A pinch can straddle the old keyboard edge. UIKit delivers one finger to
+/// each window, so neither window's UIPinchGestureRecognizer sees the pair.
+final class KeyboardBoundaryGesture: UIGestureRecognizer {
+    private static let maximumTapDuration: TimeInterval = 0.5
+    weak var terminal: Ghostty.TerminalView?
+    private weak var partner: KeyboardBoundaryGesture?
+    private var contact: UITouch?
+    private var touchDown = CGPoint.zero
+    private var initialDistance: CGFloat = 0
+    private var holdTask: Task<Void, Never>?
+    private var stationary = false
+    private var tapDeadline: TimeInterval = 0
+    private var firstLift: CGPoint?
+
+    private static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+        hypot(a.x - b.x, a.y - b.y)
+    }
+
+    // Tap and hold slop includes motion before the second finger landed.
+    private func position(in window: UIWindow?) -> CGPoint {
+        let point = contact?.location(in: window) ?? touchDown
+        if Self.distance(touchDown, point) > 10 { stationary = false }
+        return point
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        // Cursor visibility can change independently of the scroll-mode setting.
+        guard let terminal, let pane = terminal.enclosingTerminalScrollView,
+              pane.keyboardParked || pane.fullScreenKeyboardHidden,
+              terminal.navigationGestures.pinch.isEnabled || terminal.trackpadCursor?.isShowing == true,
+              contact == nil, touches.count == 1, let touch = touches.first else {
+            finish(cancelled: true)
+            return
+        }
+        contact = touch
+        touchDown = touch.location(in: terminal.window)
+        tapDeadline = touch.timestamp + Self.maximumTapDuration
+        stationary = true
+        let navigation = terminal.navigationGestures
+        guard let other = navigation.waitingContact, other.state == .possible,
+              other.contact != nil else {
+            navigation.waitingContact = self
+            return
+        }
+        navigation.waitingContact = nil
+        // Claim both fingers before either window starts a one-finger pan.
+        state = .began
+        other.state = .began
+        guard state == .began, other.state == .began else {
+            if state == .began { state = .cancelled }
+            if other.state == .began { other.state = .cancelled }
+            return
+        }
+        partner = other
+        other.partner = self
+        // Measure the pinch only from the instant both contacts are present.
+        initialDistance = max(1, Self.distance(touchDown, other.position(in: terminal.window)))
+        other.initialDistance = initialDistance
+
+        // Both lifts must fit in the tap window from first contact. Only the
+        // hold timer starts when the second finger lands.
+        tapDeadline = min(tapDeadline, other.tapDeadline)
+        other.tapDeadline = tapDeadline
+        let press = navigation.newTab
+        if press.isEnabled && terminal.trackpadCursor?.isShowing != true {
+            let delay = press.minimumPressDuration
+            holdTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, stationary, partner?.stationary == true else { return }
+                let terminal = self.terminal
+                finish(cancelled: false)
+                terminal?.openTabFromTwoFingerPress()
+            }
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let terminal else { return }
+        let point = position(in: terminal.window)
+        guard let partner else { return }
+        let separation = Self.distance(point, partner.position(in: terminal.window))
+        let scale = separation / initialDistance
+        if !terminal.isPinchingFont {
+            guard scale > 0, abs(separation - initialDistance) >= 6 else { return }
+            stationary = false
+            guard terminal.navigationGestures.pinch.isEnabled else { return }
+            terminal.handleFontPinch(.began, scale: scale)
+            return
+        }
+        terminal.handleFontPinch(.changed, scale: scale)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        defer { finish(cancelled: false) }
+        guard let terminal, let contact, contact.timestamp < tapDeadline else { return }
+        let point = position(in: terminal.window)
+        guard stationary else { return }
+        if let partner, partner.stationary {
+            // Leave the second recognizer tracking movement, timeout or cancellation.
+            partner.firstLift = point
+            partner.holdTask?.cancel()
+            partner.partner = nil
+            self.partner = nil
+        } else if let firstLift {
+            if let cursor = terminal.trackpadCursor, cursor.isShowing {
+                cursor.rightClick()
+            } else if terminal.navigationGestures.menu.isEnabled {
+                let center = CGPoint(x: (firstLift.x + point.x) / 2, y: (firstLift.y + point.y) / 2)
+                terminal.presentTransientEditMenu(at: terminal.convert(center, from: terminal.window), fullContextMenu: true)
+            }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        finish(cancelled: true)
+    }
+
+    private func finish(cancelled: Bool) {
+        let end: State = cancelled ? .cancelled : .ended
+        releasePair(end)
+        state = state == .possible ? .failed : end
+    }
+
+    private func releasePair(_ end: State) {
+        holdTask?.cancel()
+        holdTask = nil
+        if let partner {
+            partner.holdTask?.cancel()
+            partner.holdTask = nil
+            self.partner = nil
+            partner.partner = nil
+            if terminal?.isPinchingFont == true { terminal?.handleFontPinch(end, scale: 1) }
+            partner.contact = nil
+            partner.state = end
+        }
+        if terminal?.navigationGestures.waitingContact === self {
+            terminal?.navigationGestures.waitingContact = nil
+        }
+        contact = nil
+        firstLift = nil
+        tapDeadline = 0
+    }
+
+    override func reset() {
+        releasePair(.cancelled)
+        super.reset()
+    }
+}
+#endif
+
 // A recognizer can belong to only one view. The terminal and both keyboard
 // windows install the same set, with the terminal as target and delegate.
 @MainActor
@@ -3432,6 +3592,10 @@ final class TerminalNavigationGestures {
     let pinch = UIPinchGestureRecognizer()
     let menu = UITapGestureRecognizer()
     let newTab = UILongPressGestureRecognizer()
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    private let boundaryGesture = KeyboardBoundaryGesture()
+    fileprivate weak var waitingContact: KeyboardBoundaryGesture?
+    #endif
 
     func install(on view: UIView, terminal: Ghostty.TerminalView) {
         left.direction = .left
@@ -3450,9 +3614,13 @@ final class TerminalNavigationGestures {
             if gesture !== menu && gesture !== newTab { gesture.delegate = terminal }
             view.addGestureRecognizer(gesture)
         }
-        #if targetEnvironment(macCatalyst)
-        menu.require(toFail: pinch)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        boundaryGesture.terminal = terminal
+        boundaryGesture.delegate = terminal
+        boundaryGesture.allowedTouchTypes = pinch.allowedTouchTypes
+        view.addGestureRecognizer(boundaryGesture)
         #endif
+        menu.require(toFail: pinch)
     }
 
     func update(scrollMode: Bool) {
@@ -3510,6 +3678,9 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
     }
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if gestureRecognizer is KeyboardBoundaryGesture || otherGestureRecognizer is KeyboardBoundaryGesture { return false }
+        #endif
         if isTrackpadTabSwipeGesture(gestureRecognizer) || isTrackpadTabSwipeGesture(otherGestureRecognizer) {
             return false
         }
@@ -3615,9 +3786,13 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         }
         #endif
 
-        // Don't let terminal gesture recognizers steal touches from the dimension overlay
-        // (e.g., captureLongPressGesture would cancel the Reset button tap after 0.3s)
-        if let overlayView = dimensionOverlayHost?.view, overlayView.alpha > 0 {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if gestureRecognizer is KeyboardBoundaryGesture { return activeHandleDrag == nil }
+        #endif
+        // Protect Reset from single-finger gestures. A pinch's midpoint can
+        // be over the button while both fingers are outside it.
+        if gestureRecognizer.numberOfTouches < 2,
+           let overlayView = dimensionOverlayHost?.view, overlayView.alpha > 0 {
             let point = gestureRecognizer.location(in: overlayView)
             if overlayView.bounds.contains(point) {
                 return false

@@ -96,6 +96,7 @@ final class TrackpadCursorController: NSObject {
         twoFingerTap.allowedTouchTypes = finger
         twoFingerTap.isEnabled = false
         terminal.addGestureRecognizer(twoFingerTap)
+        twoFingerTap.require(toFail: terminal.navigationGestures.pinch)
 
         // One-finger swipes would fight pointer flicks, so the bindings move to two fingers.
         for (swipe, direction) in [(twoFingerSwipeLeft, UISwipeGestureRecognizer.Direction.left),
@@ -118,6 +119,9 @@ final class TrackpadCursorController: NSObject {
     func allows(_ recognizer: UIGestureRecognizer) -> Bool {
         if owns(recognizer) { return true }
         if recognizer is UIHoverGestureRecognizer || recognizer is UIPinchGestureRecognizer { return true }
+        #if os(iOS)
+        if recognizer is KeyboardBoundaryGesture { return true }
+        #endif
         if let pan = recognizer as? UIPanGestureRecognizer {
             // Scroll-wheel-only pans.
             if pan.maximumNumberOfTouches == 0 { return true }
@@ -379,7 +383,12 @@ final class TrackpadCursorController: NSObject {
     // MARK: - Two-Finger Gestures
 
     @objc private func handleTwoFingerTap(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .ended, isShowing, let terminal else { return }
+        guard gesture.state == .ended else { return }
+        rightClick()
+    }
+
+    func rightClick() {
+        guard isShowing, let terminal else { return }
         endStroke()
         let point = motion.position
         terminal.handleMouseDown(at: point, isRightClick: true)
