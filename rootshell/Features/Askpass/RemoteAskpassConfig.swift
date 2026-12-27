@@ -38,6 +38,7 @@ struct RemoteAskpassRequest: Identifiable, Sendable {
     let remoteHost: String
     let remotePort: Int
     let remoteUser: String
+    let jumpChain: [RemoteAskpassSavedPassword.Hop]
     let sessionName: String
     /// Prompt text supplied by the remote helper (sanitized).
     let prompt: String
@@ -46,4 +47,10 @@ struct RemoteAskpassRequest: Identifiable, Sendable {
     let command: String
     /// Called once with the entered value, or nil when the user cancels.
     let completion: @Sendable (String?) -> Void
+}
+
+extension RemoteAskpassPasswordList {
+    static let shared = RemoteAskpassPasswordList(
+        store: RemoteAskpassPasswordStore(accessGroup: AppIdentifiers.keychainAccessGroup)
+    )
 }

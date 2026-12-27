@@ -11,23 +11,40 @@
 
 import Foundation
 import LocalAuthentication
+import Observation
 import Security
 
 nonisolated struct RemoteAskpassSavedPassword: Hashable, Identifiable, Sendable {
-    /// `user@host:port`, as shown in Settings.
-    let connection: String
+    /// Only endpoint identity travels with the request, never a hop's credentials.
+    struct Hop: Hashable, Sendable {
+        let host: String
+        let port: Int
+        let user: String
+
+        /// Keep separators unambiguous even for usernames containing @ or spaces.
+        fileprivate var key: String {
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-_:"))
+            let name = user.addingPercentEncoding(withAllowedCharacters: allowed) ?? user
+            let address = host.lowercased().addingPercentEncoding(withAllowedCharacters: allowed) ?? host.lowercased()
+            return "\(name)@\(address):\(port)"
+        }
+    }
+
+    private let route: String
+    var connection: String { route.removingPercentEncoding ?? route }
     let prompt: String
 
     var id: String { account }
-    /// Neither part can hold a newline: prompts are sanitized on arrival.
-    var account: String { "\(connection)\n\(prompt)" }
+    var account: String { "\(route)\n\(prompt)" }
 
     private static let service = "com.ghostty.ssh.askpass"
     /// Names the entries without protection, so that listing them never asks for Face ID.
-    private static let indexService = "com.ghostty.ssh.askpass.index"
+    fileprivate static let indexService = "com.ghostty.ssh.askpass.index"
 
-    init(host: String, port: Int, user: String, prompt: String) {
-        connection = "\(user)@\(host.lowercased()):\(port)"
+    init(host: String, port: Int, user: String, prompt: String, jumpChain: [Hop] = []) {
+        let target = Hop(host: host, port: port, user: user).key
+        let hops = jumpChain.map(\.key).joined(separator: " → ")
+        route = hops.isEmpty ? target : "\(target) via \(hops)"
         self.prompt = prompt
     }
 
@@ -35,65 +52,8 @@ nonisolated struct RemoteAskpassSavedPassword: Hashable, Identifiable, Sendable 
         guard let account = attributes[kSecAttrAccount as String] as? String else { return nil }
         let parts = account.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else { return nil }
-        connection = String(parts[0])
+        route = String(parts[0])
         prompt = String(parts[1])
-    }
-
-    /// Without a device passcode there is nothing to protect the password with.
-    static var isAvailable: Bool {
-        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
-    }
-
-    // MARK: - Keychain
-
-    static func all(accessGroup: String) -> [RemoteAskpassSavedPassword] {
-        var query = baseQuery(service: indexService, accessGroup: accessGroup)
-        query[kSecReturnAttributes as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitAll
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let rows = result as? [[String: Any]] else { return [] }
-        return rows.compactMap(Self.init(attributes:)).sorted { $0.account < $1.account }
-    }
-
-    func exists(accessGroup: String) -> Bool {
-        SecItemCopyMatching(indexQuery(accessGroup: accessGroup) as CFDictionary, nil) == errSecSuccess
-    }
-
-    func save(_ password: String, accessGroup: String) throws {
-        let attributes = try passwordAttributes(password, accessGroup: accessGroup)
-        try delete(accessGroup: accessGroup)
-        try Self.check(SecItemAdd(attributes as CFDictionary, nil))
-        do {
-            try Self.check(SecItemAdd(indexAttributes(accessGroup: accessGroup) as CFDictionary, nil))
-        } catch {
-            // Never leave a password that Settings cannot show.
-            SecItemDelete(passwordQuery(accessGroup: accessGroup) as CFDictionary)
-            throw error
-        }
-    }
-
-    /// `context` should already be authenticated. Otherwise the Keychain asks
-    /// for Face ID and blocks, so call this off the main actor.
-    func load(accessGroup: String, context: LAContext) throws -> String {
-        var query = passwordQuery(accessGroup: accessGroup)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        query[kSecUseAuthenticationContext as String] = context
-        var result: AnyObject?
-        try Self.check(SecItemCopyMatching(query as CFDictionary, &result))
-        guard let data = result as? Data, let password = String(data: data, encoding: .utf8) else {
-            throw Self.error(errSecDecode)
-        }
-        return password
-    }
-
-    func delete(accessGroup: String) throws {
-        // The password goes first: if that fails, the entry stays listed.
-        for query in [passwordQuery(accessGroup: accessGroup), indexQuery(accessGroup: accessGroup)] {
-            let status = SecItemDelete(query as CFDictionary)
-            if status != errSecItemNotFound { try Self.check(status) }
-        }
     }
 
     // MARK: - Queries
@@ -132,7 +92,7 @@ nonisolated struct RemoteAskpassSavedPassword: Hashable, Identifiable, Sendable 
         return query
     }
 
-    private static func baseQuery(service: String, accessGroup: String) -> [String: Any] {
+    fileprivate static func baseQuery(service: String, accessGroup: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -142,12 +102,182 @@ nonisolated struct RemoteAskpassSavedPassword: Hashable, Identifiable, Sendable 
         ]
     }
 
-    private static func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else { throw error(status) }
-    }
-
-    private static func error(_ status: OSStatus) -> any Error {
+    fileprivate static func error(_ status: OSStatus) -> any Error {
         let message = SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)"
         return NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+/// Serialize the two-item writes across windows and keep blocking Security calls
+/// off the main actor. No suspension points between a write and its rollback.
+actor RemoteAskpassPasswordStore {
+    typealias Entry = RemoteAskpassSavedPassword
+
+    nonisolated struct Keychain: Sendable {
+        var read: @Sendable (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = { SecItemCopyMatching($0, $1) }
+        var add: @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }
+        var update: @Sendable (CFDictionary, CFDictionary) -> OSStatus = { SecItemUpdate($0, $1) }
+        var delete: @Sendable (CFDictionary) -> OSStatus = { SecItemDelete($0) }
+    }
+
+    private let accessGroup: String
+    private let keychain: Keychain
+
+    init(accessGroup: String, keychain: Keychain = Keychain()) {
+        self.accessGroup = accessGroup
+        self.keychain = keychain
+    }
+
+    func isAvailable() -> Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
+    func all() throws -> [Entry] {
+        var query = Entry.baseQuery(service: Entry.indexService, accessGroup: accessGroup)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = keychain.read(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        try check(status)
+        guard let rows = result as? [[String: Any]] else { throw Entry.error(errSecDecode) }
+        return try rows.map { row in
+            guard let entry = Entry(attributes: row) else { throw Entry.error(errSecDecode) }
+            return entry
+        }.sorted { $0.account < $1.account }
+    }
+
+    func exists(_ entry: Entry) throws -> Bool {
+        let status = keychain.read(entry.indexQuery(accessGroup: accessGroup) as CFDictionary, nil)
+        if status == errSecItemNotFound { return false }
+        try check(status)
+        return true
+    }
+
+    func create(_ password: String, for entry: Entry) throws {
+        try Task.checkCancellation()
+        let attributes = try entry.passwordAttributes(password, accessGroup: accessGroup)
+        // Reserve the index first. Even an interrupted save leaves a visible,
+        // removable entry. A concurrent first save must not replace it.
+        try check(keychain.add(entry.indexAttributes(accessGroup: accessGroup) as CFDictionary))
+        let status = keychain.add(attributes as CFDictionary)
+        if status != errSecSuccess {
+            // A duplicate means we just restored the index of an orphaned
+            // password. Leave it listed and never overwrite its value.
+            if status != errSecDuplicateItem {
+                try remove(entry.indexQuery(accessGroup: accessGroup) as CFDictionary)
+            }
+            throw Entry.error(status)
+        }
+    }
+
+    func replace(_ password: String, for entry: Entry, context: LAContext) throws {
+        try Task.checkCancellation()
+        let query = authenticatedQuery(entry, context: context)
+        let changes = [kSecValueData as String: Data(password.utf8)]
+        try check(keychain.update(query as CFDictionary, changes as CFDictionary))
+    }
+
+    /// The sheet owns the only interactive prompt. Never wait for a second
+    /// system prompt while holding the store actor.
+    private func authenticatedQuery(_ entry: Entry, context: LAContext) -> [String: Any] {
+        context.interactionNotAllowed = true
+        var query = entry.passwordQuery(accessGroup: accessGroup)
+        query[kSecUseAuthenticationContext as String] = context
+        return query
+    }
+
+    func load(_ entry: Entry, context: LAContext) throws -> String {
+        try Task.checkCancellation()
+        var query = authenticatedQuery(entry, context: context)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        try check(keychain.read(query as CFDictionary, &result))
+        guard let data = result as? Data, let password = String(data: data, encoding: .utf8) else {
+            throw Entry.error(errSecDecode)
+        }
+        return password
+    }
+
+    func delete(_ entry: Entry) throws {
+        // Keep the index visible if the password cannot be removed.
+        try remove(entry.passwordQuery(accessGroup: accessGroup) as CFDictionary)
+        try remove(entry.indexQuery(accessGroup: accessGroup) as CFDictionary)
+    }
+
+    private func remove(_ query: CFDictionary) throws {
+        let status = keychain.delete(query)
+        if status != errSecItemNotFound { try check(status) }
+    }
+
+    private func check(_ status: OSStatus) throws {
+        guard status == errSecSuccess else { throw Entry.error(status) }
+    }
+}
+
+/// Shared by the Connections summary and Saved Passwords. Only metadata is
+/// cached. A failed scan leaves the last successful snapshot visible.
+@MainActor
+@Observable
+final class RemoteAskpassPasswordList {
+    let store: RemoteAskpassPasswordStore
+    private(set) var entries: [RemoteAskpassSavedPassword]?
+    private(set) var readError: String?
+    @ObservationIgnored private var revision = 0
+
+    init(store: RemoteAskpassPasswordStore) {
+        self.store = store
+    }
+
+    func totalCount(sshCount: Int) -> Int? {
+        entries.map { sshCount + $0.count }
+    }
+
+    func refresh() async {
+        revision += 1
+        let scan = revision
+        do {
+            let loaded = try await store.all()
+            guard scan == revision else { return }
+            entries = loaded
+            readError = nil
+        } catch {
+            guard scan == revision else { return }
+            readError = error.localizedDescription
+        }
+    }
+
+    func create(_ password: String, for entry: RemoteAskpassSavedPassword) async throws {
+        do {
+            try await store.create(password, for: entry)
+        } catch {
+            // Creation may have repaired a missing index or left one after a
+            // failed rollback. Refresh any open Settings list.
+            if revision > 0 { await refresh() }
+            throw error
+        }
+        await updateSnapshot { entries in
+            guard !entries.contains(entry) else { return }
+            entries.append(entry)
+            entries.sort { $0.account < $1.account }
+        }
+    }
+
+    func delete(_ entry: RemoteAskpassSavedPassword) async throws {
+        try await store.delete(entry)
+        await updateSnapshot { entries in entries.removeAll { $0 == entry } }
+    }
+
+    /// Skip enumeration when Settings hasn't opened. Restart an initial scan
+    /// if a write may have overtaken it, otherwise update the cached rows.
+    private func updateSnapshot(_ apply: (inout [RemoteAskpassSavedPassword]) -> Void) async {
+        guard var snapshot = entries else {
+            if revision > 0 { await refresh() }
+            return
+        }
+        revision += 1
+        apply(&snapshot)
+        entries = snapshot
     }
 }

@@ -24,10 +24,14 @@ Turn on **Save Password** in the sheet before you tap **Send**. The next time th
 flowchart LR
     A[Program asks] --> B[Sheet: host, command, prompt]
     B -->|Send Saved Password| C[Face ID or passcode] --> E[Program gets the value]
-    B -->|type or AutoFill, Send| E
+    B -->|type or AutoFill, Send| D{Replace saved password?}
+    D -->|Yes| C
+    D -->|No| E
 ```
 
-An entry belongs to one user, host, port and prompt text, so a `sudo` password is not offered for a GitHub token. If the password changes, type the new one: **Replace Saved Password** is already on. Remove an entry with **Forget Saved Password** in the sheet or in **Settings → Saved Passwords**.
+An entry matches the destination user, host, port, prompt text, and ordered list of jump hosts. Each jump includes its user, host, and port. The same address reached through two different bastions has separate entries.
+
+If the password changes, type the new one. **Replace Saved Password** is already on. Tap **Send** and authenticate to replace the saved value and send it. Cancelling authentication leaves the request open and the old password unchanged. Remove an entry with **Forget Saved Password** in the sheet or in **Settings → Saved Passwords**.
 
 The switch is missing when the device has no passcode.
 

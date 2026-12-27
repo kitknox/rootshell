@@ -7,20 +7,32 @@ struct SavedPasswordsView: View {
     @State private var showingError = false
     @State private var errorMessage = ""
     @State private var headerReplay = 0
-    @State private var credentialPasswords: [RemoteAskpassSavedPassword] = []
+    private let credentials = RemoteAskpassPasswordList.shared
+    @State private var deletingCredentials = false
 
     var body: some View {
         List {
-            Section {
+            if let total = credentials.totalCount(sshCount: passwordManager.savedPasswords.count) {
                 SavedPasswordsHeaderView(
-                    passwordCount: passwordManager.savedPasswords.count + credentialPasswords.count,
+                    passwordCount: total,
                     replayTrigger: headerReplay
                 )
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+                .onChange(of: passwordManager.savedPasswords.count) { old, new in
+                    if new > old { headerReplay += 1 }
+                }
+            } else if credentials.readError == nil {
+                ProgressView()
             }
-            .onChange(of: passwordManager.savedPasswords.count) { old, new in
-                if new > old { headerReplay += 1 }
+
+            if let error = credentials.readError {
+                Section {
+                    Button("Retry") { Task { await credentials.refresh() } }
+                        .themedRow()
+                } footer: {
+                    Text("Couldn’t refresh credential requests. \(error)")
+                }
             }
 
             if !passwordManager.savedPasswords.isEmpty {
@@ -33,7 +45,7 @@ struct SavedPasswordsView: View {
                 }
             }
 
-            if !credentialPasswords.isEmpty {
+            if let credentialPasswords = credentials.entries, !credentialPasswords.isEmpty {
                 Section {
                     ForEach(credentialPasswords) { password in
                         VStack(alignment: .leading, spacing: 2) {
@@ -45,7 +57,10 @@ struct SavedPasswordsView: View {
                         }
                         .themedRow()
                     }
-                    .onDelete(perform: deleteCredentialPasswords)
+                    .onDelete { offsets in
+                        deleteCredentialPasswords(offsets.map { credentialPasswords[$0] })
+                    }
+                    .deleteDisabled(deletingCredentials)
                 } header: {
                     Text("Credential Requests")
                 } footer: {
@@ -93,9 +108,9 @@ struct SavedPasswordsView: View {
             }
         }
         .themedList()
-        .onAppear(perform: loadCredentialPasswords)
+        .task { await credentials.refresh() }
         .refreshable {
-            loadCredentialPasswords()
+            await credentials.refresh()
             await passwordManager.refreshPasswordsAsync()
             headerReplay += 1
         }
@@ -124,20 +139,20 @@ struct SavedPasswordsView: View {
         }
     }
 
-    private func loadCredentialPasswords() {
-        credentialPasswords = RemoteAskpassSavedPassword.all(accessGroup: AppIdentifiers.keychainAccessGroup)
-    }
-
-    private func deleteCredentialPasswords(at offsets: IndexSet) {
-        do {
-            for index in offsets {
-                try credentialPasswords[index].delete(accessGroup: AppIdentifiers.keychainAccessGroup)
+    private func deleteCredentialPasswords(_ entries: [RemoteAskpassSavedPassword]) {
+        guard !deletingCredentials else { return }
+        deletingCredentials = true
+        Task {
+            defer { deletingCredentials = false }
+            do {
+                for entry in entries {
+                    try await credentials.delete(entry)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                showingError = true
             }
-        } catch {
-            errorMessage = error.localizedDescription
-            showingError = true
         }
-        loadCredentialPasswords()
     }
 
     private func deletePassword(_ password: SSHSavedPassword) {

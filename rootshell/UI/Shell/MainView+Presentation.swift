@@ -161,6 +161,7 @@ extension MainView {
         view.sheet(item: presentedAskpassRequest) { request in
             RemoteAskpassPromptView(
                 request: request,
+                isPending: { askpassQueue.first?.id == request.id },
                 onSubmit: { value in respondToAskpass(id: request.id, value: value) },
                 onCancel: { respondToAskpass(id: request.id, value: nil) }
             )
