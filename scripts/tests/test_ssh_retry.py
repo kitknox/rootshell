@@ -73,11 +73,14 @@ struct SSHConfig: Equatable {
     var keyResolutionHints: [String: String]?
     var jumpChain = [JumpHostConfig(host: "gateway"), JumpHostConfig(host: "bastion")]
     var initialDirectory: String?, launchCommand: String?, muxResumeTarget: String?, multiplexerSessionName: String?
+    var terminalType: String?, rexServerKind: RexServerKind?, rexSessionJoinMode: String?
+    var launchCommandMode = "afterConnect"
     var rexAutoEnable = false, herdrCoreAutoEnable = false, zmxAutoEnable = false
     var tmuxAutoEnable = false, herdrAutoEnable = false
     var tmuxAutoMode = "regular", herdrAutoMode = "regular"
 }
 struct JumpHostDraft {
+    var originalIndex: Int?
     let config: SSHConfig.JumpHostConfig
     let hints: [String: String]?
 }
@@ -177,7 +180,8 @@ source += restore[restore.index("    static func performReconnection("):restore.
 source += """
 }
 """
-source += tabs[tabs.index("struct SSHRetryRequest {"):tabs.index("/// Snapshot taken before showing the chooser")]
+source += (ssh / "Config/SSHRetryRequest.swift").read_text()
+source += tabs[tabs.index("extension SSHRetryRequest {"):tabs.index("/// Snapshot taken before showing the chooser")]
 source += """
 let pane = Ghostty.TerminalView(), neighbor = Ghostty.TerminalView()
 var saved = config
@@ -216,13 +220,6 @@ func checkRouteChange(_ change: String, _ edit: (inout SSHConfig) -> Void) {
     expected.tmuxAutoEnable = false
     expected.multiplexerSessionName = nil
     precondition(replacement.config == expected, change)
-
-    // Saving moves the profile, but doesn't authorize restoring a different route.
-    var updating = request
-    updating.didSaveProfile = true
-    let savedRetry = updating.replacement(for: retry)
-    precondition(savedRetry.sourceProfileID == request.sourceProfileID && savedRetry.config == expected, change)
-    precondition(updating.restorationConfig(for: retry) == nil, change)
 }
 checkRouteChange("direct retry") { $0.jumpChain = [] }
 checkRouteChange("remove last hop") { $0.jumpChain.removeLast() }
@@ -237,7 +234,7 @@ checkRouteChange("destination edit drops the carried name") {
     $0.host = "other.example"
     $0.multiplexerSessionName = nil
 }
-print("PASS: changed routes start fresh and keep the profile ID only on explicit save")
+print("PASS: changed routes drop the source profile and restoration state")
 
 // A previously resumed connection can also carry the restore-only fields.
 for mux in ["tmux", "herdr", "zmx"] {

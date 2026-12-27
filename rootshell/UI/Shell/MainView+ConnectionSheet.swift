@@ -178,13 +178,16 @@ extension MainView {
 
     private var retryProfile: SSHRetryProfileUpdate? {
         guard let request = sshRetryRequest, let id = request.sourceProfileID else { return nil }
-        return SSHRetryProfileUpdate(profileID: id, original: request.config) { editedProfile in
+        return SSHRetryProfileUpdate(profileID: id, original: request.config,
+                                     didEditAutoStart: request.didEditAutoStart, lookup: { profileID in
             guard sshRetryRequest?.terminalID == request.terminalID,
-                  request.target(in: terminals) != nil, ghosttyApp.app != nil else {
-                throw SSHRetryProfileUpdate.Unavailable()
-            }
+                  request.target(in: terminals) != nil, ghosttyApp.app != nil else { return nil }
+            return ConnectionProfileManager.shared.profile(for: profileID)
+        }) { editedProfile in
             try ConnectionProfileManager.shared.updateProfile(editedProfile)
-            sshRetryRequest?.didSaveProfile = true
+        } didSave: { saved, edits in
+            sshRetryRequest?.savedProfileConfig = saved
+            DeviceKeyOverrideManager.shared.reconcile(edits, forProfile: id)
         }
     }
 

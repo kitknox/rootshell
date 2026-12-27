@@ -13,6 +13,8 @@ struct JumpHostDraft: Identifiable, Hashable {
     typealias AuthType = SSHConnectionView.AuthType
 
     var id = UUID()
+    // Follows this draft through edits, moves and removals in Edit & Retry.
+    var originalIndex: Int?
     var hostname = ""
     var port = "22"
     var username = ""

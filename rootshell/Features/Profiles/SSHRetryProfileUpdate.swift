@@ -1,47 +1,162 @@
 import Foundation
 
-/// Optional destination for Edit & Retry. The connection form supplies the
-/// same password-free configuration it would use to create a new profile.
+/// Separate the connection's in-memory credentials from the record sent to sync.
+struct SSHProfileSubmission {
+    struct Hop {
+        let originalIndex: Int?
+        let savePassword: Bool
+        fileprivate var passwordEdited = false
+    }
+
+    private(set) var config: SSHConfig
+    private var passwords: [(value: String, host: String, port: Int, username: String)] = []
+    fileprivate var hops: [Hop]
+    fileprivate let targetPasswordEdited: Bool
+
+    init(config: SSHConfig, passwordDraft: SSHPasswordDraft, savePassword: Bool, hops: [Hop]) {
+        self.config = config
+        self.hops = hops
+        targetPasswordEdited = config.authMethod.isPassword && (!passwordDraft.isPrefilled || !savePassword)
+        if case .password = config.authMethod {
+            if let value = passwordDraft.valueToSave(requested: savePassword) {
+                passwords.append((value, config.host, config.port, config.username))
+            }
+            self.config.authMethod = savePassword ? .savedPassword : .password("")
+        }
+        var chain = config.jumpChain
+        precondition(chain.count == hops.count)
+        for index in chain.indices {
+            let hop = chain[index]
+            guard case .password(let value) = hop.authMethod else { continue }
+            self.hops[index].passwordEdited = true
+            if hops[index].savePassword && !value.isEmpty {
+                passwords.append((value, hop.host, hop.port, hop.username))
+            }
+            chain[index].authMethod = hops[index].savePassword ? .savedPassword : .password("")
+        }
+        self.config.jumpChain = chain
+    }
+
+    func save(to retry: SSHRetryProfileUpdate?, saveToRetryProfile: inout Bool, creatingProfile: Bool,
+              storePassword: (String, String, Int, String) throws -> Void) throws {
+        let required = creatingProfile || saveToRetryProfile
+        func savePasswords() throws {
+            for item in passwords {
+                do {
+                    try storePassword(item.value, item.host, item.port, item.username)
+                } catch {
+                    if required { throw error }
+                }
+            }
+        }
+        guard saveToRetryProfile else { return try savePasswords() }
+        do {
+            guard let retry else { throw SSHRetryProfileUpdate.Unavailable() }
+            try retry.save(self, savePasswords: savePasswords)
+        } catch let error as SSHRetryProfileUpdate.Unavailable {
+            // Whether the form lost the profile or the final lookup failed,
+            // allow a second explicit Retry without trying to save again.
+            saveToRetryProfile = false
+            throw error
+        }
+    }
+}
+
+/// Optional destination for Edit & Retry. Look up the latest record again on submit.
 struct SSHRetryProfileUpdate {
     let name: String
-    private let profileID: UUID
     private let original: SSHConfig
+    private let didEditAutoStart: Bool
+    private let lookup: () -> ConnectionProfile?
     private let update: (ConnectionProfile) throws -> Void
+    private let didSave: (SSHConfig, KeyEdits) -> Void
 
     struct Unavailable: LocalizedError {
         var errorDescription: String? { String(localized: "This profile is unavailable.") }
     }
 
-    init?(profileID: UUID, original: SSHConfig, update: @escaping (ConnectionProfile) throws -> Void) {
-        guard let profile = Self.profile(for: profileID, matching: original) else { return nil }
-        self.name = profile.displayStringWithFolder
-        self.profileID = profileID
+    init?(profileID: UUID, original: SSHConfig, didEditAutoStart: Bool = false,
+          lookup: @escaping (UUID) -> ConnectionProfile?,
+          update: @escaping (ConnectionProfile) throws -> Void,
+          didSave: @escaping (SSHConfig, KeyEdits) -> Void) {
+        func currentProfile() -> ConnectionProfile? {
+            guard let profile = lookup(profileID), !profile.isDeleted, profile.connectionProtocol == .ssh,
+                  profile.sshConfig.host == original.host,
+                  profile.sshConfig.reachesSameAccount(as: original) else { return nil }
+            return profile
+        }
+        guard let profile = currentProfile() else { return nil }
+        name = profile.displayStringWithFolder
         self.original = original
+        self.didEditAutoStart = didEditAutoStart
+        self.lookup = currentProfile
         self.update = update
+        self.didSave = didSave
     }
 
-    private static func profile(for id: UUID, matching original: SSHConfig) -> ConnectionProfile? {
-        guard let profile = ConnectionProfileManager.shared.profile(for: id),
-              !profile.isDeleted, profile.connectionProtocol == .ssh,
-              profile.sshConfig.host == original.host,
-              profile.sshConfig.reachesSameAccount(as: original) else { return nil }
-        return profile
-    }
-
-    func save(_ edited: SSHConfig, savePasswords: () throws -> Void) throws {
-        // The original profile may have moved, changed or been deleted while
-        // the form was open. Keep the latest metadata and unrelated edits.
-        guard var profile = Self.profile(for: profileID, matching: original) else { throw Unavailable() }
+    fileprivate func save(_ submission: SSHProfileSubmission, savePasswords: () throws -> Void) throws {
+        guard var profile = lookup() else { throw Unavailable() }
         try savePasswords()
-        let saved = profile.sshConfig.applyingRetryEdits(from: original, to: edited)
-        guard saved != profile.sshConfig else { return }
-        profile.sshConfig = saved
-        try update(profile)
+        let edits = KeyEdits(original: original, submission: submission)
+        let saved = profile.sshConfig.applyingRetryEdits(from: original, submission: submission,
+                                                         edits: edits, didEditAutoStart: didEditAutoStart)
+        if saved != profile.sshConfig {
+            profile.sshConfig = saved
+            try update(profile)
+        }
+        // Selecting the profile's existing key or auto-start can still change
+        // the device override or live session without requiring a disk write.
+        didSave(saved, edits)
+    }
+
+    /// The form sees resolved keys and inline passwords. Neither is an edit.
+    struct KeyEdits {
+        let targetChanged: Bool
+        /// Source index for each retained, unedited hop credential.
+        let retainedHops: [Int?]
+
+        fileprivate init(original: SSHConfig, submission: SSHProfileSubmission) {
+            func changed(_ before: SSHConfig.AuthMethod, _ after: SSHConfig.AuthMethod,
+                         passwordEdited: Bool) -> Bool {
+                if before.usesPassword && after.usesPassword { return passwordEdited }
+                return before != after
+            }
+            targetChanged = changed(original.authMethod, submission.config.authMethod,
+                                    passwordEdited: submission.targetPasswordEdited)
+            let before = original.jumpChain
+            retainedHops = zip(submission.hops, submission.config.jumpChain).map { draft, hop in
+                guard let index = draft.originalIndex, before.indices.contains(index),
+                      !changed(before[index].authMethod, hop.authMethod,
+                               passwordEdited: draft.passwordEdited) else { return nil }
+                return index
+            }
+        }
+
+        func apply(to override: inout DeviceKeyOverride) {
+            if targetChanged {
+                override.targetKeyID = nil
+                override.targetFallbackKeyIDs = nil
+            }
+            let previous = override
+            func key(at index: Int) -> UUID? {
+                index == 0 ? previous.jumpHostKeyID : previous.extraJumpHostKeyIDs?[String(index)]
+            }
+            let first = retainedHops.first ?? nil
+            override.jumpHostKeyID = first.flatMap(key)
+            if first != 0 { override.jumpHostFallbackKeyIDs = nil }
+            var extra = [String: UUID]()
+            for (index, source) in retainedHops.enumerated().dropFirst() {
+                extra[String(index)] = source.flatMap(key)
+            }
+            override.extraJumpHostKeyIDs = extra.isEmpty ? nil : extra
+        }
     }
 }
 
 private extension SSHConfig {
-    func applyingRetryEdits(from original: SSHConfig, to edited: SSHConfig) -> SSHConfig {
+    func applyingRetryEdits(from original: SSHConfig, submission: SSHProfileSubmission,
+                            edits: SSHRetryProfileUpdate.KeyEdits, didEditAutoStart: Bool) -> SSHConfig {
+        let edited = submission.config
         // The failed session can contain a one-shot launch command, a mux
         // resume target and locally resolved keys. Start with the stored
         // config and copy only the edits made in the retry form.
@@ -59,21 +174,30 @@ private extension SSHConfig {
         if original.host != edited.host || routeChanged { saved.cachedIP = nil }
         if original.host != edited.host { saved.cloudInstanceLabel = nil }
 
-        if edited.authMethod.usesPassword || edited.authMethod != original.authMethod {
+        if edits.targetChanged {
             saved.authMethod = edited.authMethod
             saved.fallbackKeyIDs = nil
         }
 
-        let originalHops = original.jumpChain
-        let storedHops = saved.jumpChain
+        let storedHops = jumpChain
         saved.jumpChain = edited.jumpChain.enumerated().map { index, hop in
-            if originalHops.indices.contains(index), storedHops.indices.contains(index),
-               hop.matchesRetryHop(originalHops[index], stored: storedHops[index]) {
-                return storedHops[index]
+            guard let source = edits.retainedHops[index] else {
+                var changed = hop
+                changed.fallbackKeyIDs = nil
+                return changed
             }
-            var changed = hop
-            changed.fallbackKeyIDs = nil
-            return changed
+            let stored = storedHops[source]
+            // A hop's location, list position and key can all change independently.
+            // Keep the synced credential (including its hints) on a route-only edit.
+            var result = stored
+            if hop.host != stored.host || hop.port != stored.port || hop.username != stored.username {
+                result.host = hop.host
+                result.port = hop.port
+                result.username = hop.username
+                result.fallbackKeyIDs = nil
+                result.tsshRelay = nil
+            }
+            return result
         }
 
         func copyEdit<Value: Equatable>(_ field: WritableKeyPath<SSHConfig, Value>) {
@@ -87,21 +211,12 @@ private extension SSHConfig {
         if original.gpgAgentConfig.enabled || edited.gpgAgentConfig.enabled { copyEdit(\.gpgAgentConfig) }
         copyEdit(\.askpassConfig)
         copyEdit(\.portForwardConfig)
-        if edited.trimmedRetryCommand != original.trimmedRetryCommand {
-            saved.launchCommand = edited.launchCommand
+        if edited.trimmedRetryCommand != original.trimmedRetryCommand ||
+            edited.launchCommandMode != original.launchCommandMode {
+            saved.copyLaunchCommand(from: edited)
         }
-        copyEdit(\.launchCommandMode)
-        if edited.retryMultiplexer != original.retryMultiplexer {
-            // The picker controls these mutually exclusive fields as a unit.
-            saved.tmuxAutoEnable = edited.tmuxAutoEnable
-            saved.tmuxAutoMode = edited.tmuxAutoMode
-            saved.herdrAutoEnable = edited.herdrAutoEnable
-            saved.herdrAutoMode = edited.herdrAutoMode
-            saved.zmxAutoEnable = edited.zmxAutoEnable
-            saved.herdrCoreAutoEnable = edited.herdrCoreAutoEnable
-            saved.rexAutoEnable = edited.rexAutoEnable
-            saved.rexServerKind = edited.rexServerKind
-            saved.rexSessionJoinMode = edited.rexSessionJoinMode
+        if didEditAutoStart || edited.retryMultiplexer != original.retryMultiplexer {
+            saved.copyAutoStart(from: edited)
         } else if edited.rexAutoEnable,
                   (edited.rexSessionJoinMode ?? .server) != (original.rexSessionJoinMode ?? .server) {
             saved.rexSessionJoinMode = edited.rexSessionJoinMode
@@ -130,15 +245,5 @@ private extension SSHConfig {
                             herdrEnabled: herdrAutoEnable, zmxEnabled: zmxAutoEnable,
                             herdrMode: herdrAutoMode, herdrCoreEnabled: herdrCoreAutoEnable,
                             rexEnabled: rexAutoEnable, rexServerKind: rexServerKind ?? .rex)
-    }
-}
-
-private extension SSHConfig.JumpHostConfig {
-    func matchesRetryHop(_ original: Self, stored: Self) -> Bool {
-        guard host == original.host, port == original.port, username == original.username else { return false }
-        // A resolved password may have been inline on the failed session.
-        // Compare the form's save choice to the stored reference instead.
-        if authMethod.usesPassword { return authMethod == stored.authMethod }
-        return authMethod == original.authMethod
     }
 }
