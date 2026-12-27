@@ -223,6 +223,8 @@ struct SSHConnectionView: View {
     /// Deep links also prefill the form. Only a failed pane supplies a reason.
     let initialConfig: SSHConfig?
     let retryFailure: SSHConnectionFailure?
+    let retryProfile: SSHRetryProfileUpdate?
+    @State private var saveToRetryProfile = false
     let onRetryAutoStartEdit: (() -> Void)?
     
     /// Optional initial browse selection (from MainView CMD+B)
@@ -286,6 +288,7 @@ struct SSHConnectionView: View {
     init(
         initialConfig: SSHConfig? = nil,
         retryFailure: SSHConnectionFailure? = nil,
+        retryProfile: SSHRetryProfileUpdate? = nil,
         onRetryAutoStartEdit: (() -> Void)? = nil,
         initialBrowseSelection: BrowseHostSelection? = nil,
         onConnect: @escaping (SSHConfig?, SplitOption) -> Void,
@@ -307,6 +310,7 @@ struct SSHConnectionView: View {
     ) {
         self.initialConfig = initialConfig
         self.retryFailure = retryFailure
+        self.retryProfile = retryProfile
         self.onRetryAutoStartEdit = onRetryAutoStartEdit
         self.initialBrowseSelection = initialBrowseSelection
         self.onConnect = onConnect
@@ -820,6 +824,20 @@ struct SSHConnectionView: View {
                 }
             }
             
+            if let retryProfile {
+                Section {
+                    Toggle(isOn: $saveToRetryProfile) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Save Settings to Profile")
+                            Text(retryProfile.name)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .themedRow()
+                }
+            }
+
             sshServerSection
             sshAuthenticationSection
             DeferredSSHContent { sshAdvancedSection }
@@ -2344,10 +2362,19 @@ struct SSHConnectionView: View {
             return
         }
         
-        // A regular connection is still usable if a Keychain write fails.
-        // A new profile must never point to a password we failed to save.
+        // A profile must never point to a password we failed to save.
         do {
-            try saveRequestedPasswords(required: profileName != nil)
+            if saveToRetryProfile {
+                guard let retryProfile else {
+                    saveToRetryProfile = false
+                    throw SSHRetryProfileUpdate.Unavailable()
+                }
+                try retryProfile.save(profileConfig(from: config)) {
+                    try saveRequestedPasswords(required: true)
+                }
+            } else {
+                try saveRequestedPasswords(required: profileName != nil)
+            }
             if let profileName, let onProfileConnect {
                 var profile = try ConnectionProfileManager.shared.createProfile(
                     name: profileName, sshConfig: profileConfig(from: config), connectionProtocol: connectionProtocol

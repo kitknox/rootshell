@@ -216,6 +216,13 @@ func checkRouteChange(_ change: String, _ edit: (inout SSHConfig) -> Void) {
     expected.tmuxAutoEnable = false
     expected.multiplexerSessionName = nil
     precondition(replacement.config == expected, change)
+
+    // Saving moves the profile, but doesn't authorize restoring a different route.
+    var updating = request
+    updating.didSaveProfile = true
+    let savedRetry = updating.replacement(for: retry)
+    precondition(savedRetry.sourceProfileID == request.sourceProfileID && savedRetry.config == expected, change)
+    precondition(updating.restorationConfig(for: retry) == nil, change)
 }
 checkRouteChange("direct retry") { $0.jumpChain = [] }
 checkRouteChange("remove last hop") { $0.jumpChain.removeLast() }
@@ -230,7 +237,7 @@ checkRouteChange("destination edit drops the carried name") {
     $0.host = "other.example"
     $0.multiplexerSessionName = nil
 }
-print("PASS: changed routes drop the source profile and restoration state")
+print("PASS: changed routes start fresh and keep the profile ID only on explicit save")
 
 // A previously resumed connection can also carry the restore-only fields.
 for mux in ["tmux", "herdr", "zmx"] {

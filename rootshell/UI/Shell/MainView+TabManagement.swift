@@ -1310,10 +1310,11 @@ extension MainView {
 /// Stable retry context. Never fall back to the current tab if the pane closed.
 struct SSHRetryRequest {
     let terminalID: UUID
-    private let sourceProfileID: UUID?
+    let sourceProfileID: UUID?
     let config: SSHConfig
     let failure: SSHConnectionFailure
     var didEditAutoStart = false
+    var didSaveProfile = false
 
     @MainActor
     init(terminal: Ghostty.TerminalView, config: SSHConfig, failure: SSHConnectionFailure) {
@@ -1384,7 +1385,9 @@ struct SSHRetryRequest {
                 fresh.zmxAutoEnable = false
             }
         }
-        return (fresh, nil)
+        // An explicit save moves the profile to the new route. Keep its ID
+        // without carrying over the old route's session or scrollback.
+        return (fresh, didSaveProfile ? sourceProfileID : nil)
     }
 }
 

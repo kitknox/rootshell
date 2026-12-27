@@ -26,6 +26,7 @@ extension MainView {
         SSHConnectionView(
             initialConfig: sshRetryRequest?.config ?? reconnectConfig,
             retryFailure: sshRetryRequest?.failure,
+            retryProfile: retryProfile,
             onRetryAutoStartEdit: { sshRetryRequest?.didEditAutoStart = true },
             initialBrowseSelection: pendingBrowseSelection,
             onConnect: { (config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) in
@@ -85,6 +86,7 @@ extension MainView {
         SSHConnectionView(
             initialConfig: sshRetryRequest?.config ?? reconnectConfig,
             retryFailure: sshRetryRequest?.failure,
+            retryProfile: retryProfile,
             onRetryAutoStartEdit: { sshRetryRequest?.didEditAutoStart = true },
             initialBrowseSelection: pendingBrowseSelection,
             onConnect: { (config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) in
@@ -172,6 +174,18 @@ extension MainView {
         if let ssh = config.underlyingSSHConfig, focusLiveMuxAttachmentIfPresent(for: ssh) { return }
         AppIntentCoordinator.shared.depositForNewWindow(
             .openConnection(config, sourceProfileID: sourceProfileID, password: password))
+    }
+
+    private var retryProfile: SSHRetryProfileUpdate? {
+        guard let request = sshRetryRequest, let id = request.sourceProfileID else { return nil }
+        return SSHRetryProfileUpdate(profileID: id, original: request.config) { editedProfile in
+            guard sshRetryRequest?.terminalID == request.terminalID,
+                  request.target(in: terminals) != nil, ghosttyApp.app != nil else {
+                throw SSHRetryProfileUpdate.Unavailable()
+            }
+            try ConnectionProfileManager.shared.updateProfile(editedProfile)
+            sshRetryRequest?.didSaveProfile = true
+        }
     }
 
     private func handleSSHOrLocalConnection(config: SSHConfig?, splitOption: SSHConnectionView.SplitOption) {
