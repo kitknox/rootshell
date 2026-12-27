@@ -229,7 +229,7 @@ extension MainView {
             let preset = notification.userInfo?["preset"] as? SwipeGesturePreset
             _ = beginAppTabSwipe(direction: direction, preset: preset, width: width)
         }
-        guard var state = appTabSwipeState,
+        guard var state = appTabSwipeState, !state.isSettling,
               state.direction == direction else { return }
         state.translationX = notification.userInfo?["translationX"] as? CGFloat ?? 0
         if width > 0 { state.width = width }
@@ -348,9 +348,7 @@ extension MainView {
 
     private func commitAppTabSwipe(_ state: AppTabSwipeState) {
         var settling = state
-        let travel = max(state.width, 1) + state.gap
-        settling.translationX = state.direction == .left ? -travel : travel
-        settling.isSettling = true
+        settling.phase = .committed
 
         let animationsDisabled = SettingsStore.shared.value(Settings.Tabs.barAnimationsDisabled)
             || UIAccessibility.isReduceMotionEnabled
@@ -433,8 +431,7 @@ extension MainView {
 
     private func cancelAppTabSwipe(_ state: AppTabSwipeState) {
         var settling = state
-        settling.translationX = 0
-        settling.isSettling = true
+        settling.phase = .cancelled
 
         let animationsDisabled = SettingsStore.shared.value(Settings.Tabs.barAnimationsDisabled)
             || UIAccessibility.isReduceMotionEnabled

@@ -85,3 +85,21 @@ enum PaneSwipeMotion {
         return progress >= 0.5 || (progress > 0 && along > 500)
     }
 }
+
+/// The originating pane supplies the drag distance and commit threshold.
+/// Both tabs must settle across the entire container, even from a narrow split.
+enum TabSwipePhase: Equatable {
+    case tracking, committed, cancelled
+
+    func offsets(translation: CGFloat, left: Bool, containerWidth: CGFloat, gap: CGFloat)
+        -> (source: CGFloat, target: CGFloat) {
+        let travel = max(containerWidth, 1) + gap
+        let sign: CGFloat = left ? -1 : 1
+        let distance: CGFloat = switch self {
+        case .tracking: min(max(translation * sign, 0), travel)
+        case .committed: travel
+        case .cancelled: 0
+        }
+        return (sign * distance, sign * (distance - travel))
+    }
+}

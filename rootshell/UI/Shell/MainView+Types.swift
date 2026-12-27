@@ -41,7 +41,8 @@ extension MainView {
         let reservedBottomToolbarHeight: CGFloat
         var translationX: CGFloat
         var width: CGFloat
-        var isSettling: Bool = false
+        var phase: TabSwipePhase = .tracking
+        var isSettling: Bool { phase != .tracking }
         /// A committed swipe whose selection handoff waits for its slide to land.
         var awaitsLandingHandoff: Bool = false
         /// `CACurrentMediaTime()` of the last began/changed/ended event that
@@ -63,21 +64,11 @@ extension MainView {
             }
         }
 
-        var targetEntryOffset: CGFloat {
-            direction == .left ? width + gap : -(width + gap)
-        }
-
-        /// How far a sliding tab is moved at `width`; nil for other tabs.
         func offsetX(for tabID: UUID, width: CGFloat) -> CGFloat? {
-            let travel = max(max(width, self.width), 1) + gap
-            let translation: CGFloat = switch direction {
-            case .left:
-                min(0, max(-travel, translationX))
-            case .right:
-                max(0, min(travel, translationX))
-            }
-            if tabID == sourceTabID { return translation }
-            if tabID == targetTabID { return translation + (direction == .left ? travel : -travel) }
+            let offsets = phase.offsets(translation: translationX, left: direction == .left,
+                                        containerWidth: width, gap: gap)
+            if tabID == sourceTabID { return offsets.source }
+            if tabID == targetTabID { return offsets.target }
             return nil
         }
 
