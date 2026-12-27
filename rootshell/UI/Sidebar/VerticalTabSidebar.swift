@@ -450,7 +450,8 @@ struct VerticalTabSidebar: View {
         case hiddenWindowRow
         /// A herdr-core terminal that is not open as a tab; `tab` is the gateway.
         case herdrCoreTerminal(ownerID: UUID, address: String)
-        /// Only when the session has several workspaces; `tab` is the first one's.
+        /// A herdr workspace, only when the session has several (`tab` is the
+        /// first one's), or a Herdr space of a herdr-core gateway (`tab`).
         case herdrWorkspaceHeader(ownerID: UUID, workspaceId: String, title: String, count: Int, collapsed: Bool)
         /// `rollup` is the worst attention state, shown while collapsed.
         /// (id=agent-project)
@@ -514,6 +515,9 @@ struct VerticalTabSidebar: View {
             case .groupHeader:
                 return .none
             case .flat:
+                // Herdr arranges the tabs of its spaces.
+                if tab.isHerdrCoreWindow, indentLevel > 0,
+                   HerdrCoreController.controller(forTab: tab)?.outline.spaces.isEmpty == false { return .none }
                 // A hidden Rex server has no place among the visible tabs.
                 return tab.isHiddenTmuxWindow && tab.rexGatewayUUID != nil ? .none : .local
             case .gatewayHeader, .pane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
@@ -1259,6 +1263,12 @@ struct VerticalTabSidebar: View {
             for tab in model.tabs where tab.isHerdrWindow {
                 guard let ownerID = tab.owningGatewayTerminalUUID, let workspaceId = tab.herdrWorkspaceId else { continue }
                 known.insert(Self.herdrWorkspaceCollapseKey(ownerID: ownerID, workspaceId: workspaceId))
+            }
+        }
+        // A Herdr space can have no terminal open as a tab.
+        for controller in HerdrCoreController.all {
+            for space in controller.outline.spaces {
+                known.insert(Self.herdrWorkspaceCollapseKey(ownerID: controller.gatewayUUID, workspaceId: space.id))
             }
         }
         // An attached Rex session can temporarily have no tab.
@@ -2383,7 +2393,7 @@ struct VerticalTabSidebar: View {
                     .frame(width: metrics.rowButtonTarget, height: metrics.rowButtonTarget)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(terminal.displayName)
+                        Text(controller.title(of: terminal))
                             .font(.system(size: metrics.subtitleSize + 1, weight: .medium))
                             .lineLimit(1)
                         Text(address)
@@ -3490,8 +3500,8 @@ struct VerticalTabSidebar: View {
         return rows
     }
 
-    /// The gateway, then every live herdr-core terminal in parent order: open
-    /// ones as their tab, the rest as rows that open them. Reading the
+    /// The gateway, then every live herdr-core terminal under its Herdr space:
+    /// open ones as their tab, the rest as rows that open them. Reading the
     /// controller's rows here keeps the sidebar observing them.
     private func buildHerdrCoreGatewayRows(
         gateway: TabModel, ownerID: UUID, flatIndex: Int, tabs: [TabModel]
@@ -3504,21 +3514,47 @@ struct VerticalTabSidebar: View {
             let openTabs = Dictionary(
                 firstWins: tabs.filter { $0.isHerdrCoreWindow && $0.owningGatewayTerminalUUID == ownerID }
                     .compactMap { tab in tab.herdrCoreAddress.map { ($0, tab) } })
-            // Live only: Open and Keep have no meaning for a finished program.
-            for row in controller.rows where row.terminal.isLive {
-                let depth = 1 + min(row.depth, 4)
-                if let tab = openTabs[row.id], let index = tabsModel.index(of: tab.id) {
-                    listed.insert(tab.id)
-                    guard gatewayMatches || searchFilterMatches(tab) else { continue }
-                    children.append(SidebarRow(tab: tab, kind: .flat, flatIndex: index, indentLevel: depth))
-                } else {
-                    let name = row.terminal.displayName.lowercased()
-                    guard gatewayMatches || name.contains(filter) || row.id.lowercased().contains(filter) else { continue }
-                    children.append(SidebarRow(
-                        tab: gateway, kind: .herdrCoreTerminal(ownerID: ownerID, address: row.id),
-                        flatIndex: flatIndex, indentLevel: depth))
+            let terminals = Dictionary(firstWins: controller.rows.map { ($0.id, $0.terminal) })
+            let outline = controller.outline
+
+            func terminalRows(_ entries: [HerdrCoreOutline.Entry], indent: Int, showsAll: Bool) -> [SidebarRow] {
+                entries.compactMap { entry in
+                    // Live only: Open and Keep have no meaning for a finished program.
+                    guard let terminal = terminals[entry.address], terminal.isLive else { return nil }
+                    let depth = indent + min(entry.depth, 4)
+                    if let tab = openTabs[entry.address], let index = tabsModel.index(of: tab.id) {
+                        listed.insert(tab.id)
+                        guard showsAll || searchFilterMatches(tab) else { return nil }
+                        return SidebarRow(tab: tab, kind: .flat, flatIndex: index, indentLevel: depth)
+                    }
+                    let title = controller.title(of: terminal).lowercased()
+                    guard showsAll || title.contains(filter) || entry.address.lowercased().contains(filter) else { return nil }
+                    return SidebarRow(
+                        tab: gateway, kind: .herdrCoreTerminal(ownerID: ownerID, address: entry.address),
+                        flatIndex: flatIndex, indentLevel: depth)
                 }
             }
+
+            for space in outline.spaces {
+                let rows = terminalRows(
+                    space.tabs.flatMap(\.entries),
+                    indent: outline.showsSpaceHeaders ? 2 : 1,
+                    showsAll: gatewayMatches || space.displayTitle.lowercased().contains(filter))
+                if outline.showsSpaceHeaders {
+                    if rows.isEmpty { continue }
+                    let collapsed = filter.isEmpty && collapsedGroups.contains(
+                        Self.herdrWorkspaceCollapseKey(ownerID: ownerID, workspaceId: space.id))
+                    children.append(SidebarRow(
+                        tab: gateway,
+                        kind: .herdrWorkspaceHeader(
+                            ownerID: ownerID, workspaceId: space.id, title: space.displayTitle,
+                            count: space.tabs.count, collapsed: collapsed),
+                        flatIndex: flatIndex, indentLevel: 1))
+                    if collapsed { continue }
+                }
+                children += rows
+            }
+            children += terminalRows(outline.loose, indent: 1, showsAll: gatewayMatches)
         }
         // Open tabs the list no longer shows (finished, or not yet listed).
         for tab in tabs where tab.isHerdrCoreWindow && tab.owningGatewayTerminalUUID == ownerID

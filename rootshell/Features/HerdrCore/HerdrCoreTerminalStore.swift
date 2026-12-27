@@ -28,6 +28,8 @@ nonisolated struct HerdrCoreTerminalStore: Sendable {
         case ended(String)
         case statusChanged(String, previous: String?)
         case updated(String)
+        /// A document was written on `machine`; nil is the core we dialed.
+        case documentChanged(name: String?, machine: String?)
         /// Rebuilt from a snapshot; treat everything as changed.
         case reset
     }
@@ -75,7 +77,9 @@ nonisolated struct HerdrCoreTerminalStore: Sendable {
         case .restarted(let record):
             terminals[record.address] = record
             return .restarted(record.address)
-        case .doc, .unknown:
+        case .document(let name):
+            return .documentChanged(name: name, machine: event.machine)
+        case .unknown:
             return .none
         default:
             break

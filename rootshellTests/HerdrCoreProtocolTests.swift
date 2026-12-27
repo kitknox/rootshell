@@ -151,6 +151,27 @@ final class HerdrCoreStoreTests: XCTestCase {
         try terminals.map { try HerdrCore.decoder.decode(HerdrCore.Terminal.self, from: Data($0.utf8)) }
     }
 
+    func testOnlyTitlesThatArePathsAreShortened() throws {
+        let titles = [
+            "~/w/d/d/.w/telemetry": "telemetry",
+            "/srv/app/": "app",
+            "nvim ~/w/d/eval": "nvim ~/w/d/eval",
+            "π - auth": "π - auth",
+            "feature/login": "feature/login",
+            "~": "~",
+            "~/": "~/",
+            "/": "/",
+            "/clear": "/clear",
+        ]
+        for (title, shown) in titles { XCTAssertEqual(HerdrCore.shortTitle(title), shown) }
+
+        var terminal = try HerdrCore.decoder.decode(HerdrCore.Terminal.self, from: Data(terminalJSON("t1").utf8))
+        terminal.title = "~/w/d/d/.w/telemetry"
+        XCTAssertEqual(terminal.displayName, "telemetry")
+        terminal.name = "~/w/given"
+        XCTAssertEqual(terminal.displayName, "~/w/given")
+    }
+
     func testRestoreOnlyReopensTheSameLiveTerminal() throws {
         let saved = SerializableHerdrCoreSelection(gatewayTerminalUUID: UUID(), coreID: "A",
                                                    address: "box/t7", createdMilliseconds: 1)
@@ -256,6 +277,227 @@ final class HerdrCoreStoreTests: XCTestCase {
         store.reset(seq: 1, terminals: try snapshot([terminalJSON("t1", parent: "t2"), terminalJSON("t2", parent: "t1")]))
         // Neither is a root; both must still appear exactly once or not at all.
         XCTAssertLessThanOrEqual(store.rows(includeFinished: false).count, 2)
+    }
+}
+
+final class HerdrCoreOutlineTests: XCTestCase {
+
+    /// A live terminal; its address names the machine, as on the wire.
+    private func terminal(
+        _ address: String, cwd: String = "/srv/app", labels: [String: String] = [:],
+        parent: String? = nil, created: Int = 1, state: String = "live"
+    ) throws -> HerdrCore.Terminal {
+        var record = try HerdrCore.decoder.decode(
+            HerdrCore.Terminal.self, from: Data(terminalJSON(address, parent: parent, created: created, state: state).utf8))
+        record.cwd = cwd
+        record.labels = labels
+        return record
+    }
+
+    private func document(_ spaces: String) throws -> HerdrCoreLayoutDocument {
+        try HerdrCore.decoder.decode(HerdrCoreLayoutDocument.self, from: Data(#"{"spaces":[\#(spaces)]}"#.utf8))
+    }
+
+    private func space(_ id: String, name: String = "", tabs: [(id: String, terminals: [String])]) -> String {
+        let tabs = tabs.map { tab in
+            let panes = tab.terminals.map { #"{"id":"p-\#($0)","type":"block","content":{"terminal":"\#($0)"}}"# }
+            return #"{"id":"\#(tab.id)","name":"","root":{"id":"r-\#(tab.id)","type":"row","children":[\#(panes.joined(separator: ","))]}}"#
+        }
+        return #"{"id":"\#(id)","name":"\#(name)","folder":"/srv","tabs":[\#(tabs.joined(separator: ","))]}"#
+    }
+
+    private func rows(_ terminals: [HerdrCore.Terminal], finished: Bool = false) -> [HerdrCoreTerminalStore.Row] {
+        var store = HerdrCoreTerminalStore()
+        store.reset(seq: 1, terminals: terminals)
+        return store.rows(includeFinished: finished)
+    }
+
+    /// `Title[tab: terminals]`, one line per space.
+    private func summary(_ outline: HerdrCoreOutline) -> [String] {
+        outline.spaces.map { space in
+            let tabs = space.tabs.map { "\($0.id): \($0.entries.map(\.address).joined(separator: " "))" }
+            return "\(space.displayTitle)[\(tabs.joined(separator: ", "))]"
+        }
+    }
+
+    // MARK: Wire
+
+    func testDocumentEventsNameTheirMachine() throws {
+        var store = HerdrCoreTerminalStore()
+        store.reset(seq: 1, terminals: [])
+        XCTAssertEqual(store.apply(try event(2, "doc", terminal: nil, data: #"{"name":"herdr-app","version":2}"#)),
+                       .documentChanged(name: "herdr-app", machine: nil))
+        let remote = #"{"jsonrpc":"2.0","method":"event","params":{"seq":3,"type":"doc","machine":"box","data":{"name":"herdr-app","version":7}}}"#
+        XCTAssertEqual(store.apply(try XCTUnwrap(HerdrCore.decodeNotification(Data(remote.utf8)))),
+                       .documentChanged(name: "herdr-app", machine: "box"))
+        XCTAssertEqual(store.apply(try event(3, "doc", terminal: nil, data: #"{"name":"herdr-app","version":8}"#)), .none)
+        // Without data the stream goes on, and the document counts as changed.
+        let bare = #"{"jsonrpc":"2.0","method":"event","params":{"seq":4,"type":"doc"}}"#
+        XCTAssertEqual(store.apply(try XCTUnwrap(HerdrCore.decodeNotification(Data(bare.utf8)))),
+                       .documentChanged(name: nil, machine: nil))
+        XCTAssertEqual(store.seq, 4)
+    }
+
+    func testDocumentAndMachineRepliesDecode() throws {
+        typealias Reply = HerdrCore.DocumentResult<HerdrCoreLayoutDocument>
+        let unwritten = try HerdrCore.decoder.decode(Reply.self, from: Data(#"{"value":null,"version":0}"#.utf8))
+        XCTAssertNil(unwritten.value)
+        let machines = try HerdrCore.decoder.decode(HerdrCore.MachinesResult.self, from: Data(
+            #"{"machines":[{"name":"box","state":"connected","target":"box"},{"name":"tmp","state":"unreachable","temporary":true}]}"#.utf8))
+        XCTAssertEqual(machines.machines.map(\.isConnected), [true, false])
+        XCTAssertEqual(machines.machines.map(\.temporary), [nil, true])
+    }
+
+    func testRequestsOmitAbsentFields() throws {
+        func json(_ value: some Encodable) throws -> NSDictionary {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: HerdrCore.encoder.encode(value)) as? NSDictionary)
+        }
+        XCTAssertEqual(try json(HerdrCore.DocumentParams(name: "herdr-app")), ["name": "herdr-app"])
+        XCTAssertEqual(try json(HerdrCore.RunParams()), ["wait": false, "no_parent": true])
+        XCTAssertEqual(try json(HerdrCore.RunParams(cwd: "/w", on: "box", labels: ["herdr.space": "sp1"], keep: true)),
+                       ["wait": false, "no_parent": true, "cwd": "/w", "on": "box", "labels": ["herdr.space": "sp1"], "keep": true])
+    }
+
+    // MARK: Document
+
+    func testUnknownFieldsAndPanesAreSkipped() throws {
+        let document = try document(#"""
+            {"id":"sp1","color":"red","tabs":[
+              {"id":"tb1","name":"server","floating":[],"root":{"id":"r","type":"column","children":[
+                {"id":"p1","type":"block","content":{"terminal":"t1"},"size":{"px":90}},
+                {"id":"p2","type":"block","content":{"mod":"files","props":{}}},
+                {"id":"s","type":"hologram","children":[{"id":"p3","type":"block","content":{"terminal":"t2"}}]}]}},
+              {"id":"tb2"}]},
+            {"id":"sp2"}
+            """#)
+        XCTAssertEqual(document.spaces.map(\.id), ["sp1", "sp2"])
+        XCTAssertEqual(document.spaces[0].tabs.map(\.terminals), [["t1", "t2"], []])
+        XCTAssertEqual(document.spaces[0].tabs.map(\.name), ["server", ""])
+    }
+
+    func testTabsAreGroupedInDocumentOrder() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(
+            space("sp1", name: "api", tabs: [("tb2", ["t3"]), ("tb1", ["t1", "gone"])]) + "," + space("sp0", tabs: [("tb0", ["t2"])])
+                + "," + space("dead", tabs: [("tb9", ["gone2"])]))
+        let outline = topology.outline(rows: rows([
+            try terminal("t1"), try terminal("t2", cwd: "/srv/web"), try terminal("t3"), try terminal("t4"),
+        ]))
+        XCTAssertEqual(summary(outline), ["api[tb2: t3, tb1: t1]", "web[tb0: t2]"])
+        XCTAssertEqual(outline.loose.map(\.address), ["t4"])
+        XCTAssertEqual(outline.space(of: "t1")?.id, "sp1")
+        XCTAssertTrue(outline.showsSpaceHeaders)
+    }
+
+    func testWithoutADocumentEveryTerminalIsLoose() throws {
+        var topology = HerdrCoreTopology()
+        let list = rows([
+            try terminal("t1", labels: ["herdr.space": "sp1"]), try terminal("t2", parent: "t1", created: 2), try terminal("t3", created: 3),
+        ])
+        let outline = topology.outline(rows: list)
+        XCTAssertEqual(outline.spaces, [])
+        XCTAssertEqual(outline.loose, list.map { .init(address: $0.id, depth: $0.depth) })
+        XCTAssertFalse(outline.showsSpaceHeaders)
+    }
+
+    func testHelpersFollowTheirParentUnlessPlaced() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", tabs: [("tb1", ["t1"]), ("tb2", ["t4"])]))
+        let outline = topology.outline(rows: rows([
+            try terminal("t1"), try terminal("t2", parent: "t1", created: 2), try terminal("t3", parent: "t2", created: 3),
+            try terminal("t4", parent: "t2", created: 4), try terminal("t5", parent: "t4", created: 5),
+            try terminal("t6", created: 6), try terminal("t7", parent: "t6", created: 7),
+        ]))
+        XCTAssertEqual(outline.spaces[0].tabs.map(\.entries), [
+            [.init(address: "t1", depth: 0), .init(address: "t2", depth: 1), .init(address: "t3", depth: 2)],
+            [.init(address: "t4", depth: 0), .init(address: "t5", depth: 1)],
+        ])
+        XCTAssertEqual(outline.loose, [.init(address: "t6", depth: 0), .init(address: "t7", depth: 1)])
+    }
+
+    func testFinishedTerminalsLeaveTheirSpace() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", tabs: [("tb1", ["t1", "t2"])]))
+        let outline = topology.outline(rows: rows([try terminal("t1"), try terminal("t2", state: "finished")], finished: true))
+        XCTAssertEqual(summary(outline), ["app[tb1: t1]"])
+        XCTAssertEqual(outline.loose.map(\.address), ["t2"])
+    }
+
+    // MARK: Labels
+
+    func testLabeledTerminalsMissingFromTheDocumentArePlaced() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", name: "api", tabs: [("tb1", ["t1"])]))
+        topology.documents["box"] = try document(space("sp1", name: "api", tabs: [("tb1", ["t1"])]))
+        let outline = topology.outline(rows: rows([
+            try terminal("t1"), try terminal("box/t1"),
+            try terminal("t2", labels: ["herdr.space": "sp1", "herdr.tab": "tb1"]),
+            try terminal("t3", labels: ["herdr.space": "sp1", "herdr.tab": ""]),
+            try terminal("t4", cwd: "/srv/new", labels: ["herdr.space": "sp9"]),
+            try terminal("t5", labels: ["herdr.space": "sp9", "herdr.tab": "tb7"]),
+            try terminal("t6", labels: ["herdr.space": ""]),
+            try terminal("box/t2", labels: ["herdr.space": "sp1"]),
+        ]))
+        XCTAssertEqual(summary(outline), [
+            "api[tb1: t1 t2, adopt:tb:t3: t3]",
+            "new[adopt:tb:t4: t4, tb7: t5]",
+            "api · box[box/tb1: box/t1, box/adopt:tb:t2: box/t2]",
+        ])
+        XCTAssertEqual(outline.loose.map(\.address), ["t6"])
+    }
+
+    func testATerminalIsListedOnceWhenAnotherMachinesDocumentHoldsIt() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", name: "api", tabs: [("tb1", ["t1", "box/t1"])]))
+        topology.documents["box"] = try document(space("sp2", name: "web", tabs: [("tb2", ["t2"])]))
+        let outline = topology.outline(rows: rows([
+            try terminal("t1"), try terminal("box/t1", labels: ["herdr.space": "sp2"]), try terminal("box/t2"),
+        ]))
+        XCTAssertEqual(summary(outline), ["api[tb1: t1 box/t1]", "web · box[box/tb2: box/t2]"])
+        XCTAssertEqual(outline.loose, [])
+    }
+
+    // MARK: New terminals and names
+
+    func testANewTerminalJoinsItsSpaceOnItsMachine() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents = [
+            nil: try document(space("s1", tabs: [("t", ["t1"])])),
+            "mars": try document(space("s1", tabs: [("t", ["t1"])])),
+        ]
+        let outline = topology.outline(rows: rows([try terminal("t1"), try terminal("mars/t1")]))
+        func params(near address: String, cwd: String? = nil) throws -> HerdrCore.RunParams {
+            var params = HerdrCore.RunParams(argv: nil, cwd: cwd)
+            params.place(near: try terminal(address), in: outline.space(of: address))
+            return params
+        }
+
+        let local = try params(near: "t1")
+        XCTAssertNil(local.on)
+        XCTAssertEqual(local.cwd, "/srv/app")
+        XCTAssertEqual(local.labels, ["herdr.space": "s1", "herdr.seen": "0"])
+        XCTAssertEqual(local.keep, true)
+
+        let remote = try params(near: "mars/t1", cwd: "/srv/other")
+        XCTAssertEqual(remote.on, "mars")
+        XCTAssertEqual(remote.cwd, "/srv/other")
+        XCTAssertEqual(remote.labels, ["herdr.space": "s1", "herdr.seen": "0"])
+
+        // Outside every space only the machine carries over.
+        let loose = try params(near: "mars/t9")
+        XCTAssertEqual(loose.on, "mars")
+        XCTAssertNil(loose.cwd)
+        XCTAssertNil(loose.labels)
+        XCTAssertNil(loose.keep)
+    }
+
+    func testOnlyTheTabItselfTakesTheTabName() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(
+            #"{"id":"sp1","tabs":[{"id":"tb1","name":"server","root":{"id":"p","type":"block","content":{"terminal":"t1"}}}]}"#)
+        let outline = topology.outline(rows: rows([try terminal("t1"), try terminal("t2", parent: "t1", created: 2)]))
+        XCTAssertEqual(outline.tabName(of: "t1"), "server")
+        XCTAssertNil(outline.tabName(of: "t2"))
     }
 }
 

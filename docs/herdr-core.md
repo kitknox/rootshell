@@ -2,7 +2,7 @@
 
 [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) keeps terminals and coding agents running on a host after every viewer leaves. rootshell connects to it over an existing SSH connection, lists its terminals on a gateway tab, and opens any of them as a native tab. Closing that tab detaches: the program keeps running in the core, and you can open it again later from this or any other device.
 
-herdr-core is a separate product from herdr. It has no workspaces, tabs or panes, only a flat list of terminals that can start each other. rootshell shows that list nested by parent.
+herdr-core is a separate product from herdr. It has no workspaces, tabs or panes, only a flat list of terminals that can start each other. The Herdr app arranges those terminals into spaces and tabs. When it has, rootshell groups them the same way in the sidebar and on the gateway. Otherwise it shows the list nested by parent.
 
 ## Connect
 
@@ -16,7 +16,7 @@ The gateway tab keeps your shell. While connected it is covered by the terminal 
 - A terminal's context menu can **Kill** it (after confirmation) or toggle **Keep After Loss**, which restarts a shell in place if its program is lost.
 - **Detach from herdr-core**, or Escape on the gateway, returns the gateway to its shell and closes the opened tabs. Nothing running in the core is affected.
 
-New Tab (⌘T) from a herdr-core tab or its gateway starts a new herdr-core terminal. herdr-core terminals are single surfaces, so splitting one does nothing.
+New Tab (⌘T) from a herdr-core tab or its gateway starts a new herdr-core terminal, in the same space as the tab. herdr-core terminals are single surfaces, so splitting one does nothing.
 
 If herdr-core is missing on the host, the gateway shows its install command with a button that types it into the gateway shell. A core that speaks a different protocol generation asks to be updated.
 
@@ -24,7 +24,7 @@ If herdr-core is missing on the host, the gateway shows its install command with
 
 rootshell runs `herdr-core connect` over an exec channel on the gateway's connection. It looks the binary up on `PATH`, then in `~/.local/bin`, as herdr-core's own machine dialer does. Login banners printed before the protocol starts are skipped.
 
-The connection starts with `hello {framed: true}` and then uses herdr-core's framed protocol: JSON-RPC on channel 0 and one credited byte stream per opened terminal. An `events.subscribe` stream keeps the list current. Everything shares the one exec channel.
+The connection starts with `hello {framed: true}` and then uses herdr-core's framed protocol: JSON-RPC on channel 0 and one credited byte stream per opened terminal. An `events.subscribe` stream keeps the list current. Spaces and tabs are read from the `herdr-app` document and never written. Everything shares the one exec channel.
 
 - **Output.** Each opened terminal gets its own `terminal.attach` stream. herdr-core paints the current screen (with the scrollback set by **herdr-core Scrollback Lines**, 2000 by default) and then streams raw output into the tab's terminal. rootshell returns credit as bytes reach the terminal, so a slow device gets a fresh repaint instead of an unbounded backlog.
 - **Input.** Keys go to the stream as typed. Terminal-generated replies (color and mode reports, kitty graphics answers) are tagged as automatic input when both the core and the attach support it, so they never count as you typing.

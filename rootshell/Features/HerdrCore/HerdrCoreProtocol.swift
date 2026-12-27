@@ -138,7 +138,7 @@ nonisolated enum HerdrCore {
 
         var displayName: String {
             if let name, !name.isEmpty { return name }
-            if let title, !title.isEmpty { return title }
+            if let title, !title.isEmpty { return HerdrCore.shortTitle(title) }
             if let foreground, !foreground.name.isEmpty { return foreground.name }
             if let first = argv.first, !first.isEmpty { return (first as NSString).lastPathComponent }
             return address
@@ -154,6 +154,16 @@ nonisolated enum HerdrCore {
         var workingDirectory: String {
             foreground?.cwd ?? cwd
         }
+    }
+
+    /// A title that is only a path, as shells set while idle, cut to its last
+    /// folder. Titles with a space also say what is running and stay whole.
+    static func shortTitle(_ title: String) -> String {
+        guard title.hasPrefix("~/") || title.hasPrefix("/"), !title.contains(where: \.isWhitespace) else { return title }
+        let folders = title.split(separator: "/")
+        // `/tmp` is as short as it gets, and `/clear` is not a path.
+        guard folders.count > 1, let last = folders.last else { return title }
+        return String(last)
     }
 
     struct Display: Codable, Sendable, Equatable {
@@ -213,6 +223,33 @@ nonisolated enum HerdrCore {
         /// The core would otherwise make the gateway shell's own hc terminal
         /// (if any) the parent; a viewer-started terminal stands alone.
         var no_parent: Bool = true
+        /// The machine to run on; nil is the core we dialed.
+        var on: String?
+        var labels: [String: String]?
+        var keep: Bool?
+    }
+
+    struct DocumentParams: Encodable {
+        let name: String
+        var on: String?
+    }
+
+    struct DocumentResult<Value: Decodable>: Decodable {
+        /// Nil when the document was never written, or was deleted.
+        let value: Value?
+    }
+
+    struct Machine: Decodable, Sendable, Equatable {
+        let name: String
+        let state: String
+        /// A short-lived sandbox, which Herdr leaves out of its spaces.
+        let temporary: Bool?
+
+        var isConnected: Bool { state == "connected" }
+    }
+
+    struct MachinesResult: Decodable, Sendable {
+        let machines: [Machine]
     }
 
     struct TerminalTarget: Encodable {
@@ -266,6 +303,8 @@ nonisolated enum HerdrCore {
     struct Event: Sendable {
         let seq: Int
         let terminal: String?
+        /// The added machine a document event comes from; nil for the core we dialed.
+        var machine: String?
         let change: EventChange
     }
 
@@ -282,7 +321,8 @@ nonisolated enum HerdrCore {
         case labels([String: String], record: Terminal?)
         case size(cols: Int, rows: Int)
         case foreground(Foreground?)
-        case doc
+        /// A document changed; its content has to be read again.
+        case document(name: String?)
         case unknown(String)
     }
 
@@ -327,6 +367,7 @@ nonisolated enum HerdrCore {
         let seq: Int
         let type: String
         let terminal: String?
+        let machine: String?
     }
 
     private struct EventData<D: Decodable>: Decodable {
@@ -342,6 +383,7 @@ nonisolated enum HerdrCore {
         let terminals: [Terminal]
     }
 
+    private struct DocumentData: Decodable { let name: String }
     private struct KeepData: Decodable { let keep: Bool }
     private struct TurnData: Decodable { let turn: Int }
     private struct TitleData: Decodable { let title: String }
@@ -394,10 +436,10 @@ nonisolated enum HerdrCore {
             let size = try data(SizeData.self)
             change = .size(cols: size.cols, rows: size.rows)
         case "foreground": change = .foreground(try data(Foreground?.self))
-        case "doc": change = .doc
+        case "doc": change = .document(name: try? data(DocumentData.self).name)
         default: change = .unknown(head.type)
         }
-        return Event(seq: head.seq, terminal: head.terminal, change: change)
+        return Event(seq: head.seq, terminal: head.terminal, machine: head.machine, change: change)
     }
 
     // MARK: - Errors

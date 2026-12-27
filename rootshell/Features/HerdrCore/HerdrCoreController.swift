@@ -4,9 +4,9 @@
 //
 //  Drives one herdr-core (`hc`) connection for a gateway pane. herdr-core
 //  keeps a flat list of terminals that outlive their viewers; the gateway
-//  shows that list, and opening one attaches it as a native tab over the
-//  same `hc connect` channel. Closing the tab detaches; the program keeps
-//  running in the core.
+//  shows that list under the Herdr app's spaces and tabs, and opening one
+//  attaches it as a native tab over the same `hc connect` channel. Closing
+//  the tab detaches; the program keeps running in the core.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -83,6 +83,8 @@ final class HerdrCoreController {
     }
     @ObservationIgnored private(set) lazy var link = MultiplexerLinkMonitor(gatewayUUID: gatewayUUID) { "herdr-core" }
     private(set) var rows: [HerdrCoreTerminalStore.Row] = []
+    /// `rows` arranged as the Herdr app shows them. Assigned only when it changes.
+    private(set) var outline = HerdrCoreOutline()
     private(set) var coreName: String?
     private(set) var coreVersion: String?
     /// The connected core's permanent id.
@@ -114,6 +116,17 @@ final class HerdrCoreController {
     @ObservationIgnored private var reconnectAttempt = 0
     /// Distinguishes a late callback from an earlier connection.
     @ObservationIgnored private var generation = UUID()
+
+    // MARK: - Space documents
+
+    @ObservationIgnored private var topology = HerdrCoreTopology()
+    /// Every added machine, and those whose spaces are shown.
+    @ObservationIgnored private var knownMachines: Set<String> = []
+    @ObservationIgnored private var spaceMachines: Set<String> = []
+    /// Machines (nil: the dialed core) whose document is being read, and
+    /// those whose document changed since that read began.
+    @ObservationIgnored private var readingDocuments: Set<String?> = []
+    @ObservationIgnored private var staleDocuments: Set<String?> = []
 
     // MARK: - Open terminals
 
@@ -299,6 +312,7 @@ final class HerdrCoreController {
             if let previous = self.hello, previous.core.id != hello.core.id {
                 Self.logger.info("herdr-core identity changed (\(previous.core.id) -> \(hello.core.id)); closing open tabs")
                 for session in sessions.values { session.endedRemotely() }
+                topology = HerdrCoreTopology()
             }
             self.hello = hello
             coreName = hello.core.name
@@ -320,8 +334,12 @@ final class HerdrCoreController {
             reconnectAttempt = 0
             phase = .connected
             lastActionError = nil
+            // Nothing asked over the previous connection answers anymore.
+            readingDocuments.removeAll()
+            staleDocuments.removeAll()
             refreshRows()
             reattachOpenSessions()
+            reloadSpaces()
             if let tabsModel, case .core(let target) = tabsModel.pendingProjection,
                target.gatewayTerminalUUID == gatewayUUID {
                 if tabsModel.selectedTabID == gatewayTabID,
@@ -460,6 +478,15 @@ final class HerdrCoreController {
         switch effect {
         case .none:
             return
+        case .documentChanged(let name, let machine):
+            guard name == nil || name == HerdrCoreLayoutDocument.name else { return }
+            if let machine, knownMachines.insert(machine).inserted {
+                // Added since the machines were listed.
+                reloadSpaces()
+            } else if machine.map(spaceMachines.contains) ?? true {
+                readDocument(on: machine)
+            }
+            return
         case .restarted(let address):
             // The old stream closed with the loss; follow the new shell.
             if let session = sessions[address] {
@@ -484,6 +511,9 @@ final class HerdrCoreController {
                     attach(session)
                 }
             }
+            // Snapshots carry no documents, and an added machine's link
+            // coming back is reported this way too.
+            reloadSpaces()
         case .added(let address), .updated(let address):
             // A relay can announce a recovered terminal as `created` again
             // instead of `restarted`; an open tab without a stream follows it.
@@ -510,6 +540,7 @@ final class HerdrCoreController {
 
     private func refreshRows() {
         rows = store.rows(includeFinished: showFinished)
+        refreshOutline()
     }
 
     func terminal(_ address: String) -> HerdrCore.Terminal? {
@@ -518,6 +549,105 @@ final class HerdrCoreController {
 
     var hiddenFinishedCount: Int {
         store.terminals.values.filter { !$0.isLive }.count
+    }
+
+    // MARK: - Spaces
+
+    /// Reads every machine's document again.
+    private func reloadSpaces() {
+        guard let channel, let methods = hello?.methods, methods.contains("doc.get") else { return }
+        readDocument(on: nil)
+        guard methods.contains("machine.list") else { return }
+        Task { [weak self] in
+            guard let machines = try? await channel.request(
+                "machine.list", HerdrCore.EmptyParams(), as: HerdrCore.MachinesResult.self).machines,
+                let self, self.channel === channel else { return }
+            let shown = machines.filter { $0.temporary != true }
+            self.knownMachines = Set(machines.map(\.name))
+            self.spaceMachines = Set(shown.map(\.name))
+            self.topology.documents = self.topology.documents.filter { $0.key.map(self.spaceMachines.contains) ?? true }
+            self.refreshOutline()
+            for machine in shown where machine.isConnected { self.readDocument(on: machine.name) }
+        }
+    }
+
+    /// One read at a time per machine, so replies cannot arrive out of order
+    /// and a burst of changes costs one more read. A failed read keeps the
+    /// last good document.
+    private func readDocument(on machine: String?) {
+        guard let channel, isActive, hello?.methods.contains("doc.get") ?? false else { return }
+        guard readingDocuments.insert(machine).inserted else {
+            staleDocuments.insert(machine)
+            return
+        }
+        Task { [weak self] in
+            var document: HerdrCore.DocumentResult<HerdrCoreLayoutDocument>?
+            do {
+                document = try await channel.request(
+                    "doc.get", HerdrCore.DocumentParams(name: HerdrCoreLayoutDocument.name, on: machine),
+                    as: HerdrCore.DocumentResult<HerdrCoreLayoutDocument>.self)
+            } catch {
+                Self.logger.info("herdr-core spaces on \(machine ?? "this core") unavailable: \(error.localizedDescription)")
+            }
+            guard let self, self.channel === channel else { return }
+            self.readingDocuments.remove(machine)
+            if let document {
+                self.topology.documents[machine] = document.value
+                self.refreshOutline()
+            }
+            if self.staleDocuments.remove(machine) != nil { self.readDocument(on: machine) }
+        }
+    }
+
+    private func refreshOutline() {
+        let next = topology.outline(rows: rows)
+        guard next != outline else { return }
+        outline = next
+        applyOutlineToTabs()
+    }
+
+    /// Open tabs take the names and the order Herdr gives them.
+    private func applyOutlineToTabs() {
+        for (address, tab) in tabs {
+            let name = outline.tabName(of: address)
+            guard tab.herdrCoreTabName != name else { continue }
+            tab.herdrCoreTabName = name
+            if let name {
+                tab.applyResolvedTitle(name)
+            } else {
+                // Observing replaces this once the program has set a title.
+                if let terminal = store.terminals[address] { tab.title = terminal.displayName }
+                tab.startObserving()
+            }
+        }
+        orderTabs()
+    }
+
+    /// Puts open tabs in Herdr's order, in the places they already hold.
+    private func orderTabs() {
+        guard let tabsModel, !outline.spaces.isEmpty else { return }
+        let wanted = outline.addresses.compactMap { tabs[$0] }
+        let wantedIDs = Set(wanted.map(\.id))
+        let slots = tabsModel.tabs.indices.filter { wantedIDs.contains(tabsModel.tabs[$0].id) }
+        guard slots.count == wanted.count else { return }
+        let current = slots.map { tabsModel.tabs[$0] }
+        // Hover moves are local until drop.
+        guard !current.contains(where: {
+            TabTransferCoordinator.shared.isActiveDrag(sourceWindowId: hostWindowId, tabID: $0.id)
+        }) else { return }
+        if !current.elementsEqual(wanted, by: { $0 === $1 }) {
+            var reordered = tabsModel.tabs
+            for (slot, tab) in zip(slots, wanted) { reordered[slot] = tab }
+            tabsModel.tabs = reordered
+        }
+        // A remembered drag in the grouped tab bar must not mask Herdr's order,
+        // even when the backing array already follows it.
+        tabsModel.synchronizeGroupOrder(wanted.map(\.id), in: .herdrCore(ownerID: gatewayUUID))
+    }
+
+    /// The name given to a terminal's tab in Herdr, else the program's own.
+    func title(of terminal: HerdrCore.Terminal) -> String {
+        outline.tabName(of: terminal.address) ?? terminal.displayName
     }
 
     // MARK: - Tabs
@@ -536,15 +666,17 @@ final class HerdrCoreController {
         let view = Ghostty.TerminalView(app, ghosttyApp: ghosttyApp, connectionConfig: .local(), windowId: hostWindowId)
         view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
         view.herdrCorePaneBinding = .init(gatewayUUID: gatewayUUID, address: address)
-        let tab = TabModel(terminalView: view, title: terminal.displayName, windowId: hostWindowId)
+        let tab = TabModel(terminalView: view, title: title(of: terminal), windowId: hostWindowId)
         tab.isHerdrCoreWindow = true
         tab.herdrCoreAddress = address
+        tab.herdrCoreTabName = outline.tabName(of: address)
         tab.owningGatewayTerminalUUID = gatewayUUID
         view.containingTabID = tab.id
         tabs[address] = tab
         views[address] = view
         openAddresses.insert(address)
         tabsModel.tabs.insert(tab, at: insertionIndex(in: tabsModel))
+        orderTabs()
         tabsModel.selectedTabID = tab.id
         tabsModel.pendingScrollToTabID = tab.id
         return tab.id
@@ -833,10 +965,16 @@ final class HerdrCoreController {
     // MARK: - Commands
 
     /// Starts the host's shell (or `argv`) in a new terminal and opens it.
-    func newTerminal(argv: [String]? = nil, cwd: String? = nil) {
+    /// `source`, a listed terminal's address, puts it on the same machine and,
+    /// from a Herdr space, in a new tab of that space and in the same folder
+    /// unless `cwd` is given.
+    func newTerminal(argv: [String]? = nil, cwd: String? = nil, near source: String? = nil) {
         guard let channel, isActive else { return }
         let size = gateway?.surfaceSize
         var params = HerdrCore.RunParams(argv: argv, cwd: cwd)
+        if let source, let terminal = store.terminals[source] {
+            params.place(near: terminal, in: outline.space(of: source))
+        }
         if let size, size.columns > 0, size.rows > 0 {
             params.size = .init(cols: Int(size.columns), rows: Int(size.rows))
         }
@@ -940,10 +1078,11 @@ final class HerdrCoreController {
         }
         guard status != .unknown, AgentNotificationPolicy.current.allows(status),
               let gatewayTabID else { return }
+        let name = title(of: terminal)
         let title: String = switch status {
-        case .blocked: String(localized: "\(terminal.displayName) needs input")
-        case .failed: String(localized: "\(terminal.displayName) reported an error")
-        default: String(localized: "\(terminal.displayName) finished")
+        case .blocked: String(localized: "\(name) needs input")
+        case .failed: String(localized: "\(name) reported an error")
+        default: String(localized: "\(name) finished")
         }
         let body = terminal.status?.msg.flatMap { $0.isEmpty ? nil : $0 } ?? terminal.workingDirectory
         _ = NotificationManager.shared.scheduleAgentNotification(

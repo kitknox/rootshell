@@ -117,29 +117,70 @@ struct HerdrCoreGatewayView: View {
             }
             .multilineTextAlignment(.center)
         } else if !rows.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(rows) { row in
+            let terminals = Dictionary(firstWins: rows.map { ($0.id, $0.terminal) })
+            let outline = controller.outline
+            if outline.showsSpaceHeaders {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(outline.spaces) { space in
+                        section(space.displayTitle, systemImage: "square.grid.2x2",
+                                entries: space.tabs.flatMap(\.entries), terminals: terminals, theme: theme)
+                    }
+                    if !outline.loose.isEmpty {
+                        section(String(localized: "Other Terminals"), systemImage: "terminal",
+                                entries: outline.loose, terminals: terminals, theme: theme)
+                    }
+                }
+            } else {
+                card(entries: outline.spaces.flatMap { $0.tabs.flatMap(\.entries) } + outline.loose,
+                     terminals: terminals, theme: theme)
+            }
+        }
+    }
+
+    private func section(
+        _ title: String, systemImage: String, entries: [HerdrCoreOutline.Entry],
+        terminals: [String: HerdrCore.Terminal], theme: ResolvedSheetTheme
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+            card(entries: entries, terminals: terminals, theme: theme)
+        }
+    }
+
+    private func card(
+        entries: [HerdrCoreOutline.Entry], terminals: [String: HerdrCore.Terminal], theme: ResolvedSheetTheme
+    ) -> some View {
+        VStack(spacing: 0) {
+            ForEach(entries) { entry in
+                if let terminal = terminals[entry.address] {
                     HerdrCoreTerminalRow(
-                        row: row,
-                        isOpen: controller.openAddresses.contains(row.id),
-                        open: { controller.open(row.id) },
+                        terminal: terminal,
+                        title: controller.title(of: terminal),
+                        depth: entry.depth,
+                        isOpen: controller.openAddresses.contains(entry.address),
+                        open: { controller.open(entry.address) },
                         kill: {
                             pendingKillCore = controller.coreID
-                            pendingKill = row.terminal
+                            pendingKill = terminal
                         },
-                        setKeep: { controller.setKeep(row.id, keep: $0) },
-                        remove: { controller.remove(row.id) }
+                        setKeep: { controller.setKeep(entry.address, keep: $0) },
+                        remove: { controller.remove(entry.address) }
                     )
-                    if row.id != rows.last?.id {
+                    if entry.id != entries.last?.id {
                         Divider().padding(.leading, 16)
                     }
                 }
             }
-            .background(theme.themeColors?.rowBackground ?? Color.primary.opacity(0.035),
-                        in: RoundedRectangle(cornerRadius: 16))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            }
+        }
+        .background(theme.themeColors?.rowBackground ?? Color.primary.opacity(0.035),
+                    in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         }
     }
 
@@ -218,14 +259,14 @@ struct HerdrCoreGatewayView: View {
 }
 
 private struct HerdrCoreTerminalRow: View {
-    let row: HerdrCoreTerminalStore.Row
+    let terminal: HerdrCore.Terminal
+    let title: String
+    let depth: Int
     let isOpen: Bool
     let open: () -> Void
     let kill: () -> Void
     let setKeep: (Bool) -> Void
     let remove: () -> Void
-
-    private var terminal: HerdrCore.Terminal { row.terminal }
 
     var body: some View {
         Button(action: open) {
@@ -234,7 +275,7 @@ private struct HerdrCoreTerminalRow: View {
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(terminal.displayName)
+                        Text(title)
                             .font(.body.weight(.medium))
                             .lineLimit(1)
                         Text(terminal.address)
@@ -263,7 +304,7 @@ private struct HerdrCoreTerminalRow: View {
             }
             .padding(.vertical, 10)
             .padding(.trailing, 16)
-            .padding(.leading, 16 + CGFloat(min(row.depth, 6)) * 18)
+            .padding(.leading, 16 + CGFloat(min(depth, 6)) * 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -288,7 +329,7 @@ private struct HerdrCoreTerminalRow: View {
         var parts: [String] = []
         if let message = terminal.status?.msg, !message.isEmpty {
             parts.append(message)
-        } else if let program = terminal.programName, program != terminal.displayName {
+        } else if let program = terminal.programName, program != title {
             parts.append(program)
         }
         parts.append(Self.shortenPath(terminal.workingDirectory))

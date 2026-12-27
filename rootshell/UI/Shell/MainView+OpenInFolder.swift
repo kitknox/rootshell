@@ -148,9 +148,9 @@ extension MainView {
             return false
         case .herdr(let controller, let workspaceID, let afterTabID):
             return controller.requestNewTab(workspaceID: workspaceID, afterTabID: afterTabID, cwd: directory)
-        case .herdrCore(let controller):
+        case .herdrCore(let controller, let address):
             guard controller.isActive else { return false }
-            controller.newTerminal(cwd: directory)
+            controller.newTerminal(cwd: directory, near: address)
             return true
         case .rex(let controller, let tabID):
             guard controller.isActive, let tab = terminals.first(where: { $0.id == tabID }),
@@ -176,7 +176,7 @@ extension MainView {
         // herdr-core terminals have no splits; the folder opens as a new one.
         if pane.isHerdrCorePane {
             guard let controller = HerdrCoreController.controller(for: pane), controller.isActive else { return false }
-            controller.newTerminal(cwd: directory)
+            controller.newTerminal(cwd: directory, near: pane.herdrCorePaneBinding?.address)
             return true
         }
         // A Rex block splits on its server, into the folder.

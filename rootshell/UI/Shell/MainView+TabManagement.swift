@@ -441,7 +441,7 @@ extension MainView {
             return NewTabRequest(target: .tmux(terminal.uuid, controller), localDirectory: terminal.inheritableLocalDirectory)
         }
         if let controller = HerdrCoreController.controller(for: terminal), controller.isActive {
-            return NewTabRequest(target: .herdrCore(controller), localDirectory: nil)
+            return NewTabRequest(target: .herdrCore(controller, address: terminal.herdrCorePaneBinding?.address), localDirectory: nil)
         }
         if let controller = RexController.controller(for: terminal), controller.isActive {
             return NewTabRequest(target: .rex(controller, tabID: terminals[selectedTabIndex].id), localDirectory: nil)
@@ -523,12 +523,12 @@ extension MainView {
         case .herdr(let controller, let workspaceID, let afterTabID):
             if controller.requestNewTab(workspaceID: workspaceID, afterTabID: afterTabID) { return }
             unavailableNewTabRequest = request
-        case .herdrCore(let controller):
+        case .herdrCore(let controller, let address):
             guard controller.isActive else {
                 unavailableNewTabRequest = request
                 return
             }
-            controller.newTerminal()
+            controller.newTerminal(near: address)
         case .rex(let controller, let tabID):
             guard controller.isActive else {
                 unavailableNewTabRequest = request
@@ -1336,7 +1336,8 @@ struct NewTabRequest {
         case tmux(UUID, TmuxController)
         /// New herdr tab beside the captured tab, even if the chooser changes focus.
         case herdr(HerdrController, workspaceID: String?, afterTabID: String?)
-        case herdrCore(HerdrCoreController)
+        /// New terminal in the space of the captured one; nil from the gateway.
+        case herdrCore(HerdrCoreController, address: String?)
         /// New window in the session of the captured tab.
         case rex(RexController, tabID: UUID)
         case connections
