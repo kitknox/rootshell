@@ -1,11 +1,14 @@
-#if !targetEnvironment(macCatalyst) && !CHINA_BUILD
+#if !targetEnvironment(macCatalyst)
 
 import Foundation
 import os
+import ios_system
+import XCTest
+@testable import rootshell
 
 /// On-device integration tests. Exercise the actual Swift shell and C
 /// commands, replacing only the network transport. No hosts are contacted.
-nonisolated enum LocalShellProcessConformance {
+nonisolated final class LocalShellProcessTests: XCTestCase {
     struct Result: Sendable {
         var output = Data()
         var error = Data()
@@ -13,7 +16,7 @@ nonisolated enum LocalShellProcessConformance {
         var text: String { String(decoding: output, as: UTF8.self) }
     }
 
-    static func run(emit: @Sendable (String) -> Void) async throws -> Bool {
+    func testLocalShellProcess() async throws {
         let fm = FileManager.default
         let root = URL.documentsDirectory.appending(path: "process-test-\(UUID())")
         let subdir = root.appending(path: "quoted ' folder")
@@ -57,14 +60,8 @@ nonisolated enum LocalShellProcessConformance {
             return result.withLock { $0.status = status; return $0 }
         }
 
-        var failedChecks: [String] = []
-        var checks = 0
-        func check(_ name: String, _ passed: Bool) {
-            checks += 1
-            if !passed {
-                failedChecks.append(name)
-            }
-            emit("  [\(passed ? "ok" : "FAIL")] \(name)\n")
+        func check(_ name: String, _ passed: Bool, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertTrue(passed, name, file: file, line: line)
         }
 
         let compound = try await run(#"f() { for x in a b; do printf "%s\n" "$x"; done; }; v=$(f | grep b); test "$v" = b && echo "$v"; echo err >&2; exit 9"#)
@@ -539,9 +536,6 @@ nonisolated enum LocalShellProcessConformance {
         } catch is CancellationError {
             check("cancellation", true)
         }
-        for name in failedChecks { emit("FAIL: \(name)\n") }
-        emit("shelltest process: \(checks - failedChecks.count) passed, \(failedChecks.count) failed\n")
-        return failedChecks.isEmpty
     }
 }
 

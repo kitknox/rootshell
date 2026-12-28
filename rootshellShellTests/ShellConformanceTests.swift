@@ -1,22 +1,11 @@
 #if !targetEnvironment(macCatalyst)
 
 import Foundation
+import XCTest
+import ios_system
+@testable import rootshell
 
-/// On-device conformance suite for the shell interpreter, runnable via the
-/// `shelltest` command. Mirrors the `wasm test` self-test pattern.
-///
-/// Two tiers:
-/// - **Pure** cases run against a fresh `ShellEnvironment` + `ShellInterpreter`
-///   with external execution stubbed out (exit 127), so they exercise only the
-///   tokenizer/parser/interpreter/builtins and are fully deterministic.
-/// - **External** cases (opt-in via `shelltest external`) run with the
-///   session's real ios_system hooks wired in.
-///
-/// Cases marked `xfail` document known bugs: they report `[xfail]` while the
-/// bug exists and `[XPASS]` once fixed (at which point the marker should be
-/// removed). Only unexpected failures count against the suite's exit code.
-nonisolated enum ShellConformanceTest {
-
+nonisolated final class ShellConformanceTests: XCTestCase {
     // MARK: - Case model
 
     enum Expectation {
@@ -39,9 +28,6 @@ nonisolated enum ShellConformanceTest {
         var stdin: [String] = []
         var expect: Expectation
         var expectedExit: Int32? = nil
-        var xfail: Bool = false
-        /// Non-nil = never run (e.g. would hang until a later phase lands).
-        var skip: String? = nil
         var tier: Tier = .pure
         /// Echo the rendered pipeline instead of running external commands.
         var pipelineTerminal: Bool? = nil
@@ -49,80 +35,45 @@ nonisolated enum ShellConformanceTest {
         var renderExternal = false
     }
 
-    /// Real ios_system hooks for the external tier.
-    struct ExternalHooks {
-        let executeExternal: @Sendable (String) -> Int32
-        let captureExternal: ShellInterpreter.CaptureExternal
+    func testInterpreter() async {
+        await Self.runCases(.pure)
     }
 
-    struct Summary {
-        var passed = 0
-        var failed = 0
-        var xfailed = 0
-        var xpassed = 0
-        var skipped = 0
-        var aborted = false
+    func testExternalCommands() async {
+        await Self.runCases(.external)
     }
 
-    // MARK: - Runner
-
-    /// Per-case watchdog: a hung case is cancelled rather than wedging the suite.
-    private static let caseTimeout: TimeInterval = 10
-
-    /// Shared session identity for all pure-tier environments.
-    private static let suiteSessionID = UUID()
-
-    /// Run the suite. `emit` receives human-readable progress lines (LF endings;
-    /// the caller converts for the terminal). `isCancelled` is polled between
-    /// cases and inside each case so Ctrl-C aborts the suite.
-    static func run(filter: String? = nil,
-                    hooks: ExternalHooks? = nil,
-                    isCancelled: (@Sendable () -> Bool)? = nil,
-                    emit: (String) -> Void) -> Summary {
-        var summary = Summary()
-        let selected = cases.filter { c in
-            guard filter == nil || c.id.hasPrefix(filter!) else { return false }
-            return c.tier == .pure || hooks != nil
-        }
-        emit("shelltest: running \(selected.count) case(s)\n")
-
-        for c in selected {
-            if isCancelled?() == true {
-                summary.aborted = true
-                emit("shelltest: aborted\n")
-                break
-            }
-            if let reason = c.skip {
-                summary.skipped += 1
-                emit("  [skip] \(c.id) — \(reason)\n")
-                continue
-            }
-
-            let (passed, detail) = runCase(c, hooks: hooks, isCancelled: isCancelled)
-            switch (passed, c.xfail) {
-            case (true, false):
-                summary.passed += 1
-                emit("  [ok]   \(c.id)\n")
-            case (false, true):
-                summary.xfailed += 1
-                emit("  [xfail] \(c.id) — known bug\n")
-            case (true, true):
-                summary.xpassed += 1
-                emit("  [XPASS] \(c.id) — fixed! remove the xfail marker\n")
-            case (false, false):
-                summary.failed += 1
-                emit("  [FAIL] \(c.id) — \(detail)\n")
-            }
+    // Use a single native session for the tier. Even pure cases can consult
+    // ios_getenv. Never source an interactive shell's startup files here.
+    @MainActor
+    private static func runCases(_ tier: Tier) async {
+        let host = LocalShellSession(pty: TerminalPTY())
+        IOSSystemCommand.configureNoninteractiveSession(host.sessionID, workingDirectory: nil)
+        ios_releaseCurrentSession()
+        defer {
+            let key = IOSSystemSessionKey.key(for: host.sessionID)
+            ios_switchSession(key)
+            ios_settty(nil)
+            ios_closeSession(key)
+            IOSSystemSessionKey.release(host.sessionID)
         }
 
-        emit("\nshelltest: \(summary.passed) passed, \(summary.failed) failed, " +
-             "\(summary.xfailed) xfail, \(summary.xpassed) xpass, \(summary.skipped) skipped\n")
-        return summary
+        for item in cases where item.tier == tier {
+            let (passed, detail): (Bool, String) = await withCheckedContinuation { done in
+                host.commandQueue.async {
+                    ios_switchSession(IOSSystemSessionKey.key(for: host.sessionID))
+                    let result = runCase(item, host: host)
+                    ios_releaseCurrentSession()
+                    done.resume(returning: result)
+                }
+            }
+            XCTContext.runActivity(named: item.id) { _ in
+                XCTAssertTrue(passed, "\(item.id) — \(detail)")
+            }
+        }
     }
 
-    private static func runCase(_ c: Case,
-                                hooks: ExternalHooks?,
-                                isCancelled: (@Sendable () -> Bool)?) -> (Bool, String) {
+    private static func runCase(_ c: Case, host: LocalShellSession) -> (Bool, String) {
         // Parse
         let tokenizer = ShellTokenizer(source: c.script)
         let parser = ShellParser(tokenizer: tokenizer)
@@ -133,11 +84,7 @@ nonisolated enum ShellConformanceTest {
             return check(c, output: "sh: \(error.localizedDescription)\n", exit: 2)
         }
 
-        // Fresh, process-isolated environment per case. One shared session UUID
-        // for the whole suite: env *reads* fall through to ios_getenv, which
-        // creates an ios_system session on demand per unique key — a random
-        // UUID per case would accumulate one throwaway session each.
-        let environment = ShellEnvironment(sessionID: Self.suiteSessionID, allowProcessEnvWrites: false)
+        let environment = ShellEnvironment(sessionID: host.sessionID, allowProcessEnvWrites: false)
         environment.setPositionalParams([], scriptName: "shelltest")
 
         // Real commands enforce the shell's allowed roots. Keep their fixtures
@@ -153,37 +100,53 @@ nonisolated enum ShellConformanceTest {
         // outputLock is what serializes access; the compiler can't see that.
         nonisolated(unsafe) var captured = Data()
         nonisolated(unsafe) var stdinLines = c.stdin
+        let writeOutput: @Sendable (Data) -> Void = { data in
+            outputLock.withLock { captured.append(data) }
+        }
 
-        var renderPipeline: ShellInterpreter.StreamExternal?
+        // Both pipelines and detached jobs need the native byte streams.
+        // Never route their commands to an interactive app handler.
+        let nativeStream = c.tier == .external ? host.makeBackgroundStreamExternal() : nil
+        let streamExternal: ShellInterpreter.StreamExternal?
         if c.pipelineTerminal != nil {
             environment.setVariable("NO_COLOR", value: "")
-            renderPipeline = { command, input, _, sink in
+            streamExternal = { command, input, _, sink in
                 while input?.readChunk() != nil {}
                 return sink(Data(command.utf8)) ? 0 : 1
             }
+        } else {
+            streamExternal = nativeStream
         }
 
         let executeExternal: @Sendable (String) -> Int32
         if c.renderExternal {
             executeExternal = { command in
-                outputLock.withLock { captured.append(Data(command.utf8)) }
+                writeOutput(Data(command.utf8))
                 return 0
             }
+        } else if c.tier == .external {
+            executeExternal = { command in
+                host.runScriptExternalCommand(command, stdoutSink: { data in
+                    writeOutput(data)
+                    return true
+                })
+            }
         } else {
-            executeExternal = hooks?.executeExternal ?? { @Sendable _ in 127 }
+            executeExternal = { _ in 127 }
         }
 
         let interpreter = ShellInterpreter(
             environment: environment,
             cancellationToken: token,
             executeExternal: executeExternal,
-            captureExternal: hooks?.captureExternal ?? { @Sendable _, _ in 127 },
-            streamExternal: renderPipeline,
-            stdoutIsTerminal: c.pipelineTerminal == true,
-            isLocallyCancelled: { isCancelled?() ?? false },
-            writeOutput: { data in
-                outputLock.withLock { captured.append(data) }
+            captureExternal: { command, sink in
+                guard c.tier == .external else { return 127 }
+                return host.captureCommandOutput(command, outputSink: sink)
             },
+            streamExternal: streamExternal,
+            stdoutIsTerminal: c.pipelineTerminal == true,
+            backgroundStreamExternal: nativeStream,
+            writeOutput: writeOutput,
             readLine: { _, _ in
                 outputLock.withLock {
                     stdinLines.isEmpty ? nil : stdinLines.removeFirst()
@@ -192,7 +155,7 @@ nonisolated enum ShellConformanceTest {
         )
 
         // Watchdog so a hung case can't wedge the suite
-        DispatchQueue.global().asyncAfter(deadline: .now() + caseTimeout) { token.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10) { token.cancel() }
 
         var exitCode: Int32
         do {
@@ -202,7 +165,7 @@ nonisolated enum ShellConformanceTest {
         } catch ShellError.cancelled {
             exitCode = 130
         } catch {
-            outputLock.withLock { captured.append(Data("sh: \(error.localizedDescription)\n".utf8)) }
+            writeOutput(Data("sh: \(error.localizedDescription)\n".utf8))
             exitCode = 1
         }
 
@@ -240,8 +203,6 @@ nonisolated enum ShellConformanceTest {
 
     // MARK: - Case table
 
-    /// IDs are grouped: `base.*` should always pass; `p0.*`/`p1.*`/`p2.*`
-    /// carry an xfail marker per known finding and flip as fixes land.
     static let cases: [Case] = [
         // --- Baseline: quoting, expansion, control flow, builtins ---
         Case(id: "base.echo",
@@ -400,10 +361,16 @@ nonisolated enum ShellConformanceTest {
              script: "v=/a/b/c; echo ${v##*/}",
              expect: .exact("c\n"), expectedExit: 0),
 
-        // --- P1 known bugs (xfail until Phase 2) ---
+        // --- Conditional expressions ---
         Case(id: "p1.double-bracket-basic",
              script: "[[ -n hello ]] && echo yes",
              expect: .exact("yes\n"), expectedExit: 0),
+        Case(id: "p1.double-bracket-escaped-dollar-combining-mark",
+             script: "[[ \"\\$\u{301}\" == other ]]",
+             expect: .exact(""), expectedExit: 1),
+        Case(id: "p1.double-bracket-escaped-backtick-combining-mark",
+             script: "[[ \"\\`\u{301}\" != '`\u{301}' ]]",
+             expect: .exact(""), expectedExit: 1),
         Case(id: "p1.double-bracket-pattern",
              script: "x=hello.txt; [[ $x == *.txt ]] && echo match",
              expect: .exact("match\n"), expectedExit: 0),
@@ -554,7 +521,7 @@ nonisolated enum ShellConformanceTest {
              script: "v=xa/by; echo ${v/\"a/b\"/Z}",
              expect: .exact("xZy\n"), expectedExit: 0),
 
-        // --- P2 known gaps (xfail until Phase 3) ---
+        // --- Additional shell features ---
         Case(id: "p2.arith-command-incr",
              script: "i=1; ((i++)); echo $i",
              expect: .exact("2\n"), expectedExit: 0),
@@ -767,16 +734,19 @@ nonisolated enum ShellConformanceTest {
              script: #"PWD=$SHELLTEST_TMP; echo ok > "a\\'b;echo WRONG;c"; for f in *; do result=$(cat "$PWD/$f"); echo "$result"; done"#,
              expect: .exact("ok\n"), expectedExit: 0, tier: .external),
 
-        // --- External tier (needs ios_system; `shelltest external`) ---
-        // Known limits of externals inside `eval`/`source` with redirections.
-        // This harness has no streaming executor, so these can't XPASS here
-        // until it gets one; check a fix in the app itself.
+        // --- External tier (needs ios_system) ---
+        Case(id: "ext.foreground-stdout-order",
+             script: #"printf before; printf middle > "$SHELLTEST_TMP/input"; cat "$SHELLTEST_TMP/input"; printf after"#,
+             expect: .exact("beforemiddleafter"), expectedExit: 0, tier: .external),
+        Case(id: "ext.pipeline-stdout",
+             script: "printf bytes | cat",
+             expect: .exact("bytes"), expectedExit: 0, tier: .external),
         Case(id: "ext.eval-read-then-external",
              script: "printf 'a\\nb\\n' > \"$SHELLTEST_TMP/i\"; eval 'read h; cat' < \"$SHELLTEST_TMP/i\" > \"$SHELLTEST_TMP/o\"; read l < \"$SHELLTEST_TMP/o\"; echo \"[$l]\"",
-             expect: .exact("[b]\n"), xfail: true, tier: .external),
+             expect: .exact("[b]\n"), expectedExit: 0, tier: .external),
         Case(id: "ext.eval-pipeline-stdin",
              script: "printf 'abc' > \"$SHELLTEST_TMP/i\"; eval 'cat | wc -c' < \"$SHELLTEST_TMP/i\" > \"$SHELLTEST_TMP/o\"; read n < \"$SHELLTEST_TMP/o\"; echo \"[$n]\"",
-             expect: .exact("[3]\n"), xfail: true, tier: .external),
+             expect: .exact("[3]\n"), expectedExit: 0, tier: .external),
         Case(id: "ext.capture-basic",
              script: "x=$(ls /); echo \"len:${#x}\"",
              expect: .contains("len:"), expectedExit: 0, tier: .external),
@@ -796,7 +766,7 @@ nonisolated enum ShellConformanceTest {
              expect: .exact("[one two][base][]\n"), expectedExit: 0, tier: .external),
         Case(id: "ext.background-assignment-env",
              script: "FOO_BGTEST=xyz123 env & wait",
-             expect: .contains("xyz123"),
+             expect: .contains("FOO_BGTEST=xyz123\n"), expectedExit: 0,
              tier: .external),
         Case(id: "git-checkout.deleted-file-from-index",
              script: #"""

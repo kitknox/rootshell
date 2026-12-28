@@ -18,7 +18,7 @@ nonisolated enum CompletionQuoting {
         "{", "}", "[", "]", "?", "*", "#",
     ]
 
-    private static let doubleQuotedSpecials: Set<Unicode.Scalar> = ["$", "`", "\\", "\""]
+    static let doubleQuotedSpecials: Set<Unicode.Scalar> = ["$", "`", "\\", "\""]
 
     /// Backslash-escapes characters that are special outside quotes.
     static func escapeUnquoted(_ name: String) -> String {
@@ -57,11 +57,12 @@ nonisolated enum CompletionQuoting {
         return result
     }
 
-    /// Whether a name can be offered as a completion. Names containing a
-    /// control character (C0, DEL or C1) are not: no escape makes a newline
-    /// safe in the line buffer, since backslash-newline is a line continuation,
-    /// and the completion list prints names to the terminal as they are.
+    /// Control characters can affect the line buffer and terminal display.
+    /// ShellTokenizer also reserves U+E001…U+E006 for quotes and field
+    /// expansion. Even quoted words cannot represent those scalars literally.
     static func isInsertable(_ name: String) -> Bool {
-        !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
+        !name.unicodeScalars.contains {
+            $0.properties.generalCategory == .control || (0xE001...0xE006).contains($0.value)
+        }
     }
 }

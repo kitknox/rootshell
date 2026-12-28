@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		47916E570000000000000010 /* ios_system in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, ); productRef = 47IOS0012FA00000AABB0001 /* ios_system */; };
 		06402925345B9813ECE3B11E /* Debug-AppStore.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 47511ACC2EDF598900696C18 /* Debug-AppStore.xcconfig */; };
 		06641C55E10A388BA59C6B87 /* AppIconRadicalSolarizedLight.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A1000B2F9D0BCD009B5D30 /* AppIconRadicalSolarizedLight.icon */; };
 		0668A4F421BC22AFA165E265 /* GhosttyKitStandalone in Frameworks */ = {isa = PBXBuildFile; productRef = 417549D6E2D63FC56F6548A4 /* GhosttyKitStandalone */; };
@@ -153,6 +154,7 @@
 		47AC7E57000000000000E6A1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */; };
 		47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */; };
 		47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */; };
+		47AC7E57000000000000EEA1 /* rootshell/Core/Security/AppIdentifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000EEB1 /* rootshell/Core/Security/AppIdentifiers.swift */; };
 		47AC7E57000000000000F7A1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */; };
 		47AC7E57000000000000F7A2 /* rootshell/Features/Effects/Weather/Model/WeatherConditionMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7B2 /* rootshell/Features/Effects/Weather/Model/WeatherConditionMapping.swift */; };
 		47AC7E57000000000000F7A3 /* rootshell/Features/Effects/Weather/Model/WeatherFetchPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7B3 /* rootshell/Features/Effects/Weather/Model/WeatherFetchPolicy.swift */; };
@@ -456,6 +458,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		47916E570000000000000013 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 47D8B23A2ECAAE7F00CA99EC /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 47D8B2412ECAAE7F00CA99EC;
+			remoteInfo = rootshell;
+		};
 		19124321126652FBF59567CE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 47D8B23A2ECAAE7F00CA99EC /* Project object */;
@@ -761,7 +770,9 @@
 		47ABC1182FF50000AABB0018 /* HelperTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = HelperTests.xcconfig; sourceTree = "<group>"; };
 		47AC7E570000000000000010 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalCorrectionContext.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E570000000000000011 /* AppTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppTests.xcconfig; sourceTree = "<group>"; };
+		47916E570000000000000011 /* ShellTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShellTests.xcconfig; sourceTree = "<group>"; };
 		47AC7E570000000000000012 /* rootshellTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = rootshellTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		47916E570000000000000012 /* rootshellShellTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = rootshellShellTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		47AC7E5700000000000000B1 /* rootshell/Features/Herdr/HerdrVersionRequirement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrVersionRequirement.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E5700000000000000B2 /* rootshell/Features/Herdr/HerdrGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrGeometry.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E5700000000000000B3 /* rootshell/Features/Herdr/HerdrControlProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrControlProtocol.swift; sourceTree = SOURCE_ROOT; };
@@ -807,6 +818,7 @@
 		47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/ProxyJumpSpec.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHHostResolution.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHConfigParser.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000EEB1 /* rootshell/Core/Security/AppIdentifiers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Security/AppIdentifiers.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F7B1 /* rootshell/Features/Effects/Weather/Model/LightningSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Model/LightningSchedule.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F7B2 /* rootshell/Features/Effects/Weather/Model/WeatherConditionMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Model/WeatherConditionMapping.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F7B3 /* rootshell/Features/Effects/Weather/Model/WeatherFetchPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Model/WeatherFetchPolicy.swift; sourceTree = SOURCE_ROOT; };
@@ -1162,6 +1174,11 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		47916E570000000000000020 /* rootshellShellTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = rootshellShellTests;
+			sourceTree = "<group>";
+		};
 		473118C02FFC2B1500FB3C83 /* rootshellvpn */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -1256,6 +1273,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		47916E570000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				47916E570000000000000010 /* ios_system in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2E9213D623394D5239FD4075 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -1453,6 +1478,7 @@
 			children = (
 				47511AC92EDF598900696C18 /* AppStore.xcconfig */,
 				47AC7E570000000000000011 /* AppTests.xcconfig */,
+				47916E570000000000000011 /* ShellTests.xcconfig */,
 				47511ACA2EDF598900696C18 /* Base.xcconfig */,
 				47C100032F990000BBCC0003 /* China.xcconfig */,
 				47511ACB2EDF598900696C18 /* Debug.xcconfig */,
@@ -1533,6 +1559,7 @@
 				473118C02FFC2B1500FB3C83 /* rootshellvpn */,
 				473118CE2FFC2B1600FB3C83 /* rootshellvpnTests */,
 				47AC7E570000000000000020 /* rootshellTests */,
+				47916E570000000000000020 /* rootshellShellTests */,
 				473118D82FFC2B1700FB3C83 /* rootshellvpnUITests */,
 				473118FF2FFC2B4D00FB3C83 /* tunnel */,
 				47D8B26C2ECABBD200CA99EC /* Frameworks */,
@@ -1559,6 +1586,7 @@
 				473118CB2FFC2B1600FB3C83 /* rootshellvpnTests.xctest */,
 				473118D52FFC2B1600FB3C83 /* rootshellvpnUITests.xctest */,
 				47AC7E570000000000000012 /* rootshellTests.xctest */,
+				47916E570000000000000012 /* rootshellShellTests.xctest */,
 				473118FC2FFC2B4D00FB3C83 /* com.kk2.rootshellvpn.tunnel.systemextension */,
 				DD1249A5776E91521A4BEA8A /* rootshell.app */,
 			);
@@ -1666,6 +1694,7 @@
 				149DA211D091C6B995E80203 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift */,
 				47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */,
 				47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */,
+				47AC7E57000000000000EEB1 /* rootshell/Core/Security/AppIdentifiers.swift */,
 				47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */,
 				47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */,
 				47AF04870000000000000B01 /* rootshell/Core/Terminal/PaneCloseConfirmationPolicy.swift */,
@@ -1798,6 +1827,30 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		47916E570000000000000040 /* rootshellShellTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 47916E570000000000000050 /* Build configuration list for PBXNativeTarget "rootshellShellTests" */;
+			buildPhases = (
+				47916E570000000000000030 /* Sources */,
+				47916E570000000000000031 /* Frameworks */,
+				47916E570000000000000032 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				47916E570000000000000041 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				47916E570000000000000020 /* rootshellShellTests */,
+			);
+			name = rootshellShellTests;
+			packageProductDependencies = (
+				47IOS0012FA00000AABB0001 /* ios_system */,
+			);
+			productName = rootshellShellTests;
+			productReference = 47916E570000000000000012 /* rootshellShellTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		473118BE2FFC2B1500FB3C83 /* rootshellvpn */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 473118F52FFC2B1700FB3C83 /* Build configuration list for PBXNativeTarget "rootshellvpn" */;
@@ -2219,6 +2272,10 @@
 				LastSwiftUpdateCheck = 2650;
 				LastUpgradeCheck = 2610;
 				TargetAttributes = {
+					47916E570000000000000040 = {
+						CreatedOnToolsVersion = 26.5;
+						TestTargetID = 47D8B2412ECAAE7F00CA99EC;
+					};
 					473118BE2FFC2B1500FB3C83 = {
 						CreatedOnToolsVersion = 26.5;
 					};
@@ -2344,6 +2401,7 @@
 				47ABC1012FF50000AABB0001 /* rootshell-helperTests */,
 				47D8B2412ECAAE7F00CA99EC /* rootshell */,
 				47AC7E570000000000000040 /* rootshellTests */,
+				47916E570000000000000040 /* rootshellShellTests */,
 				47LA00012F360000AABB0001 /* SessionActivityWidgetExtension */,
 				47PSH0012F900000AABB0001 /* PushNotificationService */,
 				47VPN0102F460000BBCC0010 /* VPNTunnelExtension */,
@@ -2359,6 +2417,13 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		47916E570000000000000032 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		473118BD2FFC2B1500FB3C83 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -2701,6 +2766,13 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		47916E570000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		473118BB2FFC2B1500FB3C83 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -2854,6 +2926,7 @@
 				149DA211D091C6B995E80103 /* rootshell/Features/QuickConnect/QuickConnectSuggestion.swift in Sources */,
 				47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */,
 				47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */,
+				47AC7E57000000000000EEA1 /* rootshell/Core/Security/AppIdentifiers.swift in Sources */,
 				47AC7E57000000000000F8A1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift in Sources */,
 				47AC7E57000000000000F9A1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift in Sources */,
 				47AF04870000000000000A01 /* rootshell/Core/Terminal/PaneCloseConfirmationPolicy.swift in Sources */,
@@ -3023,6 +3096,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		47916E570000000000000041 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 47D8B2412ECAAE7F00CA99EC /* rootshell */;
+			targetProxy = 47916E570000000000000013 /* PBXContainerItemProxy */;
+		};
 		07A4DB38C97B6F3C08294890 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = SessionActivityWidgetExtension;
@@ -3135,6 +3213,62 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		47916E570000000000000061 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		47916E570000000000000062 /* DebugStandalone */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = DebugStandalone;
+		};
+		47916E570000000000000063 /* DebugAppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = DebugAppStore;
+		};
+		47916E570000000000000064 /* DebugChina */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = DebugChina;
+		};
+		47916E570000000000000065 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		47916E570000000000000066 /* ReleaseStandalone */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = ReleaseStandalone;
+		};
+		47916E570000000000000067 /* ReleaseAppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = ReleaseAppStore;
+		};
+		47916E570000000000000068 /* ReleaseChina */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 47916E570000000000000011 /* ShellTests.xcconfig */;
+			buildSettings = {
+			};
+			name = ReleaseChina;
+		};
 		1938A32A6E5F72DBB95BC086 /* DebugChina */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 47C100012F990000BBCC0001 /* Debug-China.xcconfig */;
@@ -7255,6 +7389,21 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		47916E570000000000000050 /* Build configuration list for PBXNativeTarget "rootshellShellTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				47916E570000000000000061 /* Debug */,
+				47916E570000000000000062 /* DebugStandalone */,
+				47916E570000000000000063 /* DebugAppStore */,
+				47916E570000000000000064 /* DebugChina */,
+				47916E570000000000000065 /* Release */,
+				47916E570000000000000066 /* ReleaseStandalone */,
+				47916E570000000000000067 /* ReleaseAppStore */,
+				47916E570000000000000068 /* ReleaseChina */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		473118F52FFC2B1700FB3C83 /* Build configuration list for PBXNativeTarget "rootshellvpn" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

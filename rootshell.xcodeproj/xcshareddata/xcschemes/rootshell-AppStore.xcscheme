@@ -38,6 +38,17 @@
       </MacroExpansion>
       <Testables>
          <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "47916E570000000000000040"
+               BuildableName = "rootshellShellTests.xctest"
+               BlueprintName = "rootshellShellTests"
+               ReferencedContainer = "container:rootshell.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
