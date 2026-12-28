@@ -517,6 +517,116 @@ final class HerdrCoreOutlineTests: XCTestCase {
         XCTAssertEqual(summary(open), ["api[tb1: t1 t2]", "web · box[box/tb3: box/t2]"])
     }
 
+    func testHidingBackgroundTerminalsKeepsPlacedAndOpenOnes() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", tabs: [("tb1", ["t1"]), ("tb2", ["t4"])]))
+        let list = rows([
+            try terminal("t1"), try terminal("t2", parent: "t1", created: 2), try terminal("t3", parent: "t2", created: 3),
+            try terminal("t4", parent: "t2", created: 4), try terminal("t5", labels: ["herdr.space": "sp1"], parent: "t2", created: 5),
+            // Its parent ended, so nothing listed leads to it.
+            try terminal("t6", parent: "t9", created: 6), try terminal("t7", parent: "t6", created: 7),
+        ])
+        let outline = topology.outline(rows: list, includeBackground: false)
+        XCTAssertEqual(summary(outline), ["app[tb1: t1, tb2: t4, adopt:tb:t5: t5]"])
+        XCTAssertEqual(outline.loose, [.init(address: "t6", depth: 0)])
+        XCTAssertEqual(outline.liveAddresses, ["t1", "t4", "t5", "t6"])
+
+        let open = topology.outline(rows: list, includeBackground: false, keeping: ["t3"])
+        let tab = try XCTUnwrap(open.spaces.first?.tabs.first)
+        XCTAssertEqual(tab.entries, [.init(address: "t1", depth: 0), .init(address: "t3", depth: 1)])
+    }
+
+    func testHidingBackgroundTerminalsKeepsHelpersOfEndedOnes() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        let list = rows([
+            try terminal("t1", state: "finished"), try terminal("t2", parent: "t1", created: 2),
+            try terminal("t3", parent: "t2", created: 3),
+        ], finished: true)
+        XCTAssertEqual(topology.outline(rows: list, includeBackground: false).addresses, ["t1", "t2"])
+    }
+
+    func testSnapshotStatusChangesUseReplacementVisibility() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        let parent = try terminal("t1")
+        var helper = try terminal("t2", parent: "t1")
+        var store = HerdrCoreTerminalStore()
+        store.reset(seq: 1, terminals: [parent, helper])
+        let before = store
+
+        // Losing the parent reveals a blocked helper. A new terminal is not a change.
+        helper.status = .init(state: "blocked")
+        var new = try terminal("t3")
+        new.status = .init(state: "done")
+        store.apply(.missed(seq: 2, terminals: [helper, new]))
+        let visible = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+        XCTAssertEqual(visible.statusChanges(from: before, to: store), ["t2"])
+
+        // Restoring the parent hides the next change unless helpers are shown.
+        let orphaned = store
+        helper.status = .init(state: "done")
+        store.apply(.missed(seq: 3, terminals: [parent, helper, new]))
+        let list = store.rows(includeFinished: false)
+        XCTAssertEqual(topology.outline(rows: list, includeBackground: false).statusChanges(from: orphaned, to: store), [])
+        XCTAssertEqual(topology.outline(rows: list, includeBackground: true).statusChanges(from: orphaned, to: store), ["t2"])
+    }
+
+    func testHelperStaysVisibleWhileParentAwaitsRestart() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        var parent = try terminal("t1")
+        let helper = try terminal("t2", parent: "t1")
+        func listed() -> [String] {
+            topology.outline(rows: rows([parent, helper]), includeBackground: false).addresses
+        }
+        parent.pid = nil
+        parent.reason = "lost"
+        XCTAssertEqual(listed(), ["t1", "t2"])
+        parent.pid = 42
+        parent.reason = nil
+        XCTAssertEqual(listed(), ["t1"])
+    }
+
+    func testUnconfirmedLayoutsKeepPlacementButDoNotHideHelpers() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", tabs: [("tb1", ["t1"])]))
+        topology.documents["box"] = try document("")
+        let list = rows([try terminal("t1"), try terminal("t2", parent: "t1"),
+                         try terminal("box/t1"), try terminal("box/t2", parent: "t1")])
+        func outline() -> HerdrCoreOutline { topology.outline(rows: list, includeBackground: false) }
+        XCTAssertEqual(Set(outline().addresses), ["t1", "box/t1"])
+
+        topology.unconfirmed.insert("box")
+        XCTAssertEqual(Set(outline().addresses), ["t1", "box/t1", "box/t2"])
+        topology.unconfirmed = Set(topology.documents.keys)
+        XCTAssertEqual(summary(outline()), ["app[tb1: t1 t2]"])
+        topology.received(.init(value: nil), on: "box")
+        XCTAssertEqual(Set(outline().addresses), ["t1", "t2", "box/t1", "box/t2"])
+        topology.received(.init(value: nil), on: nil)
+        XCTAssertEqual(Set(outline().addresses), ["t1", "box/t1"])
+    }
+
+    func testHidingBackgroundTerminalsWaitsForTheLayouts() throws {
+        var topology = HerdrCoreTopology()
+        let list = rows([
+            try terminal("t1"), try terminal("t2", parent: "t1", created: 2),
+            try terminal("box/t1", created: 3), try terminal("box/t2", parent: "t1", created: 4),
+        ])
+        func listed() -> Set<String> { Set(topology.outline(rows: list, includeBackground: false).addresses) }
+        XCTAssertEqual(listed(), ["t1", "t2", "box/t1", "box/t2"])
+
+        // This core's layout can hold another machine's terminal.
+        topology.documents["box"] = try document("")
+        XCTAssertEqual(listed(), ["t1", "t2", "box/t1", "box/t2"])
+
+        topology.documents = [nil: try document("")]
+        XCTAssertEqual(listed(), ["t1", "box/t1", "box/t2"])
+
+        topology.documents["box"] = try document("")
+        XCTAssertEqual(listed(), ["t1", "box/t1"])
+    }
+
     // MARK: New terminals and names
 
     func testTerminalIdentityRejectsReusedAddressesAndMissingMachineIDs() throws {

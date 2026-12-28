@@ -1058,6 +1058,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["control mode", "gateway", "attach"]),
             row("mux-herdr-core-machines", String(localized: "Show Other Machines"), in: .multiplexerHerdrCore, icon: "server.rack",
                 keywords: ["machines", "remote", "spaces", "hide"]),
+            row("mux-herdr-core-background", String(localized: "Show Background Terminals"), in: .multiplexerHerdrCore, icon: "square.stack.3d.down.right",
+                keywords: ["agent", "helpers", "hide"]),
             row("mux-auto-hide-rex-server", String(localized: "Auto-hide Server Tab"), in: .multiplexerRex, icon: "eye.slash",
                 keywords: ["server", "status", "gateway"]),
             row("mux-rex-remote-control", String(localized: "Remote Control"), in: .multiplexerRex, icon: "dot.radiowaves.left.and.right",

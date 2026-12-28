@@ -410,6 +410,7 @@ enum QuickSettingsCatalog {
             toggle(Settings.Multiplexer.herdrSessionDiscovery),
             toggle(Settings.Multiplexer.herdrCoreSessionDiscovery),
             toggle(Settings.Multiplexer.herdrCoreShowMachines),
+            toggle(Settings.Multiplexer.herdrCoreShowBackground),
             toggle(Settings.Multiplexer.zmxSessionDiscovery),
             toggle(Settings.Multiplexer.rexSessionDiscovery),
             toggle(Settings.Multiplexer.rexRemoteControl),

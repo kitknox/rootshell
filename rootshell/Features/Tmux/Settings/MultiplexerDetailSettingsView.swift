@@ -153,6 +153,13 @@ struct MultiplexerDetailSettingsView: View {
                         icon: "server.rack"
                     )
                     .themedRow()
+                    SettingDescribedToggle(
+                        Settings.Multiplexer.herdrCoreShowBackground,
+                        title: "Show Background Terminals",
+                        description: "Show terminals started by another running terminal, such as agent helpers, when they have no tab in Herdr.",
+                        icon: "square.stack.3d.down.right"
+                    )
+                    .themedRow()
                 } header: {
                     Text("Terminals")
                 } footer: {

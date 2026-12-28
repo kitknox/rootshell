@@ -107,6 +107,7 @@ final class HerdrCoreController {
         didSet { refreshRows() }
     }
     private var showMachines: Bool { SettingsStore.shared.value(Settings.Multiplexer.herdrCoreShowMachines) }
+    private var showBackground: Bool { SettingsStore.shared.value(Settings.Multiplexer.herdrCoreShowBackground) }
     var lastActionError: String? {
         didSet { failedLaunchTarget = nil }
     }
@@ -288,7 +289,8 @@ final class HerdrCoreController {
             forName: .settingsDidChange, object: nil, queue: .main
         ) { note in
             let keys = note.userInfo?[SettingsChange.userInfoKeys] as? [String] ?? []
-            guard keys.contains(Settings.Multiplexer.herdrCoreShowMachines.name) else { return }
+            guard keys.contains(Settings.Multiplexer.herdrCoreShowMachines.name)
+                  || keys.contains(Settings.Multiplexer.herdrCoreShowBackground.name) else { return }
             MainActor.assumeIsolated {
                 for controller in all { controller.refreshRows() }
             }
@@ -393,6 +395,7 @@ final class HerdrCoreController {
             readingDocuments.removeAll()
             staleDocuments.removeAll()
             failedDocuments.removeAll()
+            topology.unconfirmed = Set(topology.documents.keys)
             refreshRows()
             readDocument(on: nil)
             readMachineDocuments()
@@ -531,7 +534,8 @@ final class HerdrCoreController {
     // MARK: - Events
 
     private func handle(_ notification: HerdrCore.Notification) {
-        let previousStates = Dictionary(uniqueKeysWithValues: store.terminals.map { ($0.key, $0.value.status?.state) })
+        var previous: HerdrCoreTerminalStore?
+        if case .missed = notification { previous = store }
         let effect = store.apply(notification)
         switch effect {
         case .none:
@@ -554,14 +558,12 @@ final class HerdrCoreController {
             }
         case .removed(let address):
             sessions[address]?.endedRemotely()
-        case .statusChanged(let address, let previous):
-            noteStatusChange(address: address, previous: previous)
+        case .statusChanged(let address, _):
+            refreshRows()
+            if outline.addresses.contains(address) { noteStatusChange(address: address) }
+            return
         case .reset:
             refreshPrograms()
-            // Only terminals known before the snapshot can have changed.
-            for (address, previous) in previousStates where store.terminals[address]?.status?.state != previous {
-                noteStatusChange(address: address, previous: previous)
-            }
             // A snapshot replaces events that may have ended or restarted a
             // terminal with an open tab.
             for (address, session) in sessions {
@@ -607,6 +609,11 @@ final class HerdrCoreController {
             }
         }
         refreshRows()
+        if let previous {
+            for address in outline.statusChanges(from: previous, to: store) {
+                noteStatusChange(address: address)
+            }
+        }
     }
 
     private func refreshPrograms() {
@@ -731,12 +738,13 @@ final class HerdrCoreController {
                        failed.placement(readingMachines: false, reading: [], failed: self.failedDocuments) == .ready {
                         self.lastActionError = nil
                     }
-                    self.refreshOutline()
                 } else {
                     // Keep the last layout on screen, but don't launch into
                     // an unconfirmed layout.
                     self.failedDocuments.insert(machine)
+                    self.topology.unconfirmed.insert(machine)
                 }
+                self.refreshOutline()
             }
             if self.staleDocuments.remove(machine) != nil { self.readDocument(on: machine) }
             self.resumePendingLaunches()
@@ -744,7 +752,7 @@ final class HerdrCoreController {
     }
 
     private func refreshOutline() {
-        let next = topology.outline(rows: rows)
+        let next = topology.outline(rows: rows, includeBackground: showBackground, keeping: openAddresses)
         guard next != outline else { return }
         selectedAddress = next.selection(keeping: selectedAddress, from: outline)
         outline = next
@@ -1362,9 +1370,9 @@ final class HerdrCoreController {
     /// stream); the rest notify from here, on each change into a state the
     /// policy covers, if they are listed. Callers skip records first seen in
     /// a snapshot.
-    private func noteStatusChange(address: String, previous: String?) {
-        guard let terminal = store.terminals[address], let state = terminal.status?.state,
-              state != previous, sessions[address] == nil, outline.addresses.contains(address) else { return }
+    private func noteStatusChange(address: String) {
+        guard sessions[address] == nil, let terminal = store.terminals[address],
+              let state = terminal.status?.state else { return }
         let status: AgentAttentionStatus = switch state {
         case "blocked": .blocked
         case "done": .done
