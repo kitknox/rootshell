@@ -25,6 +25,9 @@ enum GitShow: GitWorkingDirectorySubcommand {
         """
     }
 
+    /// Matches git's default `core.maxTreeDepth`.
+    private static let maxTagDepth = 2048
+
     private static let options = GitOptions(GitDiffOptions.optionSpec + [
         "oneline", "pretty=?", "format=", "abbrev-commit", "no-abbrev-commit", "abbrev=?",
         "decorate=?", "no-decorate", "date=", "q|quiet", "m", "c", "cc", "first-parent",
@@ -85,16 +88,33 @@ enum GitShow: GitWorkingDirectorySubcommand {
         let prefix = GitPathspec.prefix(repo: repo, workingDirectory: workingDirectory)
 
         var out = GitOutput(write: output)
-        for (index, spec) in specs.enumerated() {
+        var progress = Progress()
+        for spec in specs {
             let object = try GitRevisions.object(repo: repo, normalized(spec, prefix: prefix))
             defer { git_object_free(object) }
-            if index > 0, !(formatter.isOneLine && git_object_type(object) == GIT_OBJECT_COMMIT) { out.line() }
             try show(repo: repo, object: object, spec: spec, formatter: formatter, diffFormat: diffFormat,
                      pathspecs: pathspecs, showMergeDiff: parsed.has("m") || parsed.has("first-parent"),
-                     cols: cols, out: &out, output: output)
+                     cols: cols, progress: &progress, out: &out, output: output)
         }
+        if progress.lineOpen, GitDiagnostics.isTerminal { out.line() }
         out.flush()
         return 0
+    }
+
+    /// What earlier objects printed, which decides the separators and the
+    /// commits to skip.
+    private struct Progress {
+        var shownCommits: Set<String> = []
+        var shownOne = false
+        /// A `format:` commit ended without a line break.
+        var lineOpen = false
+
+        /// Starts a tag or tree, which always gets a line break before it.
+        mutating func beginObject(_ out: inout GitOutput) {
+            if shownOne { out.line() }
+            shownOne = true
+            lineOpen = false
+        }
     }
 
     private static func absolute(_ path: String, _ workingDirectory: String?) -> String {
@@ -125,54 +145,90 @@ enum GitShow: GitWorkingDirectorySubcommand {
         return git_revparse_single(&object, repo, normalized(spec, prefix: prefix)) == 0
     }
 
+    private static func showTag(_ object: OpaquePointer, spec: String, formatter: GitCommitFormatter,
+                                out: inout GitOutput) {
+        out.line(GitStyle.fg(GitStyle.hash, "tag \(git_tag_name(object).map { String(cString: $0) } ?? spec)"))
+        if let tagger = git_tag_tagger(object)?.pointee {
+            let name = tagger.name.map { String(cString: $0) } ?? ""
+            let email = tagger.email.map { String(cString: $0) } ?? ""
+            let date = GitDate.format(tagger.when, style: formatter.dateStyle)
+            switch formatter.layout {
+            case .oneline:
+                break
+            case .medium:
+                out.line("Tagger: \(name) <\(email)>")
+                out.line("Date:   \(date)")
+            case .fuller:
+                out.line("Tagger:     \(name) <\(email)>")
+                out.line("TaggerDate: \(date)")
+            case .short, .full, .raw, .custom:
+                out.line("Tagger: \(name) <\(email)>")
+            }
+        }
+        out.line()
+        var message = git_tag_message(object).map { String(cString: $0) } ?? ""
+        while message.hasSuffix("\n") { message.removeLast() }
+        for line in message.components(separatedBy: "\n") { out.line(line) }
+    }
+
     private static func show(repo: OpaquePointer, object: OpaquePointer, spec: String,
                              formatter: GitCommitFormatter, diffFormat: GitDiffOptions, pathspecs: [String],
-                             showMergeDiff: Bool, cols: UInt16, out: inout GitOutput,
-                             output: @escaping @Sendable (String) -> Void) throws {
+                             showMergeDiff: Bool, cols: UInt16, progress: inout Progress,
+                             out: inout GitOutput, output: @escaping @Sendable (String) -> Void) throws {
+        // Tags can point at tags, and a cloned chain can be any length.
+        var object = object
+        var ownedTarget: OpaquePointer?
+        defer { git_object_free(ownedTarget) }
+        var depth = 0
+        while git_object_type(object) == GIT_OBJECT_TAG {
+            guard depth < maxTagDepth else {
+                throw GitError.invalidArguments("tag '\(spec)' is nested more than \(maxTagDepth) levels deep")
+            }
+            depth += 1
+            progress.beginObject(&out)
+            showTag(object, spec: spec, formatter: formatter, out: &out)
+            out.flush()
+            if GitDiagnostics.isOutputClosed { return }
+
+            var target: OpaquePointer?
+            try lg2Check(git_tag_target(&target, object), "failed to read tag target")
+            guard let target else { return }
+            git_object_free(ownedTarget)
+            ownedTarget = target
+            object = target
+        }
+
         switch git_object_type(object) {
         case GIT_OBJECT_COMMIT:
+            guard progress.shownCommits.insert(oidFullString(git_object_id(object))).inserted else { return }
             // With paths, a commit that leaves them alone is not shown at all.
             if !pathspecs.isEmpty, try !GitHistoryQuery.touches(repo: repo, commit: object, pathspecs: pathspecs) {
                 return
             }
-            let text = formatter.render(object)
             var separatorOnly = false
             if case .custom(_, let terminator) = formatter.layout { separatorOnly = !terminator }
-            out.line(text.replacingOccurrences(of: "\n", with: "\r\n"))
-            guard showMergeDiff || git_commit_parentcount(object) <= 1 else {
-                if !formatter.isOneLine && !formatter.isCustom && !diffFormat.suppressed { out.line() }
-                return
-            }
-            let diffText = try GitOutput.capture(stripStyle: false) { scratch in
+            if progress.shownOne, separatorOnly || !(formatter.isOneLine || formatter.isCustom) { out.line() }
+            progress.shownOne = true
+            out.raw(formatter.render(object).replacingOccurrences(of: "\n", with: "\r\n"))
+            progress.lineOpen = separatorOnly
+            if !separatorOnly { out.line() }
+            // Without a combined diff, a merge shows only its summary formats,
+            // against the first parent.
+            var diffFormat = diffFormat
+            let isPlainMerge = !showMergeDiff && git_commit_parentcount(object) > 1
+            if isPlainMerge { diffFormat.parts.removeAll { ![.stat, .shortstat, .numstat, .summary].contains($0) } }
+            let diffText = isPlainMerge && diffFormat.parts.isEmpty ? "" : try GitOutput.capture(stripStyle: false) { scratch in
                 try GitLog.writeDiff(repo: repo, commit: object, format: diffFormat, pathspecs: pathspecs,
                                      cols: cols, to: &scratch)
             }
-            guard !diffText.isEmpty else { return }
-            if !formatter.isOneLine && !separatorOnly { out.line() }
+            if isPlainMerge ? !diffFormat.suppressed : !diffText.isEmpty && !formatter.isOneLine {
+                out.line()
+                progress.lineOpen = false
+            }
             out.raw(diffText.replacingOccurrences(of: "\n", with: "\r\n"))
 
-        case GIT_OBJECT_TAG:
-            out.line(GitStyle.fg(GitStyle.hash, "tag \(git_tag_name(object).map { String(cString: $0) } ?? spec)"))
-            if let tagger = git_tag_tagger(object)?.pointee {
-                let name = tagger.name.map { String(cString: $0) } ?? ""
-                let email = tagger.email.map { String(cString: $0) } ?? ""
-                out.line("Tagger: \(name) <\(email)>")
-                out.line("Date:   \(GitDate.format(tagger.when, style: formatter.dateStyle))")
-            }
-            out.line()
-            var message = git_tag_message(object).map { String(cString: $0) } ?? ""
-            while message.hasSuffix("\n") { message.removeLast() }
-            for line in message.components(separatedBy: "\n") { out.line(line) }
-            out.line()
-            var target: OpaquePointer?
-            try lg2Check(git_tag_target(&target, object), "failed to read tag target")
-            defer { git_object_free(target) }
-            if let target {
-                try show(repo: repo, object: target, spec: spec, formatter: formatter, diffFormat: diffFormat,
-                         pathspecs: pathspecs, showMergeDiff: showMergeDiff, cols: cols, out: &out, output: output)
-            }
-
         case GIT_OBJECT_TREE:
+            progress.beginObject(&out)
             out.line(GitStyle.fg(GitStyle.hash, "tree \(spec)"))
             out.line()
             for index in 0..<git_tree_entrycount(object) {
@@ -182,6 +238,7 @@ enum GitShow: GitWorkingDirectorySubcommand {
             }
 
         case GIT_OBJECT_BLOB:
+            progress.lineOpen = false
             out.flush()
             let size = Int(git_blob_rawsize(object))
             GitDiagnostics.writeRaw(UnsafeRawBufferPointer(start: git_blob_rawcontent(object), count: size),
