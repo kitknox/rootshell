@@ -1537,7 +1537,7 @@ extension Ghostty {
         var herdrFallbackScroll = HerdrFallbackScroll()
 
         /// Last known mouse position for discrete scroll wheel events (Mac Catalyst)
-        var lastMousePosition: CGPoint = .zero
+        var lastMousePosition: CGPoint?
 
         // Keyboard/input state is owned by TerminalInputController. These
         // accessors keep the existing input and gesture code compiling while
@@ -3179,7 +3179,7 @@ extension Ghostty {
                 if state.capturesMouse {
                     state.mouse(kind: action == GHOSTTY_MOUSE_PRESS ? 0 : 1,
                                 button: button == GHOSTTY_MOUSE_RIGHT ? 1 : (button == GHOSTTY_MOUSE_MIDDLE ? 2 : 0),
-                                at: lastMousePosition)
+                                at: lastMousePosition ?? .zero)
                 } else if action == GHOSTTY_MOUSE_RELEASE { state.endDrag() }
                 return
             }
@@ -3200,7 +3200,7 @@ extension Ghostty {
             invalidateWritingAssistance()
             AgentAttentionCenter.shared.noteUserScrolling()
             if let state = herdrEndpointPane {
-                state.scroll(deltaX: CGFloat(deltaX), deltaY: CGFloat(deltaY), at: lastMousePosition)
+                state.scroll(deltaX: CGFloat(deltaX), deltaY: CGFloat(deltaY), at: lastMousePosition ?? .zero)
                 return
             }
             guard let surface = surface else { return }

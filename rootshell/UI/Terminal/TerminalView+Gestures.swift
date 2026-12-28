@@ -629,6 +629,12 @@ extension Ghostty.TerminalView {
 
     /// Handle two-finger tap for context menu in scroll mode
     @objc func handleTwoFingerTap(_ gesture: UITapGestureRecognizer) {
+        #if !targetEnvironment(macCatalyst)
+        if let cursor = trackpadCursor, cursor.isShowing {
+            if cursor.covers(gesture) { cursor.rightClick() }
+            return
+        }
+        #endif
         guard !isMouseCaptured || isTouchScrollMode else { return }
         presentTransientEditMenu(at: gesture.location(in: self), fullContextMenu: true)
     }
@@ -3545,11 +3551,12 @@ final class KeyboardBoundaryGesture: UIGestureRecognizer {
             partner.partner = nil
             self.partner = nil
         } else if let firstLift {
+            let center = terminal.convert(CGPoint(x: (firstLift.x + point.x) / 2, y: (firstLift.y + point.y) / 2),
+                                          from: terminal.window)
             if let cursor = terminal.trackpadCursor, cursor.isShowing {
-                cursor.rightClick()
+                if terminal.bounds.contains(center) { cursor.rightClick() }
             } else if terminal.navigationGestures.menu.isEnabled {
-                let center = CGPoint(x: (firstLift.x + point.x) / 2, y: (firstLift.y + point.y) / 2)
-                terminal.presentTransientEditMenu(at: terminal.convert(center, from: terminal.window), fullContextMenu: true)
+                terminal.presentTransientEditMenu(at: center, fullContextMenu: true)
             }
         }
     }
@@ -3632,17 +3639,22 @@ final class TerminalNavigationGestures {
         menu.require(toFail: pinch)
     }
 
-    func update(scrollMode: Bool) {
+    /// `trackpadCursor`: one finger belongs to the cursor, so swipes take two
+    /// and the two-finger tap is its right click.
+    func update(scrollMode: Bool, trackpadCursor: Bool = false) {
         let bindings = SwipeGestureManager.shared.activeTouchBindings
-        let discrete = scrollMode && bindings.contains { !$0.isDisabled && !$0.drivesAppTabSwipe }
+        let discrete = trackpadCursor
+            || (scrollMode && bindings.contains { !$0.isDisabled && !$0.drivesAppTabSwipe })
+        left.numberOfTouchesRequired = trackpadCursor ? 2 : 1
+        right.numberOfTouchesRequired = trackpadCursor ? 2 : 1
         left.isEnabled = discrete
         right.isEnabled = discrete
-        tabPan.isEnabled = scrollMode && bindings.contains { $0.drivesAppTabSwipe }
-        menu.isEnabled = scrollMode
+        tabPan.isEnabled = scrollMode && !trackpadCursor && bindings.contains { $0.drivesAppTabSwipe }
+        menu.isEnabled = scrollMode || trackpadCursor
         pinch.isEnabled = scrollMode
         let duration = TwoFingerLongPressSetting.storedDuration()
         newTab.minimumPressDuration = max(duration, 0.1)
-        newTab.isEnabled = scrollMode && duration > 0
+        newTab.isEnabled = scrollMode && !trackpadCursor && duration > 0
     }
 }
 
@@ -3833,6 +3845,12 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         if gestureRecognizer === navigation.left || gestureRecognizer === navigation.right {
             let direction: SwipeDirection = gestureRecognizer === navigation.left ? .left : .right
             let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
+            #if !targetEnvironment(macCatalyst)
+            // The cursor's two-finger swipes run every binding, tab switching included.
+            if let cursor = trackpadCursor, cursor.isShowing {
+                return !binding.isDisabled && cursor.covers(gestureRecognizer)
+            }
+            #endif
             return !binding.isDisabled && interactivePreset(for: binding) == nil
         }
 

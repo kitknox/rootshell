@@ -28,9 +28,15 @@ final class KeyboardScrollProxy: UIScrollView {
     let selectionPan = UIPanGestureRecognizer()
 
     func updateGestures(scrollMode: Bool) {
-        navigationGestures.update(scrollMode: scrollMode)
-        panGestureRecognizer.maximumNumberOfTouches = scrollMode ? 1 : 2
-        panGestureRecognizer.minimumNumberOfTouches = scrollMode ? 1 : 2
+        #if targetEnvironment(macCatalyst)
+        let cursor = false
+        #else
+        let cursor = trackpadCursor != nil
+        #endif
+        navigationGestures.update(scrollMode: scrollMode, trackpadCursor: cursor)
+        let fingers = scrollMode && !cursor ? 1 : 2
+        panGestureRecognizer.maximumNumberOfTouches = fingers
+        panGestureRecognizer.minimumNumberOfTouches = fingers
         appPan.minimumNumberOfTouches = panGestureRecognizer.minimumNumberOfTouches
         appPan.maximumNumberOfTouches = panGestureRecognizer.maximumNumberOfTouches
         selectionPress.isEnabled = scrollMode
@@ -43,6 +49,41 @@ final class KeyboardScrollProxy: UIScrollView {
         let location = convert(point, to: host)
         return location.x >= host.bounds.minX && location.x <= host.bounds.maxX
     }
+
+    #if !targetEnvironment(macCatalyst)
+    /// The pane's trackpad cursor while it shows. It owns fingers on the
+    /// shield just as it does on the terminal above.
+    private var trackpadCursor: TrackpadCursorController? {
+        guard let cursor = pane?.terminalView.trackpadCursor, cursor.isShowing else { return nil }
+        return cursor
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === appPan, let trackpadCursor,
+           !trackpadCursor.covers(appPan) || !trackpadCursor.allows(appPan) { return false }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let trackpadCursor else { return super.touchesBegan(touches, with: event) }
+        trackpadCursor.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let trackpadCursor else { return super.touchesMoved(touches, with: event) }
+        trackpadCursor.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let trackpadCursor else { return super.touchesEnded(touches, with: event) }
+        trackpadCursor.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let trackpadCursor else { return super.touchesCancelled(touches, with: event) }
+        trackpadCursor.touchesCancelled(touches, with: event)
+    }
+    #endif
 }
 
 extension Ghostty {
@@ -260,10 +301,18 @@ extension Ghostty {
     // The shared keyboard uncovers every bottom pane, including readers
     // whose scroll offset stays fixed. Only the covered track is inset.
     func updateScrollIndicator(visibleUnderlap: CGFloat) {
-        let bottom = TerminalScrollbarAvailabilityPolicy.indicatorBottomInset(
+        coveredUnderlap = TerminalScrollbarAvailabilityPolicy.indicatorBottomInset(
             underlap: bottomUnderlap, revealed: visibleUnderlap)
-        if scrollView.verticalScrollIndicatorInsets.bottom != bottom {
-            scrollView.verticalScrollIndicatorInsets.bottom = bottom
+    }
+
+    /// The part of `bottomUnderlap` the toolbar and keyboard still cover.
+    private(set) var coveredUnderlap: CGFloat = 0 {
+        didSet {
+            guard coveredUnderlap != oldValue else { return }
+            scrollView.verticalScrollIndicatorInsets.bottom = coveredUnderlap
+            #if !targetEnvironment(macCatalyst)
+            terminalView.trackpadCursor?.boundsDidChange()
+            #endif
         }
     }
 
@@ -2774,6 +2823,7 @@ extension Ghostty {
         proxy.scrollsToTop = false
         proxy.bounces = false
         proxy.alwaysBounceVertical = true
+        proxy.delaysContentTouches = false
         proxy.delegate = self
         // Selection handles are drawn in the app window, behind the keyboard
         // window's touch shield. Give an existing handle first claim on a pan.
@@ -2802,6 +2852,7 @@ extension Ghostty {
         #endif
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapKeyboardArea(_:)))
         tap.require(toFail: navigation.menu)
+        tap.delegate = self
         proxy.addGestureRecognizer(tap)
         return proxy
     }
@@ -4436,8 +4487,18 @@ extension Ghostty.TerminalScrollView: UIGestureRecognizerDelegate {
         if gestureRecognizer.view === terminalView {
             return !terminalView.isMouseCaptured && !terminalView.usesHerdrFallbackScrolling && canSlideInApp
         }
-        guard keyboardParked, ownsKeyboardScroll, let proxy = gestureRecognizer.view as? KeyboardScrollProxy else { return false }
         let point = touch.location(in: terminalView)
+        if gestureRecognizer is UITapGestureRecognizer {
+            #if !targetEnvironment(macCatalyst)
+            // The trackpad cursor owns fingers: it clicks at its pointer and returns the
+            // keyboard itself. Pencil and mouse still click where they point.
+            if touch.type == .direct, terminalView.trackpadCursor?.isShowing == true {
+                return !terminalView.bounds.contains(point)
+            }
+            #endif
+            return true
+        }
+        guard keyboardParked, ownsKeyboardScroll, let proxy = gestureRecognizer.view as? KeyboardScrollProxy else { return false }
         // The shield spans the split tree, but a selection must start in
         // the terminal that owns it, never on text in an adjacent session.
         guard terminalView.bounds.contains(point) else { return false }

@@ -174,9 +174,7 @@ extension Ghostty.TerminalView {
         AgentAttentionCenter.shared.noteUserScrolling()
 
         // Use last known mouse position or center of view
-        let scrollPosition = lastMousePosition != .zero
-            ? lastMousePosition
-            : CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+        let scrollPosition = lastMousePosition ?? CGPoint(x: bounds.width / 2, y: bounds.height / 2)
 
         if let state = herdrEndpointPane {
             state.scroll(deltaX: deltaX, deltaY: deltaY, at: scrollPosition)
@@ -309,8 +307,10 @@ extension Ghostty.TerminalView {
         case .began:
             interruptMomentumAnimation()
 
-            let location = gesture.location(in: self)
-            lastMousePosition = location
+            lastMousePosition = gesture.location(in: self)
+            #if !targetEnvironment(macCatalyst)
+            if let cursor = trackpadCursor, cursor.isShowing { lastMousePosition = cursor.pointerPosition }
+            #endif
             refreshNativeScrollActivity()
 
         case .changed:
