@@ -298,9 +298,10 @@ nonisolated extension Settings {
             "themeGradientBackdrop", default: false, group: .shaders,
             configKey: "theme-gradient-backdrop",
             title: String(localized: "Theme Gradient Backdrop", comment: "Setting title"))
-        static let effectInPaneGaps = SettingKey(
-            "backgroundEffectInPaneGaps", default: false, group: .shaders, policy: .localByDefault,
-            configKey: "background-effect-in-pane-gaps",
+        /// Relative to the cards; 0 leaves the gaps to the backdrop.
+        static let paneGapEffectStrength = SettingKey(
+            "backgroundEffectPaneGapStrength", default: 0.0, group: .shaders, policy: .localByDefault,
+            configKey: "background-effect-pane-gap-strength", range: 0...1,
             title: String(localized: "Effect in Pane Gaps", comment: "Setting title"))
         static let textAboveEffect = SettingKey(
             "backgroundEffectTextAbove", default: true, group: .shaders,
@@ -312,7 +313,7 @@ nonisolated extension Settings {
             customShadersList.erased, enabledCustomShaders.erased, pendingVideoActivation.erased,
             solarCachedLocation.erased, videoPausedDownloads, effectIncludesPinnedSidebar.erased,
             keyboardBackgroundEffect.erased, keyboardEffectId.erased, sidebarEffectId.erased,
-            themeGradientBackdrop.erased, effectInPaneGaps.erased, textAboveEffect.erased, tabCloseEffect.erased,
+            themeGradientBackdrop.erased, paneGapEffectStrength.erased, textAboveEffect.erased, tabCloseEffect.erased,
         ]
     }
 }

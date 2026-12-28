@@ -206,8 +206,8 @@ struct TerminalEffectWindowClip: ViewModifier {
     @ViewBuilder
     private func clipped(_ content: Content, to shape: TerminalEffectWindowShape) -> some View {
         if roundedPanes && gapOpacity > 0 {
-            // Fainter in the gaps, so the cards keep their edges and a
-            // translucent window stays see-through between them.
+            // Usually fainter in the gaps, so the cards keep their edges and
+            // a translucent window stays see-through between them.
             content.mask {
                 ZStack {
                     shape.withoutGaps.fill(.black.opacity(gapOpacity))

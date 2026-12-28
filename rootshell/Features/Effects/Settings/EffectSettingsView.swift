@@ -19,6 +19,8 @@ struct EffectSettingsView: View {
     @Setting(Settings.Shaders.effectIncludesPinnedSidebar) private var includesSidebar
     @Setting(Settings.Shaders.keyboardBackgroundEffect) private var keyboardPlacement
     @Setting(Settings.Shaders.keyboardEffectId) private var keyboardEffectID
+    @Setting(Settings.Shaders.paneGapEffectStrength) private var paneGapEffectStrength
+    @Setting(Settings.Window.roundedPanes) private var roundedPanes
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -269,6 +271,31 @@ struct EffectSettingsView: View {
             #endif
         } header: {
             SettingGroupHeader("Window Backdrop", group: .shaders)
+        }
+
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Effect in Pane Gaps")
+                        .settingRow(Settings.Shaders.paneGapEffectStrength)
+                    Spacer()
+                    Text(paneGapEffectStrength, format: .wholePercent)
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: $paneGapEffectStrength, in: 0...1, step: 0.05) {
+                    Text("Effect in Pane Gaps")
+                }
+            }
+            .padding(.vertical, 4)
+            .disabled(!roundedPanes)
+            .themedRow()
+        } footer: {
+            if roundedPanes {
+                Text("Blends the terminal's effect over the backdrop in the gaps between splits. The sidebar's effect is separate.")
+            } else {
+                Text("Turn on Rounded Panes in Window settings to blend the terminal's effect into the gaps between splits.")
+            }
         }
 
         if effectManager.isBackdropEnabled {
