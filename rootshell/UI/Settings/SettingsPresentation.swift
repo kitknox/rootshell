@@ -276,7 +276,7 @@ private struct SettingsSidebarPanelView: View {
             panelShape.fill(sheetBackground)
 
             SettingsSplitView(initialDestination: settingsDestination, onClose: onClose)
-                .environment(\.sheetThemeColors, themeColors)
+                .sheetPalette(themeColors, accentColor: accentColor)
                 .padding(.vertical, sidebarVerticalContentPadding)
 
             // Escape closes from inside the panel (the terminal is no longer
@@ -298,7 +298,6 @@ private struct SettingsSidebarPanelView: View {
         .optionalColorSchemeEnvironment(colorScheme)
         .clipShape(panelShape)
         .shadow(color: .black.opacity(0.3), radius: 20, x: -5)
-        .tint(accentColor)
         .ignoresSafeArea(.keyboard)
         .onKeyPress(.escape) {
             onClose()

@@ -53,6 +53,14 @@ struct ThemeSettingsView: View {
         return ThemeContrast.ink(color, on: labels.background, minimum: 3, scheme: labels.scheme)
     }
 
+    private let cardStarDisc = Color.black.opacity(0.3)
+
+    /// The star sits on a translucent disc over the card's own theme, not the page.
+    private func cardStarInk(_ theme: ThemeManager.ThemeInfo, isFavorite: Bool) -> Color {
+        let disc = cardStarDisc.composited(over: Color(hex: theme.colors.background) ?? .black)
+        return ThemeContrast.ink(isFavorite ? .yellow : .white.opacity(0.7), on: disc, minimum: 3)
+    }
+
     @State private var containerSize: CGSize = .zero
 
     /// The room keeps its 360 × 150 proportions as the card widens, and grows
@@ -623,9 +631,9 @@ struct ThemeSettingsView: View {
                     } label: {
                         Image(systemName: isFavorite ? "star.fill" : "star")
                             .font(.system(size: 14))
-                            .foregroundColor(isFavorite ? .yellow : .white.opacity(0.7))
+                            .foregroundColor(cardStarInk(theme, isFavorite: isFavorite))
                             .padding(6)
-                            .background(Color.black.opacity(0.3))
+                            .background(cardStarDisc)
                             .clipShape(Circle())
                             .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 36, minHeight: 36)
                     }
