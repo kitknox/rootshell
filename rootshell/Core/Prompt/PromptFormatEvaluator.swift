@@ -408,7 +408,9 @@ struct PromptFormatEvaluator {
 
     private static func expandWiFiVar(_ name: String, config: PromptConfig, context: PromptEvalContext) -> String? {
         switch name {
-        case "ssid": return context.wifiSSID
+        // The SSID and AP name come from the access point; strip control characters
+        // so they cannot inject terminal escape sequences into the prompt.
+        case "ssid": return context.wifiSSID.map(SSHBanner.terminalSafeIdentifier)
         case "band_icon":
             guard let band = context.wifiBand else { return nil }
             switch band {
@@ -417,7 +419,7 @@ struct PromptFormatEvaluator {
             case "band6": return config.wifi.bandIcon6
             default: return nil
             }
-        case "ap_name": return context.wifiAPName
+        case "ap_name": return context.wifiAPName.map(SSHBanner.terminalSafeIdentifier)
         default: return nil
         }
     }

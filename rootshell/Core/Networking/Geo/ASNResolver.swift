@@ -116,7 +116,8 @@ enum ASNResolver {
 
     /// Parse Team Cymru response: "12345 | 1.2.3.0/24 | US | arin | 2001-01-01"
     private static func parseASResponse(_ txt: String) -> GeoInfo? {
-        let parts = txt.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        // The TXT answer arrives over unauthenticated DNS and is printed to the terminal.
+        let parts = txt.split(separator: "|").map { SSHBanner.terminalSafe(String($0)).trimmingCharacters(in: .whitespaces) }
         guard !parts.isEmpty else { return nil }
 
         let asNumber = parts[0].isEmpty ? "?" : "AS\(parts[0])"

@@ -17,22 +17,6 @@ nonisolated enum SSHBanner {
 
     // MARK: - Public API
 
-    /// Returns the post-connection warning banner for an SSH session, or
-    /// nil if nothing needs to be warned about. Centralizes the rules so
-    /// both session classes and the view-layer cleanup site can use it.
-    ///
-    /// Callers should emit this AFTER the connecting-animation cleanup
-    /// sequence has been written, otherwise `clearToEndOfScreen` will wipe
-    /// the banner.
-    @MainActor
-    static func postConnectionWarning(for session: SSHTerminalSession) -> String? {
-        guard !SettingsStore.shared.get(Settings.Connections.hideNonPQKexWarning) else { return nil }
-        guard case let .ssh(info)? = session.connectionInfo else { return nil }
-        guard !info.isPostQuantumKeyExchange else { return nil }
-        let cols = Int(session.pty.windowSize.cols)
-        return renderNonPQKexWarning(columns: cols, kexAlgorithm: info.keyExchangeAlgorithm)
-    }
-
     /// Renders a server auth banner (`SSH_MSG_USERAUTH_BANNER`) for inline
     /// display in the terminal, like real `ssh`. Normalizes line endings to
     /// CRLF and strips dangerous control/escape sequences while preserving a
@@ -93,10 +77,17 @@ nonisolated enum SSHBanner {
         (0x202a...0x202e).contains(value) || (0x2066...0x2069).contains(value)
     }
 
-    /// A server-supplied name or message interpolated into terminal output (error text, remote
-    /// file names): `plainText` on one line, so it can't drive the terminal (cf. OpenSSH e3c9ed5ad).
+    /// Single-line terminal output with surrounding whitespace trimmed for messages.
     static func terminalSafe(_ raw: String) -> String {
-        plainText(raw).replacingOccurrences(of: "\n", with: " ")
+        terminalSafeIdentifier(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Preserve significant spaces in names such as SSIDs. Unlike a multiline banner,
+    /// an inline field needs a predictable width independent of terminal tab stops.
+    static func terminalSafeIdentifier(_ raw: String) -> String {
+        plainText(raw, trimsIndentation: false)
+            .replacingOccurrences(of: "\t", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// Extracts http/https URLs from sanitized plain text (the output of

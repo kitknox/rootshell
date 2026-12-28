@@ -47,6 +47,21 @@ final class LocationAuthHelper: NSObject, CLLocationManagerDelegate {
 
 // MARK: - BSSID Command
 
+extension WiFiAccessPoint {
+    /// Both bssid entry points render controller fields separately so formatting
+    /// and adjacent fields stay intact even when a name ends in an incomplete escape.
+    var bssidTerminalLine: String {
+        var line = "AP:     \(SSHBanner.terminalSafeIdentifier(name))"
+        if let displayModel = shortname ?? model {
+            line += " (\(SSHBanner.terminalSafeIdentifier(displayModel)))"
+        }
+        if let siteName {
+            line += " @ \(SSHBanner.terminalSafeIdentifier(siteName))"
+        }
+        return line + "\n"
+    }
+}
+
 extension LocalShellSession {
     /// Handle the bssid command
     func handleBssidCommand(_ command: String) {
@@ -137,7 +152,8 @@ extension LocalShellSession {
                 let matchedAP = WiFiAPCacheManager.shared.findAccessPoint(forBSSID: normalizedBSSID)
                 let vendor = OUILookup.resolveVendor(bssid: normalizedBSSID, matchedAP: matchedAP)
 
-                var output = "SSID:   \(network.ssid)\n" +
+                // The SSID is chosen by the access point operator.
+                var output = "SSID:   \(SSHBanner.terminalSafeIdentifier(network.ssid))\n" +
                              "BSSID:  \(normalizedBSSID)\n"
 
                 // Use manual AP's stored vendor name if available, else OUI lookup.
@@ -159,15 +175,7 @@ extension LocalShellSession {
                 self.onOutput?(self.normalizeLineEndings(output))
 
                 if let matchedAP {
-                    var apLine = "AP:     \(matchedAP.name)"
-                    if let model = matchedAP.shortname ?? matchedAP.model {
-                        apLine += " (\(model))"
-                    }
-                    if let siteName = matchedAP.siteName {
-                        apLine += " @ \(siteName)"
-                    }
-                    apLine += "\n"
-                    self.onOutput?(self.normalizeLineEndings(apLine))
+                    self.onOutput?(self.normalizeLineEndings(matchedAP.bssidTerminalLine))
                 }
 
                 // Band info from radio cache

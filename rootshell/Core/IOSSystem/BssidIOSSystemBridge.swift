@@ -108,7 +108,8 @@ private func performBssidLookup(
     let matchedAP = WiFiAPCacheManager.shared.findAccessPoint(forBSSID: normalizedBSSID)
     let vendor = OUILookup.resolveVendor(bssid: normalizedBSSID, matchedAP: matchedAP)
 
-    output("SSID:   \(network.ssid)\n")
+    // The SSID is chosen by the access point operator.
+    output("SSID:   \(SSHBanner.terminalSafeIdentifier(network.ssid))\n")
     output("BSSID:  \(normalizedBSSID)\n")
 
     // Use manual AP's stored vendor name if available, else OUI lookup.
@@ -126,15 +127,7 @@ private func performBssidLookup(
     output("Vendor: \(displayVendorName)\n")
 
     if let matchedAP {
-        var apLine = "AP:     \(matchedAP.name)"
-        if let model = matchedAP.shortname ?? matchedAP.model {
-            apLine += " (\(model))"
-        }
-        if let siteName = matchedAP.siteName {
-            apLine += " @ \(siteName)"
-        }
-        apLine += "\n"
-        output(apLine)
+        output(matchedAP.bssidTerminalLine)
     }
 
     // Band info from radio cache
