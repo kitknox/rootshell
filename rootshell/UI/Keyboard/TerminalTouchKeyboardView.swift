@@ -1747,7 +1747,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             switch slot {
             case .custom(let id):
                 guard let custom = manager.customKey(for: id) else { return nil }
-                return Model.Key(title: custom.label, action: .custom(id), symbol: custom.iconName, accessibility: custom.label,
+                return Model.Key(title: custom.label, action: .custom(id), symbol: custom.availableIconName, accessibility: custom.label,
                                  glyphColor: glyphColor)
             case .builtIn(let id):
                 guard !toolbarLayout.hiddenKeys.contains(id) else { return nil }

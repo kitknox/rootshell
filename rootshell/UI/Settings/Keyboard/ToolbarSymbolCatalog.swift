@@ -1,0 +1,242 @@
+import UIKit
+
+private func sf(_ name: String, _ keywords: String = "") -> ProfileIconEntry {
+    ProfileIconEntry(icon: .symbol(name), displayName: name, keywords: keywords)
+}
+
+/// SF Symbols offered for custom toolbar keys: sets made for keys, then the
+/// profile icon catalog. Every name here must exist on iOS 18.
+enum ToolbarSymbolCatalog {
+
+    static let categories: [ProfileIconCategory] = {
+        var seen = Set<String>()
+        return (keyCategories + ProfileIconCatalog.symbolCategories.map { addingOutlines($0) }).map { category in
+            ProfileIconCategory(title: category.title, entries: category.entries.filter { seen.insert($0.id).inserted })
+        }
+    }()
+
+    static func search(_ query: String) -> [ProfileIconEntry] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return [] }
+        let matches = categories.flatMap(\.entries).filter { $0.matches(q) }
+        // Any symbol this OS has can be used by typing its full name.
+        guard !matches.contains(where: { $0.id == q }), UIImage(systemName: q) != nil else { return matches }
+        return [sf(q)] + matches
+    }
+
+    /// The profile catalog is mostly filled symbols; most toolbar keys are outlines.
+    private static func addingOutlines(_ category: ProfileIconCategory) -> ProfileIconCategory {
+        ProfileIconCategory(title: category.title, entries: category.entries.flatMap { entry in
+            let name = entry.displayName
+            guard name.hasSuffix(".fill") else { return [entry] }
+            let outline = String(name.dropLast(".fill".count))
+            guard UIImage(systemName: outline) != nil else { return [entry] }
+            return [sf(outline, entry.keywords), entry]
+        })
+    }
+
+    private static let keyCategories: [ProfileIconCategory] = [
+        ProfileIconCategory(title: "Keys & Pointer", entries: [
+            sf("escape", "esc key"),
+            sf("control", "ctrl key"),
+            sf("option", "alt key"),
+            sf("command", "cmd key"),
+            sf("shift", "shift key"),
+            sf("capslock", "caps lock key"),
+            sf("fn", "function globe key"),
+            sf("return", "enter newline key"),
+            sf("delete.left", "backspace erase key"),
+            sf("delete.right", "forward delete erase key"),
+            sf("clear", "clear key"),
+            sf("space", "space bar key"),
+            sf("eject", "eject key"),
+            sf("power", "power off shutdown"),
+            sf("restart", "restart reboot"),
+            sf("sleep", "sleep suspend"),
+            sf("keyboard", "keyboard type"),
+            sf("keyboard.chevron.compact.down", "keyboard hide dismiss"),
+            sf("command.circle", "cmd shortcut"),
+            sf("command.square", "cmd shortcut"),
+            sf("character.cursor.ibeam", "text cursor insert"),
+            sf("text.cursor", "text cursor insert"),
+            sf("cursorarrow", "mouse pointer cursor"),
+            sf("cursorarrow.rays", "mouse pointer click"),
+            sf("cursorarrow.click", "mouse pointer click"),
+            sf("computermouse", "mouse"),
+        ]),
+        ProfileIconCategory(title: "Arrows", entries: [
+            sf("arrow.up", "up"),
+            sf("arrow.down", "down"),
+            sf("arrow.left", "left back"),
+            sf("arrow.right", "right forward"),
+            sf("arrow.up.left", "up left diagonal"),
+            sf("arrow.up.right", "up right diagonal"),
+            sf("arrow.down.left", "down left diagonal"),
+            sf("arrow.down.right", "down right diagonal"),
+            sf("arrow.up.to.line", "top home page up"),
+            sf("arrow.down.to.line", "bottom end page down"),
+            sf("arrow.left.to.line", "home start back tab"),
+            sf("arrow.right.to.line", "end tab"),
+            sf("arrow.left.and.right", "horizontal resize width"),
+            sf("arrow.up.and.down", "vertical resize height scroll"),
+            sf("arrow.up.and.down.and.arrow.left.and.right", "move all directions"),
+            sf("arrow.left.arrow.right", "swap switch"),
+            sf("arrow.uturn.backward", "undo back"),
+            sf("arrow.uturn.forward", "redo forward"),
+            sf("arrow.turn.down.left", "return enter"),
+            sf("arrow.turn.down.right", "indent reply"),
+            sf("arrow.clockwise", "refresh reload redo"),
+            sf("arrow.counterclockwise", "undo revert reload"),
+            sf("arrow.triangle.2.circlepath", "sync refresh loop"),
+            sf("arrow.triangle.merge", "git merge"),
+            sf("arrow.triangle.swap", "swap rebase"),
+            sf("arrow.up.left.and.arrow.down.right", "expand full screen zoom"),
+            sf("arrow.down.right.and.arrow.up.left", "shrink collapse zoom"),
+            sf("arrow.up.circle", "up send"),
+            sf("arrow.down.circle", "down"),
+            sf("arrow.left.circle", "left back previous"),
+            sf("arrow.right.circle", "right forward next"),
+            sf("arrowshape.turn.up.left.fill", "reply back"),
+            sf("arrowshape.turn.up.right.fill", "forward share"),
+            sf("chevron.up", "up"),
+            sf("chevron.down", "down"),
+            sf("chevron.left", "left back previous"),
+            sf("chevron.right", "right forward next prompt"),
+            sf("chevron.up.2", "page up top double"),
+            sf("chevron.down.2", "page down bottom double"),
+            sf("chevron.left.2", "previous first double"),
+            sf("chevron.right.2", "next last double"),
+            sf("chevron.up.chevron.down", "up down picker"),
+        ]),
+        ProfileIconCategory(title: "Editing", entries: [
+            sf("doc.on.doc", "copy duplicate"),
+            sf("doc.on.clipboard", "paste clipboard"),
+            sf("list.clipboard", "clipboard list"),
+            sf("scissors", "cut"),
+            sf("square.on.square", "copy duplicate"),
+            sf("trash", "delete remove bin"),
+            sf("trash.fill", "delete remove bin"),
+            sf("pencil", "edit write"),
+            sf("square.and.pencil", "edit compose write"),
+            sf("highlighter", "highlight mark"),
+            sf("magnifyingglass", "search find"),
+            sf("plus.magnifyingglass", "zoom in"),
+            sf("minus.magnifyingglass", "zoom out"),
+            sf("text.magnifyingglass", "search find text grep"),
+            sf("doc.text.magnifyingglass", "search find file grep"),
+            sf("square.and.arrow.down", "save download"),
+            sf("square.and.arrow.up", "share export upload"),
+            sf("tray.and.arrow.down.fill", "download save fetch pull"),
+            sf("tray.and.arrow.up.fill", "upload push"),
+            sf("doc.badge.plus", "new file add"),
+            sf("folder.badge.plus", "new folder add"),
+            sf("bookmark.fill", "bookmark save mark"),
+            sf("photo", "image picture"),
+            sf("list.bullet", "list"),
+            sf("list.number", "numbered list"),
+            sf("checklist", "todo tasks"),
+            sf("line.3.horizontal", "menu lines"),
+            sf("line.3.horizontal.decrease", "filter"),
+            sf("text.alignleft", "text lines log"),
+            sf("increase.indent", "indent"),
+            sf("decrease.indent", "outdent unindent"),
+            sf("textformat", "font text"),
+            sf("textformat.size", "font text size"),
+            sf("bold", "bold text"),
+            sf("italic", "italic text"),
+            sf("underline", "underline text"),
+            sf("strikethrough", "strikethrough text"),
+            sf("paragraphsign", "paragraph pilcrow"),
+            sf("quote.opening", "quote"),
+            sf("parentheses", "parentheses brackets"),
+            sf("ellipsis.curlybraces", "braces code fold"),
+        ]),
+        ProfileIconCategory(title: "Windows & Panes", entries: [
+            sf("macwindow", "window"),
+            sf("macwindow.badge.plus", "new window add"),
+            sf("macwindow.on.rectangle", "windows switch"),
+            sf("rectangle.stack", "tabs stack"),
+            sf("plus.rectangle", "new tab window add"),
+            sf("plus.rectangle.on.rectangle", "new tab window duplicate"),
+            sf("minus.rectangle", "remove window minimize"),
+            sf("xmark.rectangle", "close window pane kill"),
+            sf("rectangle.portrait.and.arrow.right", "exit quit log out detach"),
+            sf("rectangle.split.2x1", "split pane right vertical"),
+            sf("rectangle.split.1x2", "split pane below horizontal"),
+            sf("rectangle.split.2x2", "split panes grid"),
+            sf("rectangle.split.3x1", "split panes columns"),
+            sf("rectangle.lefthalf.inset.filled", "pane left"),
+            sf("rectangle.righthalf.inset.filled", "pane right"),
+            sf("rectangle.tophalf.inset.filled", "pane top up"),
+            sf("rectangle.bottomhalf.inset.filled", "pane bottom down"),
+            sf("rectangle.center.inset.filled", "pane center floating popup"),
+            sf("rectangle.expand.vertical", "expand pane"),
+            sf("rectangle.compress.vertical", "compress pane"),
+            sf("square.grid.2x2", "grid overview"),
+            sf("square.grid.3x3", "grid overview"),
+            sf("sidebar.left", "sidebar tree"),
+            sf("sidebar.right", "sidebar inspector"),
+            sf("menubar.rectangle", "menu bar status"),
+            sf("dock.rectangle", "dock bar status"),
+            sf("pip.enter", "picture in picture"),
+        ]),
+        ProfileIconCategory(title: "Actions & Status", entries: [
+            sf("plus", "add new"),
+            sf("minus", "remove subtract"),
+            sf("multiply", "times"),
+            sf("divide", "divide"),
+            sf("equal", "equals"),
+            sf("checkmark", "yes accept done ok"),
+            sf("xmark", "no close cancel reject"),
+            sf("exclamationmark", "bang alert sudo"),
+            sf("questionmark", "help"),
+            sf("ellipsis", "more dots"),
+            sf("ellipsis.circle", "more dots menu"),
+            sf("nosign", "stop interrupt cancel block"),
+            sf("exclamationmark.octagon.fill", "stop error kill"),
+            sf("info.circle.fill", "info about"),
+            sf("terminal", "terminal console shell"),
+            sf("apple.terminal", "terminal console shell"),
+            sf("slider.horizontal.3", "settings adjust"),
+            sf("switch.2", "toggle settings"),
+            sf("wrench", "tool fix"),
+            sf("wrench.fill", "tool fix"),
+            sf("screwdriver.fill", "tool fix"),
+            sf("cylinder", "database disk"),
+            sf("cylinder.fill", "database disk"),
+            sf("chart.bar.fill", "chart stats top"),
+            sf("chart.line.uptrend.xyaxis", "chart graph stats"),
+            sf("gauge.with.dots.needle.67percent", "gauge speed performance"),
+            sf("clock.fill", "time history recent"),
+            sf("hourglass", "wait time"),
+            sf("paperplane.fill", "send submit"),
+            sf("bubble.left.fill", "chat message comment prompt"),
+            sf("bubble.left.and.bubble.right.fill", "chat conversation"),
+            sf("envelope.fill", "mail email"),
+            sf("waveform", "audio voice sound"),
+            sf("mug.fill", "coffee tea break"),
+        ]),
+        ProfileIconCategory(title: "Media", entries: [
+            sf("play.fill", "play run start"),
+            sf("pause.fill", "pause suspend"),
+            sf("stop.fill", "stop end"),
+            sf("playpause.fill", "play pause"),
+            sf("record.circle", "record macro"),
+            sf("backward.fill", "rewind previous"),
+            sf("forward.fill", "fast forward next"),
+            sf("backward.end.fill", "previous track start"),
+            sf("forward.end.fill", "next track end"),
+            sf("backward.frame.fill", "step back"),
+            sf("forward.frame.fill", "step forward debug"),
+            sf("gobackward", "replay back"),
+            sf("goforward", "skip forward"),
+            sf("repeat", "repeat loop again"),
+            sf("shuffle", "shuffle random"),
+            sf("speaker.fill", "volume sound"),
+            sf("speaker.slash.fill", "mute silent"),
+            sf("speaker.wave.2.fill", "volume sound loud"),
+        ]),
+        ProfileIconCategory(title: "Numbers & Letters", entries:
+            "0123456789abcdefghijklmnopqrstuvwxyz".map { sf("\($0).square", $0.isNumber ? "number digit" : "letter") }),
+    ]
+}

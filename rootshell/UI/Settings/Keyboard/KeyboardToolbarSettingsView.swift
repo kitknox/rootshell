@@ -647,7 +647,7 @@ struct KeyboardToolbarSettingsView: View {
                     )
                 } label: {
                     HStack {
-                        if let iconName = key.iconName {
+                        if let iconName = key.availableIconName {
                             Image(systemName: iconName)
                                 .foregroundStyle(.tint)
                                 .frame(width: 24)

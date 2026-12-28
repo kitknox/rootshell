@@ -1048,6 +1048,11 @@ struct CustomKey: Identifiable, Codable, Hashable, Sendable {
         showsKeyboardOnce = try container.decodeIfPresent(Bool.self, forKey: .showsKeyboardOnce) ?? false
     }
 
+    /// The icon, unless this OS lacks the symbol: a key synced from a newer one shows its label.
+    var availableIconName: String? {
+        iconName.flatMap { UIImage(systemName: $0) == nil ? nil : $0 }
+    }
+
     /// Concatenate all steps into a single Data payload for writing to the terminal.
     func terminalData() -> Data {
         var result = Data()

@@ -603,63 +603,66 @@ private struct SFSymbolPickerSheet: View {
     @Binding var selectedIcon: String?
     @State private var searchText = ""
 
-    private static let allSymbols: [String] = [
-        "terminal.fill", "command", "network", "server.rack",
-        "key.fill", "lock.fill", "bolt.fill", "gearshape",
-        "arrow.triangle.branch", "doc.text", "folder", "cloud",
-        "hammer", "wrench", "ant", "ladybug",
-        "play.fill", "pause.fill", "stop.fill",
-        "chevron.left.forwardslash.chevron.right",
-        "arrow.right", "arrow.left", "arrow.up", "arrow.down",
-        "star.fill", "heart.fill", "flag.fill", "bookmark.fill",
-        "cube", "cylinder", "shippingbox",
-    ]
-
-    private var filteredSymbols: [String] {
-        if searchText.isEmpty { return Self.allSymbols }
-        return Self.allSymbols.filter { $0.localizedCaseInsensitiveContains(searchText) }
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespaces)
     }
 
     var body: some View {
         NavigationStack {
-            symbolList
-                .searchable(text: $searchText, prompt: "Search symbols")
-                .navigationTitle("Choose Icon")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        PanelBarButton.close("Cancel") { dismiss() }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if trimmedSearch.isEmpty {
+                        ForEach(ToolbarSymbolCatalog.categories) { category in
+                            Text(category.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 8)
+                            symbolGrid(category.entries)
+                        }
+                    } else {
+                        searchResults
                     }
                 }
-        }
-    }
-
-    private var symbolList: some View {
-        List {
-            ForEach(filteredSymbols, id: \.self) { symbol in
-                symbolRow(symbol)
-                    .themedRow()
+                .padding()
             }
-        }
-        .themedList()
-    }
-
-    private func symbolRow(_ symbol: String) -> some View {
-        Button {
-            selectedIcon = symbol
-            dismiss()
-        } label: {
-            HStack {
-                Image(systemName: symbol)
-                    .frame(width: 30)
-                Text(symbol)
-                    .foregroundStyle(.primary)
-                Spacer()
-                if selectedIcon == symbol {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
+            .background {
+                if let sheetThemeColors {
+                    sheetThemeColors.background.ignoresSafeArea()
                 }
             }
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search symbols")
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .navigationTitle("Choose Icon")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    PanelBarButton.close("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        let results = ToolbarSymbolCatalog.search(trimmedSearch)
+        if results.isEmpty {
+            ContentUnavailableView {
+                Label("No Symbols Found", systemImage: "magnifyingglass")
+            } description: {
+                Text("To use any other SF Symbol, enter its full name.")
+            }
+            .padding(.top, 40)
+        } else {
+            symbolGrid(results)
+        }
+    }
+
+    private func symbolGrid(_ entries: [ProfileIconEntry]) -> some View {
+        ProfileIconGrid(entries: entries, selectedIcon: selectedIcon,
+                        accent: sheetThemeColors?.accentColor ?? .accentColor) { symbol in
+            selectedIcon = symbol
+            dismiss()
         }
     }
 }

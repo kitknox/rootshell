@@ -1667,7 +1667,7 @@ class KeyboardToolbarView: UIView {
 
         let key = "__custom_\(uuid.uuidString)__"
         let display: KeyboardSymbolButton.DisplayType
-        if let iconName = customKey.iconName {
+        if let iconName = customKey.availableIconName {
             display = .icon(iconName)
         } else {
             display = .text(String(customKey.label.prefix(2)))
