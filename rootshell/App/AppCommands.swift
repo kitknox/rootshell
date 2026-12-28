@@ -450,6 +450,17 @@ final class MenuShortcutState: ObservableObject {
 struct AppCommands: Commands {
     @ObservedObject var shortcutState = MenuShortcutState.shared
 
+    private var shouldBuildCommands: Bool {
+        #if targetEnvironment(macCatalyst)
+        // Catalyst 27 asks for commands before settings are ready. Once ready,
+        // MenuShortcutState publishes even an empty table and triggers a rebuild.
+        if #available(macCatalyst 27.0, *) {
+            return LaunchReadiness.shared.isReady
+        }
+        #endif
+        return true
+    }
+
     var body: some Commands {
         #if os(visionOS)
         // visionOS has no menu rail, and SwiftUI's command availability
@@ -460,7 +471,7 @@ struct AppCommands: Commands {
         // builds every menu via UIMenuBuilder, and running both sources put duplicate
         // commands in File/Edit/View — UIKit then refuses to display a menu that
         // repeats an action, so the legacy insertions were silently dropped.
-        if #available(macCatalyst 26.0, iOS 26.0, *) {
+        if #available(macCatalyst 26.0, iOS 26.0, *), shouldBuildCommands {
             FileCommands(shortcutState: shortcutState)
             EditCommands(shortcutState: shortcutState)
             AppViewCommands(shortcutState: shortcutState)
