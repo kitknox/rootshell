@@ -876,6 +876,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             // MARK: Background Effect
             row("effect-backdrop-transparency", String(localized: "Transparent Backdrop"), in: .backgroundEffectWindow,
                 keywords: ["backdrop", "theme gradient", "transparent", "desktop", "see-through"], available: isCatalyst),
+            row("effect-pane-gaps", String(localized: "Effect in Pane Gaps"), in: .backgroundEffectWindow,
+                keywords: ["rounded panes", "gap", "split panes", "backdrop", "strength", "aquarium"]),
             row("effect-text-above", String(localized: "Text Above Effect"), in: .backgroundEffect,
                 keywords: ["text", "glyphs", "readability", "blend", "behind text", "true colors", "weather"]),
             row("effect-photo", String(localized: "Photo Background"), in: .backgroundEffect, icon: "photo",
