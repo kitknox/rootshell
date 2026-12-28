@@ -939,6 +939,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["right click", "right-click", "secondary click", "loupe", "magnifier", "hold", "touch", "no mouse"], available: isTouch),
             row("tab-expose-gesture", String(localized: "Pull Down for Tab Exposé"), in: .terminal, icon: "rectangle.stack",
                 keywords: ["expose", "tab previews", "pull down", "swipe down", "gesture"], available: !isVisionOS),
+            row("equalize-from-divider", String(localized: "Equalize Panes from Divider"), in: .terminal, icon: "rectangle.split.2x2",
+                keywords: ["equalize", "balance", "split", "pane", "divider", "double tap", "double click", "gesture"]),
             row("mouse-capture-default", String(localized: "Let Apps Capture the Mouse"), in: .terminal, icon: "computermouse",
                 keywords: ["mouse", "capture", "mouse reporting", "select text", "tmux", "vim", "touch"], available: !isCatalyst),
             row("two-finger-long-press", String(localized: "Two-Finger Long Press"), in: .terminal, icon: "hand.point.up.left",

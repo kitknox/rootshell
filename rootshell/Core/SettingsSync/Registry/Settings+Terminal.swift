@@ -82,6 +82,10 @@ nonisolated extension Settings {
             "tabExposeGestureEnabled", default: true, group: .gestures,
             configKey: "tab-expose-gesture-enabled",
             title: String(localized: "Pull Down for Tab Exposé", comment: "Setting title"))
+        static let equalizeFromDivider = SettingKey(
+            "equalizeFromDividerEnabled", default: true, group: .gestures,
+            configKey: "equalize-from-divider-enabled",
+            title: String(localized: "Equalize Panes from Divider", comment: "Setting title"))
         static let mouseCaptureByDefault = SettingKey(
             "mouseCaptureByDefault", default: true, group: .gestures, policy: .localByDefault,
             configKey: "mouse-capture-by-default",
@@ -111,7 +115,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             scrollMode.erased, lineScrollback.erased, rubberBandScrollback.erased,
-            twoFingerLongPressDuration.erased, tabExposeGesture.erased, mouseCaptureByDefault.erased,
+            twoFingerLongPressDuration.erased, tabExposeGesture.erased, equalizeFromDivider.erased, mouseCaptureByDefault.erased,
             trackpadCursorScrollStripWidth.erased, trackpadCursorScrollStripNatural.erased,
             touchScrollSpeed.erased, touchScrollAcceleration.erased,
             swipeBindings.erased, touchScrollModeLegacy,

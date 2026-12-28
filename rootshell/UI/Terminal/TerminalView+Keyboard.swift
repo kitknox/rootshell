@@ -3142,6 +3142,11 @@ extension Ghostty.TerminalView {
         }
     }
 
+    /// A shortcut run as a step of a custom sequence keeps the sequence's order.
+    private func sendKeybindData(_ data: Data) {
+        if isSendingKeyCombo { sendSequenceData(data) } else { sendUserInput(data) }
+    }
+
     /// Execute a keybind action with optional parameter
     func executeKeybindAction(_ action: KeybindAction, parameter: String? = nil) {
         // Handle terminal actions (sent to libghostty)
@@ -3150,21 +3155,21 @@ extension Ghostty.TerminalView {
             if action == .send_text, let param = parameter {
                 let decoded = Keybind.decodeEscapeSequence(param)
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
-                sendUserInput(decoded)
+                sendKeybindData(decoded)
                 return
             }
             if action == .send_esc, let param = parameter {
                 var data = Data([0x1B])
                 data.append(Data(param.utf8))
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
-                sendUserInput(data)
+                sendKeybindData(data)
                 return
             }
             if action == .send_csi, let param = parameter {
                 var data = Data([0x1B, 0x5B])
                 data.append(Data(param.utf8))
                 NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
-                sendUserInput(data)
+                sendKeybindData(data)
                 return
             }
 
@@ -3183,7 +3188,7 @@ extension Ghostty.TerminalView {
                 #endif
 
                 if let data = controlString.data(using: .utf8) {
-                    sendUserInput(data)
+                    sendKeybindData(data)
                 }
                 return
             }

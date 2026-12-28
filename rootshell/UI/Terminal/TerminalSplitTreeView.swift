@@ -2732,7 +2732,7 @@ final class CardRimView: UIView {
 
 // MARK: - Divider Handle
 
-private final class SplitDividerHandleView: UIView {
+private final class SplitDividerHandleView: UIView, UIGestureRecognizerDelegate {
     var onTouchTap: (() -> Void)?
     var onResize: ((SplitTree<SplitPaneView>.Node, Double) -> Void)?
     /// Fired once when the drag finishes (commit point), so a tmux split can push
@@ -2762,6 +2762,7 @@ private final class SplitDividerHandleView: UIView {
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
+        doubleTap.delegate = self
         addGestureRecognizer(doubleTap)
 
         pan.require(toFail: doubleTap)
@@ -2876,6 +2877,11 @@ private final class SplitDividerHandleView: UIView {
         default:
             break
         }
+    }
+
+    /// Only the double-tap asks. Off, it takes no touches, so taps and drags don't wait for it.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        SettingsStore.shared.value(Settings.Gestures.equalizeFromDivider)
     }
 
     @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {

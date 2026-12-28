@@ -327,6 +327,16 @@ struct SettingsTerminalSection: View {
             .themedRow()
             #endif
 
+            SettingDescribedToggle(
+                Settings.Gestures.equalizeFromDivider,
+                title: "Equalize Panes from Divider",
+                description: SettingsPlatform.isCatalyst
+                    ? "Double-click a divider between split panes to give the panes equal sizes."
+                    : "Double-tap a divider between split panes to give the panes equal sizes. Turn off if it happens by accident.",
+                icon: "rectangle.split.2x2"
+            )
+            .themedRow()
+
             #if !targetEnvironment(macCatalyst)
             touchGestureRows
             #endif

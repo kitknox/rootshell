@@ -602,9 +602,10 @@ class KeyboardToolbarView: UIView {
     /// Callback when toggle tab bar button is tapped
     var onToggleTabBarRequested: (() -> Void)?
 
-    /// Callbacks for the pane zoom buttons
+    /// Callbacks for the pane layout buttons
     var onChoosePaneToZoomRequested: (() -> Void)?
     var onTogglePaneZoomRequested: (() -> Void)?
+    var onEqualizePanesRequested: (() -> Void)?
     var onDictationRequested: () -> Void = {
         NotificationCenter.default.post(name: .toggleDictation, object: nil)
     }
@@ -1648,7 +1649,7 @@ class KeyboardToolbarView: UIView {
             button.accessibilityLabel = keyID.displayName
             button.delegate = self
             return button
-        case .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff, .imageGallery:
+        case .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .equalizePanes, .gitDiff, .imageGallery:
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon(keyID.iconName ?? ""), sizes: sizes)
             button.accessibilityLabel = keyID.displayName
             button.delegate = self
@@ -2680,6 +2681,10 @@ extension KeyboardToolbarView: KeyboardButtonDelegate {
         }
         if key == KeyID.togglePaneZoom.keyValue {
             onTogglePaneZoomRequested?()
+            return
+        }
+        if key == KeyID.equalizePanes.keyValue {
+            onEqualizePanesRequested?()
             return
         }
         if key == KeyID.dictation.keyValue {

@@ -16,6 +16,7 @@ source += r'''
 final class Recorder: KeyboardButtonDelegate {
     var events: [String] = []
     var encode = true
+    var pasteIsLate = false
     func keyPressed(_ key: String, modifiers: KeyModifiers) {}
     func sendRawData(_ data: Data) { events.append("raw") }
     func sendSequenceData(_ data: Data) { events.append(String(decoding: data, as: UTF8.self)) }
@@ -40,6 +41,14 @@ recorder.events = []
 recorder.encode = true
 recorder.sendSequenceSteps([chord])
 precondition(recorder.events == ["encoded"])
+recorder.events = []
+recorder.pasteIsLate = true
+var completed = false
+recorder.sendSequenceSteps(steps) { completed = true }
+precondition(recorder.events == ["encoded"] && !completed)
+recorder.sendSequenceSteps([chord]) { completed = true }
+precondition(completed)
+recorder.pasteIsLate = false
 recorder.events = []
 recorder.sendSequenceSteps([])
 precondition(recorder.events.isEmpty)

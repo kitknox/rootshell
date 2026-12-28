@@ -18,6 +18,9 @@ protocol KeyboardButtonDelegate: AnyObject {
     /// Encode a modified combo like the hardware key, honoring the terminal's
     /// keyboard protocol. False means the caller sends `terminalData()` instead.
     func sendKeyCombo(_ combo: SequenceStep.KeyCombo) -> Bool
+    /// The combo just sent pasted something still loading or queued. Later steps
+    /// would arrive first, so the sequence ends there.
+    var pasteIsLate: Bool { get }
 }
 
 extension KeyboardButtonDelegate {
@@ -26,6 +29,7 @@ extension KeyboardButtonDelegate {
     func sendRawData(_ data: Data) {}
     func sendSequenceData(_ data: Data) { sendRawData(data) }
     func sendKeyCombo(_ combo: SequenceStep.KeyCombo) -> Bool { false }
+    var pasteIsLate: Bool { false }
 
     /// Send a [SequenceStep] sequence to the terminal one step at a time, inserting
     /// a 50ms delay after any step whose data ends with ESC (0x1B). Prevents the
@@ -48,6 +52,7 @@ extension KeyboardButtonDelegate {
             if !encoded, !data.isEmpty {
                 sendSequenceData(data)
             }
+            if encoded, pasteIsLate, index < steps.count { return }
             // If this step's data ends with ESC and there are more steps,
             // delay before sending the next so the terminal doesn't merge
             // ESC with the following byte as an Alt sequence.

@@ -1113,8 +1113,10 @@ extension Ghostty.TerminalView {
         // SSH paste must inspect providers before choosing a textual URL. A
         // copied PDF commonly advertises both public.pdf and public.file-url;
         // the provider path preserves attachment-first upload semantics. A Rex
-        // pane sends any file it is pasted the same way.
-        if attachmentUploadSSHConfig != nil || isRexPane {
+        // pane sends any file it is pasted the same way. Providers load
+        // asynchronously, so text and links take the direct read below: a
+        // Return sent right after them must not arrive first.
+        if attachmentUploadSSHConfig != nil || isRexPane, !pasteboard.holdsOnlyTextOrLinks {
             let itemProviders = pasteboard.itemProviders
             if !itemProviders.isEmpty {
                 paste(itemProviders: itemProviders)
@@ -1182,6 +1184,7 @@ extension Ghostty.TerminalView {
         guard let target = settledEditTarget() else { return }
         if target !== self { target.paste(itemProviders: itemProviders); return }
         guard canPaste(itemProviders) else { return }
+        pasteIsLate = true
 
         let typeSummary = itemProviders
             .map { $0.registeredTypeIdentifiers.joined(separator: "|") }
@@ -1636,6 +1639,8 @@ extension Ghostty.TerminalView {
             guard let surface = view.surface else { return }
             if let pane = view.session as? RexPaneSession,
                RexController.controller(for: view)?.paste(text, from: pane) == true { return }
+            // Ghostty hands a Rex pane's paste back later; typed bytes don't wait for it.
+            if view.isRexPane { view.pasteIsLate = true }
             text.withCString { ptr in
                 ghostty_surface_text(surface, ptr, UInt(text.utf8.count))
             }

@@ -36,6 +36,18 @@ extension UIPasteboard {
         return nil
     }
 
+    /// Whether every item is text or a link, with no file or image beside it.
+    /// Looks at types only, so it never triggers the paste-permission prompt.
+    var holdsOnlyTextOrLinks: Bool {
+        guard !hasImages, let items = types(forItemSet: nil), !items.isEmpty else { return false }
+        return items.allSatisfy { identifiers in
+            let types = identifiers.compactMap { UTType($0) }
+            return types.contains { $0.conforms(to: .plainText) || $0.conforms(to: .url) }
+                && !types.contains { $0.conforms(to: .fileURL) || $0.conforms(to: .image) || $0.conforms(to: .pdf) }
+                && !identifiers.contains("com.apple.finder.node")
+        }
+    }
+
     /// Returns true if the pasteboard contains content suitable for pasting into a terminal.
     /// Mirrors `strictPlainText()` exactly (same keys, same exact-match semantics) so that
     /// menu enablement stays in sync with what the reader will actually accept.

@@ -86,6 +86,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
     case dictation
     case choosePaneToZoom
     case togglePaneZoom
+    case equalizePanes
     case gitDiff
     case imageGallery
 
@@ -162,6 +163,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .dictation: return String(localized: "Dictation")
         case .choosePaneToZoom: return String(localized: "Choose Pane to Zoom")
         case .togglePaneZoom: return String(localized: "Toggle Pane Zoom")
+        case .equalizePanes: return String(localized: "Equalize Panes")
         case .gitDiff: return String(localized: "Git Diff")
         case .imageGallery: return String(localized: "Images", comment: "Toolbar key: show the pane's image gallery")
         case .drawerToggle: return String(localized: "Drawer Toggle")
@@ -206,6 +208,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .dictation: return "mic"
         case .choosePaneToZoom: return "number.square"
         case .togglePaneZoom: return "arrow.up.left.and.down.right.magnifyingglass"
+        case .equalizePanes: return "rectangle.split.2x2"
         case .gitDiff: return GitDiffView.systemImage
         case .imageGallery: return "photo.on.rectangle"
         case .drawerToggle: return "ellipsis"
@@ -279,6 +282,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .dictation: return "__dictation__"
         case .choosePaneToZoom: return "__choosePaneToZoom__"
         case .togglePaneZoom: return "__togglePaneZoom__"
+        case .equalizePanes: return "__equalizePanes__"
         case .gitDiff: return "__gitDiff__"
         case .imageGallery: return "__imageGallery__"
         case .drawerToggle: return "__extraDrawer__"
@@ -370,7 +374,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .dismiss, .tabSwitcher, .compose, .writingAssistance, .toolbarSettings, .paste, .voiceAgent,
              .toggleFullScreen, .toggleTabBar, .newConnection, .appSettings,
              .toggleMouseCapture, .trackpadCursor, .aiAgent, .brightnessBoost, .typePassword, .clipboardManager, .fileManager, .httpCapture, .dictation,
-             .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff, .imageGallery: return .action
+             .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .equalizePanes, .gitDiff, .imageGallery: return .action
         case .drawerToggle: return .toggle
         default: return .symbol
         }
@@ -681,7 +685,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
 
     // MARK: - Defaults
 
-    static let currentVersion = 24
+    static let currentVersion = 25
 
     static func defaultConfig(for idiom: UIUserInterfaceIdiom) -> ToolbarLayoutConfig {
         switch idiom {
@@ -745,6 +749,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.toggleTabBar),
             .builtIn(.choosePaneToZoom),
             .builtIn(.togglePaneZoom),
+            .builtIn(.equalizePanes),
             .builtIn(.newConnection),
             .builtIn(.toggleMouseCapture),
             .builtIn(.trackpadCursor),
@@ -806,6 +811,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.toggleTabBar),
             .builtIn(.choosePaneToZoom),
             .builtIn(.togglePaneZoom),
+            .builtIn(.equalizePanes),
             .builtIn(.newConnection),
             .builtIn(.toggleMouseCapture),
             .builtIn(.trackpadCursor),
@@ -838,7 +844,9 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
         var previousDefaults = defaults
         previousDefaults.version = saved.version
         for row in previousDefaults.drawerRows.indices {
-            previousDefaults.drawerRows[row].removeAll { $0 == .builtIn(.imageGallery) }
+            previousDefaults.drawerRows[row].removeAll {
+                $0 == .builtIn(.equalizePanes) || (saved.version <= 23 && $0 == .builtIn(.imageGallery))
+            }
         }
         if idiom == .pad && saved.version <= 22 {
             previousDefaults.mainRow += iPadMainRowExtras
@@ -1128,6 +1136,14 @@ enum SequenceStep: Codable, Hashable, Sendable {
             case .digit(let c): return String(c)
             case .symbol(let c): return String(c)
             case .special(let key): return key.displayName
+            }
+        }
+
+        /// The key as the toolbar's own keys name it.
+        var input: String {
+            switch self {
+            case .letter(let c), .digit(let c), .symbol(let c): return String(c)
+            case .special(let key): return String(decoding: key.baseData, as: UTF8.self)
             }
         }
 

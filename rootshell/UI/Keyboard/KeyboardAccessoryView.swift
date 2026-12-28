@@ -106,6 +106,12 @@ class KeyboardAccessoryView: UIInputView {
         }
     }
 
+    var onEqualizePanesRequested: (() -> Void)? {
+        didSet {
+            toolbarView.onEqualizePanesRequested = onEqualizePanesRequested
+        }
+    }
+
     /// Callback when new connection button is tapped
     var onNewConnectionRequested: (() -> Void)? {
         didSet {

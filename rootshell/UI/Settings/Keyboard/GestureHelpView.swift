@@ -227,7 +227,8 @@ struct GestureHelpView: View {
             helpRow(
                 .equalizeSplits,
                 "Equalize panes",
-                "Double-click a divider between split panes to give the panes equal sizes."
+                "Double-click a divider between split panes to give the panes equal sizes.",
+                requirement: "Requires Equalize Panes from Divider in Terminal → Gestures."
             )
             helpRow(
                 .rearrangePanes,
@@ -239,7 +240,8 @@ struct GestureHelpView: View {
             helpRow(
                 .equalizeSplits,
                 "Equalize panes",
-                "Double-tap a divider between split panes to give the panes equal sizes."
+                "Double-tap a divider between split panes to give the panes equal sizes.",
+                requirement: "Requires Equalize Panes from Divider in Terminal → Gestures."
             )
             #if !os(visionOS)
             helpRow(
