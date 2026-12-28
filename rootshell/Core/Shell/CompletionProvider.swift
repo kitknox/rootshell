@@ -377,6 +377,8 @@ class CompletionProvider {
             .filter { entry in
                 // Hidden file filter
                 if entry.hasPrefix(".") && !showHidden { return false }
+                // Names that cannot be inserted or listed safely
+                if !CompletionQuoting.isInsertable(entry) { return false }
                 // Prefix filter
                 if !filePrefix.isEmpty && !entry.hasPrefix(filePrefix) { return false }
                 return true
@@ -417,30 +419,17 @@ class CompletionProvider {
         return encodeForInsertion(rawPath: match.relativePath, isDirectory: match.isDirectory, quoteChar: context.quoteChar)
     }
 
-    /// Backslash-escape characters that are special in shell contexts
-    private func shellEscape(_ name: String) -> String {
-        var result = ""
-        let specialChars: Set<Character> = [" ", "\"", "'", "$", "`", "\\", "(", ")", "&", "|", ";", "<", ">", "!", "{", "}", "[", "]", "?", "*", "#"]
-        for char in name {
-            if specialChars.contains(char) {
-                result.append("\\")
-            }
-            result.append(char)
-        }
-        return result
-    }
-
     /// Encode a raw path for insertion into the line buffer
     private func encodeForInsertion(rawPath: String, isDirectory: Bool, quoteChar: Character?) -> String {
         if let q = quoteChar {
             let escapedPath: String
             if q == "\"" {
                 // Double quotes: $, `, \, " still have special meaning
-                escapedPath = escapeForDoubleQuotes(rawPath)
+                escapedPath = CompletionQuoting.escapeInDoubleQuotes(rawPath)
             } else {
                 // Single quotes: only ' itself needs handling — end the quote,
                 // insert escaped quote, reopen: it's → it'\''s
-                escapedPath = rawPath.replacingOccurrences(of: "'", with: "'\\''")
+                escapedPath = CompletionQuoting.escapeInSingleQuotes(rawPath)
             }
             if isDirectory {
                 return String(q) + escapedPath + "/"
@@ -450,23 +439,11 @@ class CompletionProvider {
         } else {
             // No quote context — shell-escape the path
             if isDirectory {
-                return shellEscape(rawPath) + "/"
+                return CompletionQuoting.escapeUnquoted(rawPath) + "/"
             } else {
-                return shellEscape(rawPath) + " "
+                return CompletionQuoting.escapeUnquoted(rawPath) + " "
             }
         }
-    }
-
-    /// Escape characters that are special inside double quotes
-    private func escapeForDoubleQuotes(_ name: String) -> String {
-        var result = ""
-        for char in name {
-            if char == "$" || char == "`" || char == "\\" || char == "\"" {
-                result.append("\\")
-            }
-            result.append(char)
-        }
-        return result
     }
 
     // MARK: - Utilities
