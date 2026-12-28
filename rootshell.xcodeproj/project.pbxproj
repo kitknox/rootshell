@@ -7551,7 +7551,7 @@
 			repositoryURL = "https://github.com/kitknox/vim-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.5;
+				version = 0.2.6;
 			};
 		};
 		47A810B02EE40000005A0B9C /* XCRemoteSwiftPackageReference "Sparkle-rootshell" */ = {
@@ -7703,7 +7703,7 @@
 			repositoryURL = "https://github.com/kitknox/neovim-rootshell.git";
 			requirement = {
 				kind = revision;
-				revision = 845cefacb65e1bcd555a8a88c3321da8f60f1658;
+				revision = ee47c6e58e10ad6332cbc8fd8a2bf20e8219f99c;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

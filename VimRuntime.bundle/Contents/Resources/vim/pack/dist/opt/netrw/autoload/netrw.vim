@@ -1,7 +1,7 @@
 " Creator:    Charles E Campbell
 " Previous Maintainer: Luca Saccarola <github.e41mv@aleeas.com>
 " Maintainer: This runtime file is looking for a new maintainer.
-" Last Change: 2026 Dec 18
+" Last Change: 2026 Dec 21
 " Copyright:  Copyright (C) 2016 Charles E. Campbell {{{1
 "             Permission is hereby granted to use and distribute this code,
 "             with or without modifications, provided that this copyright
@@ -1611,6 +1611,9 @@ function netrw#NetRead(mode,...)
         " NetRead: (ftp + <.netrc>)  NetRead Method #2 {{{3
         elseif b:netrw_method  == 2          " read with ftp + <.netrc>
             let netrw_fname= b:netrw_fname
+            if !s:NetrwSafeRemoteName(netrw_fname)
+                return ""
+            endif
             NetrwKeepj call s:SaveBufVars()|new|NetrwKeepj call s:RestoreBufVars()
             let filtbuf= bufnr("%")
             setl ff=unix
@@ -1645,6 +1648,9 @@ function netrw#NetRead(mode,...)
         " NetRead: (ftp + machine,id,passwd,filename)  NetRead Method #3 {{{3
         elseif b:netrw_method == 3           " read with ftp + machine, id, passwd, and fname
             " Construct execution string (four lines) which will be passed through filter
+            if !s:NetrwSafeRemoteName(b:netrw_fname)
+                return ""
+            endif
             let netrw_fname= escape(b:netrw_fname,g:netrw_fname_escape)
             NetrwKeepj call s:SaveBufVars()|new|NetrwKeepj call s:RestoreBufVars()
             let filtbuf= bufnr("%")
@@ -4309,12 +4315,12 @@ endfunction
 "    NetrwKeepj [keepalt] <OPT> <CMD> <FILENAME>
 function s:NetrwEditFile(cmd,opt,fname)
     if exists("g:netrw_altfile") && g:netrw_altfile && &ft == "netrw"
-        exe "NetrwKeepj noswapfile keepalt ".a:opt." ".a:cmd." ".fnameescape(a:fname)
+        exe "NetrwKeepj keepalt ".a:opt." ".a:cmd." ".fnameescape(a:fname)
     else
         if a:cmd =~# 'e\%[new]!' && !&hidden && getbufvar(bufname('%'), '&modified', 0)
             call setbufvar(bufname('%'), '&bufhidden', 'hide')
         endif
-        exe "NetrwKeepj noswapfile ".a:opt." ".a:cmd." ".fnameescape(a:fname)
+        exe "NetrwKeepj ".a:opt." ".a:cmd." ".fnameescape(a:fname)
     endif
 endfunction
 
@@ -5678,7 +5684,7 @@ function s:NetrwMarkFileExe(islocal,enbloc)
                     let fname= netrw#os#Escape(netrw#fs#WinPath(b:netrw_curdir.fname))
                 endif
                 if cmd =~ '%'
-                    let xcmd= substitute(cmd,'%',fname,'g')
+                    let xcmd= substitute(cmd,'%','\=fname','g')
                 else
                     let xcmd= cmd.' '.fname
                 endif
@@ -5720,7 +5726,8 @@ function s:NetrwMarkFileExe(islocal,enbloc)
             return
         endif
         if cmd =~ '%'
-            let cmd= substitute(cmd,'%',join(map(s:netrwmarkfilelist,'netrw#os#Escape(v:val)'),' '),'g')
+            let marked= join(map(s:netrwmarkfilelist,'netrw#os#Escape(v:val)'),' ')
+            let cmd= substitute(cmd,'%','\=marked','g')
         else
             let cmd= cmd.' '.join(map(s:netrwmarkfilelist,'netrw#os#Escape(v:val)'),' ')
         endif
@@ -6695,6 +6702,9 @@ function s:NetrwUpload(fname,tgt,...)
                 NetrwKeepj call setline(line("$")+1,'cd "'.tgtdir.'"')
 
                 for fname in a:fname
+                    if !s:NetrwSafeRemoteName(fname)
+                        continue
+                    endif
                     NetrwKeepj call setline(line("$")+1,'put "'.s:NetrwFile(fname).'"')
                 endfor
 
@@ -6747,6 +6757,9 @@ function s:NetrwUpload(fname,tgt,...)
                 endif
 
                 for fname in a:fname
+                    if !s:NetrwSafeRemoteName(fname)
+                        continue
+                    endif
                     NetrwKeepj call setline(line("$")+1,'put "'.fname.'"')
                 endfor
 
@@ -9039,11 +9052,13 @@ function s:MakeSshCmd(sshcmd)
     if s:user != ''
         let machine    = shellescape(s:user, 1).'@'.machine
     endif
-    let sshcmd = substitute(a:sshcmd,'\<HOSTNAME\>',machine,'')
+    let sshcmd = substitute(a:sshcmd,'\<HOSTNAME\>','\=machine','')
     if exists("g:netrw_port") && g:netrw_port != ""
-        let sshcmd= substitute(sshcmd,"USEPORT",g:netrw_sshport.' '.shellescape(g:netrw_port,1),'')
+        let useport = g:netrw_sshport.' '.shellescape(g:netrw_port,1)
+        let sshcmd= substitute(sshcmd,"USEPORT",'\=useport','')
     elseif exists("s:port") && s:port != ""
-        let sshcmd= substitute(sshcmd,"USEPORT",g:netrw_sshport.' '.shellescape(s:port,1),'')
+        let useport = g:netrw_sshport.' '.shellescape(s:port,1)
+        let sshcmd= substitute(sshcmd,"USEPORT",'\=useport','')
     else
         let sshcmd= substitute(sshcmd,"USEPORT ",'','')
     endif
@@ -9221,7 +9236,7 @@ function s:NetrwEnew(...)
     " COMBAK: this causes a problem, see P43
     "  setl nobl
     let netrw_keepdiff= &l:diff
-    call s:NetrwEditFile("enew!","","")
+    call s:NetrwEditFile("enew!","noswapfile","")
     let &l:diff= netrw_keepdiff
     NetrwKeepj call s:NetrwOptionsSave("w:")
 
@@ -9384,6 +9399,18 @@ function s:RestoreBufVars()
 
 endfunction
 
+" s:NetrwSafeRemoteName: refuse a remote file name that cannot be safely {{{2
+" placed into an ftp/sftp/dav client script.  A double quote or a control
+" character breaks out of the quoted argument, and a name beginning with a
+" '|' is run as a shell command by the ftp client.  Returns 1 when safe.
+function s:NetrwSafeRemoteName(fname)
+    if a:fname =~# "[\"\t\r\n]" || a:fname =~# '^|'
+        call netrw#msg#Notify('ERROR', 'refusing file with unsafe name for remote transfer: ' . a:fname)
+        return 0
+    endif
+    return 1
+endfunction
+
 " s:RemotePathAnalysis: {{{2
 function s:RemotePathAnalysis(dirname)
 
@@ -9465,7 +9492,7 @@ function s:NetrwRexplore(islocal,dirname)
 
     if &ft == "netrw" && exists("w:netrw_rexfile") && w:netrw_rexfile != ""
         " a :Rex while in a netrw buffer means: edit the file in w:netrw_rexfile
-        exe "NetrwKeepj e ".w:netrw_rexfile
+        exe "NetrwKeepj e ".fnameescape(w:netrw_rexfile)
         unlet w:netrw_rexfile
         return
     endif

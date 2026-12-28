@@ -141,7 +141,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/neovim-rootshell.git",
       "state" : {
-        "revision" : "845cefacb65e1bcd555a8a88c3321da8f60f1658"
+        "revision" : "ee47c6e58e10ad6332cbc8fd8a2bf20e8219f99c"
       }
     },
     {
@@ -427,8 +427,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/vim-rootshell.git",
       "state" : {
-        "revision" : "837e9f4a578a6981f7551e16abe82f2b6d6162cc",
-        "version" : "0.2.5"
+        "revision" : "388634ada01d09e4e11e0cf6c1a9fc0757c13873",
+        "version" : "0.2.6"
       }
     },
     {
