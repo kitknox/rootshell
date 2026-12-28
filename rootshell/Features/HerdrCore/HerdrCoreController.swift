@@ -106,6 +106,7 @@ final class HerdrCoreController {
     var showFinished = false {
         didSet { refreshRows() }
     }
+    private var showMachines: Bool { SettingsStore.shared.value(Settings.Multiplexer.herdrCoreShowMachines) }
     var lastActionError: String? {
         didSet { failedLaunchTarget = nil }
     }
@@ -281,6 +282,15 @@ final class HerdrCoreController {
         ) { _ in
             MainActor.assumeIsolated {
                 for controller in all { controller.updateFocus(appActive: false) }
+            }
+        })
+        observers.append(center.addObserver(
+            forName: .settingsDidChange, object: nil, queue: .main
+        ) { note in
+            let keys = note.userInfo?[SettingsChange.userInfoKeys] as? [String] ?? []
+            guard keys.contains(Settings.Multiplexer.herdrCoreShowMachines.name) else { return }
+            MainActor.assumeIsolated {
+                for controller in all { controller.refreshRows() }
             }
         })
         observers.append(center.addObserver(
@@ -622,7 +632,7 @@ final class HerdrCoreController {
     }
 
     private func refreshRows() {
-        rows = store.rows(includeFinished: showFinished)
+        rows = store.rows(includeFinished: showFinished, includeMachines: showMachines, keeping: openAddresses)
         refreshOutline()
     }
 
@@ -819,7 +829,10 @@ final class HerdrCoreController {
         refreshProgram(address)
         openAddresses.insert(address)
         tabsModel.tabs.insert(tab, at: insertionIndex(in: tabsModel))
-        orderTabs()
+        // A newly listed terminal triggers ordering as part of the outline change.
+        let previous = outline
+        refreshRows()
+        if outline == previous { orderTabs() }
         tabsModel.selectedTabID = tab.id
         tabsModel.pendingScrollToTabID = tab.id
         return tab.id
@@ -840,6 +853,8 @@ final class HerdrCoreController {
         openIdentities.removeValue(forKey: address)
         views.removeValue(forKey: address)
         openAddresses.remove(address)
+        // The closed tab no longer exempts its terminal from the visibility settings.
+        refreshRows()
     }
 
     // MARK: - Pane sessions
@@ -1345,10 +1360,11 @@ final class HerdrCoreController {
 
     /// Open terminals report through their own surface (OSC 7501 is in the
     /// stream); the rest notify from here, on each change into a state the
-    /// policy covers. Callers skip records first seen in a snapshot.
+    /// policy covers, if they are listed. Callers skip records first seen in
+    /// a snapshot.
     private func noteStatusChange(address: String, previous: String?) {
         guard let terminal = store.terminals[address], let state = terminal.status?.state,
-              state != previous, sessions[address] == nil else { return }
+              state != previous, sessions[address] == nil, outline.addresses.contains(address) else { return }
         let status: AgentAttentionStatus = switch state {
         case "blocked": .blocked
         case "done": .done

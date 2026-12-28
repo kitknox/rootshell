@@ -309,10 +309,12 @@ final class HerdrCoreOutlineTests: XCTestCase {
         return #"{"id":"\#(id)","name":"\#(name)","folder":"/srv","tabs":[\#(tabs.joined(separator: ","))]}"#
     }
 
-    private func rows(_ terminals: [HerdrCore.Terminal], finished: Bool = false) -> [HerdrCoreTerminalStore.Row] {
+    private func rows(
+        _ terminals: [HerdrCore.Terminal], finished: Bool = false, includeMachines: Bool = true, keeping: Set<String> = []
+    ) -> [HerdrCoreTerminalStore.Row] {
         var store = HerdrCoreTerminalStore()
         store.reset(seq: 1, terminals: terminals)
-        return store.rows(includeFinished: finished)
+        return store.rows(includeFinished: finished, includeMachines: includeMachines, keeping: keeping)
     }
 
     /// `Title[tab: terminals]`, one line per space.
@@ -493,6 +495,26 @@ final class HerdrCoreOutlineTests: XCTestCase {
         ]))
         XCTAssertEqual(summary(outline), ["api[tb1: t1 box/t1]", "web · box[box/tb2: box/t2]"])
         XCTAssertEqual(outline.loose, [])
+    }
+
+    func testHidingOtherMachinesKeepsOnlyTheirOpenTerminals() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp1", name: "api", tabs: [("tb1", ["t1", "box/t3"])]))
+        topology.documents["box"] = try document(space("sp2", name: "web", tabs: [("tb2", ["t1"]), ("tb3", ["t2"])]))
+        let terminals = [
+            try terminal("t1"), try terminal("t2", parent: "t1", created: 2), try terminal("t4", created: 3),
+            try terminal("box/t1"), try terminal("box/t2"), try terminal("box/t3"), try terminal("box/t4"),
+        ]
+        let all = topology.outline(rows: rows(terminals))
+        XCTAssertEqual(summary(all), ["api[tb1: t1 t2 box/t3]", "web · box[box/tb2: box/t1, box/tb3: box/t2]"])
+        XCTAssertEqual(all.loose.map(\.address), ["box/t4", "t4"])
+
+        let local = topology.outline(rows: rows(terminals, includeMachines: false))
+        XCTAssertEqual(summary(local), ["api[tb1: t1 t2]"])
+        XCTAssertEqual(local.loose.map(\.address), ["t4"])
+
+        let open = topology.outline(rows: rows(terminals, includeMachines: false, keeping: ["box/t2"]))
+        XCTAssertEqual(summary(open), ["api[tb1: t1 t2]", "web · box[box/tb3: box/t2]"])
     }
 
     // MARK: New terminals and names

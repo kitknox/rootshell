@@ -242,6 +242,9 @@ nonisolated extension Settings {
         static let herdrCoreShowFinished = SettingKey(
             "herdrCoreShowFinished", default: false, group: .multiplexer, configKey: "herdr-core-show-finished",
             title: String(localized: "Show Finished herdr-core Terminals", comment: "Setting title"))
+        static let herdrCoreShowMachines = SettingKey(
+            "herdrCoreShowMachines", default: true, group: .multiplexer, configKey: "herdr-core-show-machines",
+            title: String(localized: "Show herdr-core Terminals on Other Machines", comment: "Setting title"))
         static let zmxSessionName = SettingKey(
             "zmxSessionName", default: "", group: .multiplexer, configKey: "zmx-session-name",
             title: String(localized: "zmx Session Name", comment: "Setting title"))
@@ -281,6 +284,7 @@ nonisolated extension Settings {
             herdrCustomCommand.erased, herdrSessionDiscovery.erased,
             herdrDiscoveryAttachMode.erased, herdrAutoHideGatewayOnAttach.erased, herdrControlHistoryLimitBytes.erased,
             herdrCoreSessionDiscovery.erased, herdrCoreHistoryLines.erased, herdrCoreShowFinished.erased,
+            herdrCoreShowMachines.erased,
             rexSessionDiscovery.erased, rexAutoHideServerTab.erased, rexRemoteControl.erased, rexMinimizedCorner.erased,
             zmxSessionName.erased, zmxCustomCommand.erased, zmxSessionDiscovery.erased, localSessionDiscovery.erased,
             remoteSessionDiscovery.erased, sessionDiscoverySortOrder.erased, tabExposeMultiplexer.erased,

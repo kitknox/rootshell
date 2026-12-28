@@ -151,10 +151,13 @@ nonisolated struct HerdrCoreTerminalStore: Sendable {
         var id: String { terminal.address }
     }
 
-    /// Parents before their children, depth first; siblings oldest first.
-    /// A child whose parent is not in the list sits at the top level.
-    func rows(includeFinished: Bool) -> [Row] {
-        let visible = terminals.values.filter { includeFinished || $0.isLive }
+    /// Parents precede children, oldest sibling first. A child without a listed parent
+    /// sits at the top level. Disabling `includeMachines` keeps local rows and only
+    /// those added-machine terminals passed in `keeping:`.
+    func rows(includeFinished: Bool, includeMachines: Bool = true, keeping open: Set<String> = []) -> [Row] {
+        let visible = terminals.values.filter {
+            (includeFinished || $0.isLive) && (includeMachines || $0.machine == nil || open.contains($0.address))
+        }
         let addresses = Set(visible.map(\.address))
         var children: [String: [HerdrCore.Terminal]] = [:]
         var roots: [HerdrCore.Terminal] = []

@@ -36,7 +36,7 @@ struct MultiplexerSettingsPage: Identifiable {
 
     var id: SettingsSearchDestination { destination }
 
-    static let all = [rex, tmux, zellij, herdr, zmx]
+    static let all = [rex, tmux, zellij, herdr, herdrCore, zmx]
 
     static let tmux = Self(
         destination: .multiplexerTmux,
@@ -78,6 +78,11 @@ struct MultiplexerSettingsPage: Identifiable {
             header: "Control Mode",
             footer: "Shows herdr tabs and panes as native tabs and splits. Needs a herdr build with control stream support on the host."
         )
+    )
+
+    static let herdrCore = Self(
+        destination: .multiplexerHerdrCore,
+        discovery: Settings.Multiplexer.herdrCoreSessionDiscovery
     )
 
     static let zmx = Self(
@@ -136,6 +141,22 @@ struct MultiplexerDetailSettingsView: View {
                     if let footer = autoHide.footer {
                         Text(footer)
                     }
+                }
+            }
+
+            if page.destination == .multiplexerHerdrCore {
+                Section {
+                    SettingDescribedToggle(
+                        Settings.Multiplexer.herdrCoreShowMachines,
+                        title: "Show Other Machines",
+                        description: "List the terminals and spaces of machines added to the core.",
+                        icon: "server.rack"
+                    )
+                    .themedRow()
+                } header: {
+                    Text("Terminals")
+                } footer: {
+                    Text("Hidden terminals don't send notifications. Open tabs always stay listed.")
                 }
             }
 

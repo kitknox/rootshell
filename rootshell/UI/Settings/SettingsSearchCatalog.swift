@@ -80,6 +80,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case multiplexerTmux
     case multiplexerZellij
     case multiplexerHerdr
+    case multiplexerHerdrCore
     case multiplexerZmx
     case multiplexerRex
     case codingAgents
@@ -380,7 +381,7 @@ extension SettingsSearchDestination {
                  keywords: ["ssh", "transport", "health", "probe", "post-quantum", "kex"])
         case .multiplexers:
             Meta(section: .connections, title: String(localized: "Multiplexers"), systemImage: "rectangle.split.2x1",
-                 keywords: ["session manager", "multiplexer", "tmux", "zellij", "herdr", "zmx", "rex", "rootplex"])
+                 keywords: ["session manager", "multiplexer", "tmux", "zellij", "herdr", "herdr-core", "zmx", "rex", "rootplex"])
         case .multiplexerTmux:
             Meta(section: .connections, title: "tmux", systemImage: MultiplexerType.tmux.iconName,
                  keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
@@ -390,6 +391,9 @@ extension SettingsSearchDestination {
         case .multiplexerHerdr:
             Meta(section: .connections, title: "herdr", systemImage: MultiplexerType.herdr.iconName,
                  keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
+        case .multiplexerHerdrCore:
+            Meta(section: .connections, title: "herdr-core", systemImage: MultiplexerType.herdrCore.iconName,
+                 keywords: ["multiplexer", "discover sessions", "discovery"])
         case .multiplexerZmx:
             Meta(section: .connections, title: "zmx", systemImage: MultiplexerType.zmx.iconName,
                  keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
@@ -1052,6 +1056,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["control mode", "gateway", "attach"]),
             row("mux-auto-hide-gateway-herdr", String(localized: "Auto-hide Gateway"), in: .multiplexerHerdr, icon: "eye.slash",
                 keywords: ["control mode", "gateway", "attach"]),
+            row("mux-herdr-core-machines", String(localized: "Show Other Machines"), in: .multiplexerHerdrCore, icon: "server.rack",
+                keywords: ["machines", "remote", "spaces", "hide"]),
             row("mux-auto-hide-rex-server", String(localized: "Auto-hide Server Tab"), in: .multiplexerRex, icon: "eye.slash",
                 keywords: ["server", "status", "gateway"]),
             row("mux-rex-remote-control", String(localized: "Remote Control"), in: .multiplexerRex, icon: "dot.radiowaves.left.and.right",
@@ -1546,6 +1552,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         MultiplexerDetailSettingsView(page: .zellij)
     case .multiplexerHerdr:
         MultiplexerDetailSettingsView(page: .herdr)
+    case .multiplexerHerdrCore:
+        MultiplexerDetailSettingsView(page: .herdrCore)
     case .multiplexerZmx:
         MultiplexerDetailSettingsView(page: .zmx)
     case .multiplexerRex:
