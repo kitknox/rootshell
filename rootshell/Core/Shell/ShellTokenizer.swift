@@ -901,7 +901,11 @@ nonisolated final class ShellTokenizer: @unchecked Sendable {
                 advance()
                 if let next = currentChar() {
                     switch next {
-                    case "$", "`", "\"", "\\":
+                    case "$", "`":
+                        // The parser still scans this region for expansions.
+                        // Preserve an escaped introducer as a literal there too.
+                        content += Self.quotedEscape(advance()!)
+                    case "\"", "\\":
                         content.append(String(advance()!))
                     case "\n":
                         advance() // line continuation

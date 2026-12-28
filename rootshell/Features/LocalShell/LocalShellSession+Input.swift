@@ -408,9 +408,6 @@ extension LocalShellSession {
         if command == "help" {
             displayHelp()
             return
-        } else if lowerCommand == "shelltest" || lowerCommand.hasPrefix("shelltest ") {
-            handleShellTestCommand(trimmedCommand)
-            return
         } else if command == "history" {
             displayHistory()
             return
@@ -1016,10 +1013,11 @@ extension LocalShellSession {
 
     /// Strip PUA quote markers from a tokenized word to get plain text.
     private static func stripPUAMarkers(_ text: String) -> String {
-        text.filter { c in
-            c != ShellTokenizer.singleQuoteStart && c != ShellTokenizer.singleQuoteEnd &&
-            c != ShellTokenizer.doubleQuoteStart && c != ShellTokenizer.doubleQuoteEnd
-        }
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
+            let c = Character(scalar)
+            return c != ShellTokenizer.singleQuoteStart && c != ShellTokenizer.singleQuoteEnd &&
+                c != ShellTokenizer.doubleQuoteStart && c != ShellTokenizer.doubleQuoteEnd
+        }))
     }
 
     /// Split a command string into its first shell word and the remaining raw

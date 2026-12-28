@@ -61,6 +61,7 @@ class CompletionProvider {
     private struct CompletionContext {
         let matchPrefix: String     // Unescaped text for filesystem matching
         let range: Range<Int>       // Buffer range to replace (includes quotes/escapes)
+        let replacementPrefix: String // Separator sharing a Character with the first path scalar
         let quoteChar: Character?   // nil, '"', or '\'' if inside a quote
         let type: CompletionType    // .command or .path
         let choices: [String]?
@@ -96,7 +97,7 @@ class CompletionProvider {
             displayNames = matches
         case .path:
             let matches = completePath(context, workingDirectory: workingDirectory)
-            encoded = matches.map { encode($0, context) }
+            encoded = matches.map { context.replacementPrefix + encode($0, context) }
             // Display names: short filenames (last path component), dirs get trailing /
             displayNames = matches.map { match in
                 let name = (match.relativePath as NSString).lastPathComponent
@@ -165,67 +166,64 @@ class CompletionProvider {
 
     /// Forward-scan from line start to cursor, tracking quotes and escapes
     private func parseCompletionContext(line: String, cursorPosition: Int) -> CompletionContext {
-        var inQuote: Character?     // Active quote delimiter (' or ")
-        var escaped = false         // Previous char was backslash (outside single quotes)
-        var argStart = 0            // Start of current argument in buffer
-        var argIndex = 0            // 0 = command position, 1+ = argument
+        let prefix = line.prefix(cursorPosition)
+        let scalars = prefix.unicodeScalars
+        var rawStart = scalars.startIndex
+        var inQuote: Unicode.Scalar?
+        var escaped = false
+        var matchPrefix = ""
+        var isCommand = true
 
-        let chars = Array(line.prefix(cursorPosition))
-
-        for (i, char) in chars.enumerated() {
+        // Scan and unquote together so the next Tab reads exactly what the
+        // encoder inserted, even when a delimiter shares a grapheme with a mark.
+        for index in scalars.indices {
+            let scalar = scalars[index]
             if escaped {
-                // This char is escaped — it's part of the current argument
                 escaped = false
-                continue
-            }
-
-            if let q = inQuote {
-                // Inside quotes
-                if char == q {
-                    // Closing quote
-                    inQuote = nil
-                } else if char == "\\" && q == "\"" {
-                    // Backslash only escapes inside double quotes
-                    escaped = true
+                if scalar == "\n" { continue }
+                if inQuote == "\"", !CompletionQuoting.doubleQuotedSpecials.contains(scalar) {
+                    matchPrefix.append("\\")
                 }
-                continue
-            }
-
-            // Outside quotes
-            if char == "\\" {
+            } else if scalar == "\\", inQuote != "'" {
                 escaped = true
                 continue
-            }
-
-            if char == "'" || char == "\"" {
-                inQuote = char
+            } else if let quote = inQuote {
+                if scalar == quote {
+                    inQuote = nil
+                    continue
+                }
+            } else if scalar == "'" || scalar == "\"" {
+                inQuote = scalar
+                continue
+            } else if scalar == " " || scalar == "\t" || scalar == "\n" {
+                rawStart = scalars.index(after: index)
+                matchPrefix.removeAll(keepingCapacity: true)
+                isCommand = false
                 continue
             }
-
-            if char.isWhitespace {
-                // Argument boundary
-                argIndex += 1
-                argStart = i + 1
-                continue
-            }
+            matchPrefix.unicodeScalars.append(scalar)
         }
 
-        let rawArg = String(chars[argStart...].map { $0 })
-        let matchPrefix = unescapeForMatching(rawArg)
+        // The editor replaces whole Characters. If a combining mark follows
+        // the separator, include that Character and put its separator back.
+        let start = String.Index(rawStart, within: line) ?? prefix.indices.last { $0 < rawStart } ?? prefix.startIndex
+        let argStart = prefix.distance(from: prefix.startIndex, to: start)
+        let replacementPrefix = String(scalars[start..<rawStart])
+        let rawArg = String(scalars[rawStart...])
 
         // Position 0 is normally command completion, but if the prefix looks like
         // a path (starts with ./, /, or ~), use path completion instead.
         // This enables tab-completing script files like ./test.sh
         let type: CompletionType
-        if argIndex == 0 && (matchPrefix.hasPrefix("./") || matchPrefix.hasPrefix("/") || matchPrefix.hasPrefix("~")) {
+        if isCommand && (matchPrefix.hasPrefix("./") || matchPrefix.hasPrefix("/") || matchPrefix.hasPrefix("~")) {
             type = .path
         } else {
-            type = argIndex == 0 ? .command : .path
+            type = isCommand ? .command : .path
         }
 
         var choices: [String]?
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        let words = String(chars.prefix(argStart)).split(whereSeparator: \.isWhitespace).map(String.init)
+        let words = prefix[..<start].split(whereSeparator: \.isWhitespace).map(String.init)
         if words.first == "nvim", rawArg.hasPrefix("--"), !words.contains("--"),
            !words.contains("-l"), NeovimCommand.available {
             choices = ["--api-info", "--clean", "--cmd", "--embed", "--headless", "--help",
@@ -254,51 +252,12 @@ class CompletionProvider {
         return CompletionContext(
             matchPrefix: matchPrefix,
             range: argStart..<cursorPosition,
-            quoteChar: inQuote,
+            replacementPrefix: replacementPrefix,
+            quoteChar: inQuote.map { Character($0) },
             type: type,
             choices: choices,
             unquotedTilde: rawArg.hasPrefix("~")
         )
-    }
-
-    /// Strip quote delimiters and resolve backslash escapes for filesystem matching
-    private func unescapeForMatching(_ raw: String) -> String {
-        var result = ""
-        var escaped = false
-        var inQuote: Character?
-
-        for char in raw {
-            if escaped {
-                result.append(char)
-                escaped = false
-                continue
-            }
-
-            if let q = inQuote {
-                if char == q {
-                    inQuote = nil
-                } else if char == "\\" && q == "\"" {
-                    escaped = true
-                } else {
-                    result.append(char)
-                }
-                continue
-            }
-
-            if char == "\\" {
-                escaped = true
-                continue
-            }
-
-            if char == "'" || char == "\"" {
-                inQuote = char
-                continue
-            }
-
-            result.append(char)
-        }
-
-        return result
     }
 
     // MARK: - Command Completion
@@ -317,6 +276,7 @@ class CompletionProvider {
 
     private func completePath(_ context: CompletionContext, workingDirectory: String? = nil) -> [CompletionMatch] {
         let prefix = context.matchPrefix
+        guard CompletionQuoting.isInsertable(prefix) else { return [] }
         if let choices = context.choices {
             return choices.filter { $0.hasPrefix(prefix) }.map { CompletionMatch(relativePath: $0, isDirectory: false) }
         }
@@ -379,7 +339,7 @@ class CompletionProvider {
                 if entry.hasPrefix(".") && !showHidden { return false }
                 // Prefix filter
                 if !filePrefix.isEmpty && !entry.hasPrefix(filePrefix) { return false }
-                return true
+                return CompletionQuoting.isInsertable(entry)
             }
             .sorted()
             .map { entry in
@@ -396,7 +356,7 @@ class CompletionProvider {
     /// `~` and `~partial`: home plus the bookmark names, like bash's user names.
     private func completeTildeNames(_ partial: String) -> [CompletionMatch] {
         var matches = partial.isEmpty ? [CompletionMatch(relativePath: "~", isDirectory: true)] : []
-        for name in ShellTilde.bookmarks().keys.sorted() where name.hasPrefix(partial) {
+        for name in ShellTilde.bookmarks().keys.sorted() where name.hasPrefix(partial) && CompletionQuoting.isInsertable(name) {
             matches.append(CompletionMatch(relativePath: "~" + name, isDirectory: true))
         }
         return matches
@@ -417,30 +377,17 @@ class CompletionProvider {
         return encodeForInsertion(rawPath: match.relativePath, isDirectory: match.isDirectory, quoteChar: context.quoteChar)
     }
 
-    /// Backslash-escape characters that are special in shell contexts
-    private func shellEscape(_ name: String) -> String {
-        var result = ""
-        let specialChars: Set<Character> = [" ", "\"", "'", "$", "`", "\\", "(", ")", "&", "|", ";", "<", ">", "!", "{", "}", "[", "]", "?", "*", "#"]
-        for char in name {
-            if specialChars.contains(char) {
-                result.append("\\")
-            }
-            result.append(char)
-        }
-        return result
-    }
-
     /// Encode a raw path for insertion into the line buffer
     private func encodeForInsertion(rawPath: String, isDirectory: Bool, quoteChar: Character?) -> String {
         if let q = quoteChar {
             let escapedPath: String
             if q == "\"" {
                 // Double quotes: $, `, \, " still have special meaning
-                escapedPath = escapeForDoubleQuotes(rawPath)
+                escapedPath = CompletionQuoting.escapeInDoubleQuotes(rawPath)
             } else {
                 // Single quotes: only ' itself needs handling — end the quote,
                 // insert escaped quote, reopen: it's → it'\''s
-                escapedPath = rawPath.replacingOccurrences(of: "'", with: "'\\''")
+                escapedPath = CompletionQuoting.escapeInSingleQuotes(rawPath)
             }
             if isDirectory {
                 return String(q) + escapedPath + "/"
@@ -450,23 +397,11 @@ class CompletionProvider {
         } else {
             // No quote context — shell-escape the path
             if isDirectory {
-                return shellEscape(rawPath) + "/"
+                return CompletionQuoting.escapeUnquoted(rawPath) + "/"
             } else {
-                return shellEscape(rawPath) + " "
+                return CompletionQuoting.escapeUnquoted(rawPath) + " "
             }
         }
-    }
-
-    /// Escape characters that are special inside double quotes
-    private func escapeForDoubleQuotes(_ name: String) -> String {
-        var result = ""
-        for char in name {
-            if char == "$" || char == "`" || char == "\\" || char == "\"" {
-                result.append("\\")
-            }
-            result.append(char)
-        }
-        return result
     }
 
     // MARK: - Utilities

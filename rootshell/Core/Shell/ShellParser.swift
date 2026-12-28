@@ -838,9 +838,10 @@ nonisolated final class ShellParser: @unchecked Sendable {
         return (tilde(), Array(scalars[i...]))
     }
 
-    /// Parse `$`-expansion sequences from a scalar array (used for both unquoted
-    /// and double-quoted regions).
+    /// Parse expansions inside a double-quoted region.
     private func parseExpansions(in scalars: [UnicodeScalar]) -> [ShellWord] {
+        let escapeStart = ShellTokenizer.singleQuoteStart.unicodeScalars.first!
+        let escapeEnd = ShellTokenizer.singleQuoteEnd.unicodeScalars.first!
         var parts: [ShellWord] = []
         var literal = ""
         var i = 0
@@ -854,6 +855,14 @@ nonisolated final class ShellParser: @unchecked Sendable {
 
         while i < scalars.count {
             let c = scalars[i]
+
+            // readDoubleQuotedRaw marks escaped dollars and backticks with
+            // the same one-scalar literal region as an unquoted escape.
+            if c == escapeStart, i + 2 < scalars.count, scalars[i + 2] == escapeEnd {
+                literal.unicodeScalars.append(scalars[i + 1])
+                i += 3
+                continue
+            }
 
             if c == "$" && i + 1 < scalars.count {
                 if let (word, newI) = tryParseDollarExpansion(scalars, at: i) {
@@ -1448,30 +1457,30 @@ nonisolated final class ShellParser: @unchecked Sendable {
 
     /// Split the `[[ ... ]]` interior on whitespace outside PUA-quoted regions.
     private static func splitDoubleBracketTokens(_ text: String) -> [String] {
-        let sqStart = ShellTokenizer.singleQuoteStart
-        let sqEnd = ShellTokenizer.singleQuoteEnd
-        let dqStart = ShellTokenizer.doubleQuoteStart
-        let dqEnd = ShellTokenizer.doubleQuoteEnd
+        let sqStart = ShellTokenizer.singleQuoteStart.unicodeScalars.first!
+        let sqEnd = ShellTokenizer.singleQuoteEnd.unicodeScalars.first!
+        let dqStart = ShellTokenizer.doubleQuoteStart.unicodeScalars.first!
+        let dqEnd = ShellTokenizer.doubleQuoteEnd.unicodeScalars.first!
 
         var tokens: [String] = []
         var current = ""
         var quoteDepth = 0
 
-        for ch in text {
+        // A combining mark can share a Character with the preceding quote
+        // marker. Count each marker independently, including nested escapes.
+        for ch in text.unicodeScalars {
             if ch == sqStart || ch == dqStart {
                 quoteDepth += 1
-                current.append(ch)
             } else if ch == sqEnd || ch == dqEnd {
                 quoteDepth = max(0, quoteDepth - 1)
-                current.append(ch)
             } else if quoteDepth == 0 && (ch == " " || ch == "\t" || ch == "\n") {
                 if !current.isEmpty {
                     tokens.append(current)
                     current = ""
                 }
-            } else {
-                current.append(ch)
+                continue
             }
+            current.unicodeScalars.append(ch)
         }
         if !current.isEmpty { tokens.append(current) }
         return tokens
