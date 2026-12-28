@@ -3,6 +3,72 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.22-203 - December 28, 2026
+
+### Image Previews for Coding Agents
+
+- When **Claude Code, Codex, pi, Oh My Pi, or Antigravity** views or creates an image, a thumbnail appears in the corner of its pane. Tap it, press **Cmd-Y**, or use the **Images** toolbar key to browse the session’s images, even after the files are deleted.
+- Previews work over SSH, tssh, Mosh, tmux, Rex, and Rootplex, and in local Mac panes.
+- Previews are **off by default**. Turn on **Show Image Previews** in Settings > Terminal > Coding Agents.
+
+### Cursor
+
+- In Settings > Appearance > Cursor, **Corners** draws brackets around the character and **I-Beam** draws a bar with serifs. **Roundness** softens any shape, up to a full pill.
+- Turn off **Let Apps Change Shape** to keep your chosen cursor shape in Vim and other apps.
+- **Inactive Cursor** sets how the cursor looks in unfocused panes. Choose Hollow, Faded, Underline, or Hidden.
+- **Cursor Line** tints the current row except in full-screen apps. **Shadow** helps the cursor stand out on busy backgrounds.
+- **Match Text** gives the cursor the color of the text under it. **Keep Cursor Visible** switches to the text color only where the cursor would blend in.
+
+### Panes and Tabs
+
+- **Inactive split panes** are now dimmed by default. To turn off **Dim Inactive Panes**, go to Settings > Appearance > Window > Panes & Padding.
+- The new **Equalize Panes** toolbar key is in the drawer by default. To prevent accidental double-taps from resizing panes, turn off **Equalize Panes from Divider** in Settings > Terminal.
+- **Tab swipes** from a split pane no longer end abruptly.
+
+### Touch and Keyboard
+
+- **Custom keys and swipes** that use Command now run app shortcuts. You can choose from over 500 icons for custom keys.
+- After you swipe the keyboard away, **pinch zoom** and the **trackpad cursor** work in the space it leaves behind.
+
+### herdr-core
+
+- The sidebar and gateway group terminals by the **spaces and tabs** in the Herdr app. You can start a terminal in a space and kill a terminal from its tab menu. Thanks to @appaquet.
+
+### Connections and Passwords
+
+- **Edit & Retry** can save changes to the original SSH profile. Thanks to @jvanderen1.
+- **Credential requests** no longer open a blank sheet. You can save a password for a prompt on this device and send it with Face ID, Touch ID, or your passcode. Thanks to @unphased.
+- The **password prompt** for restored SSH sessions now accepts typing.
+
+### YubiKey
+
+- Deleting a **PIV key** now requires firmware 5.7 or later. After deletion, rootshell checks that the private key is gone.
+- Keys with an **unknown PIN policy** ask for the PIN every time.
+
+### iOS Local Shell
+
+- Updated to **Vim 9.2.1617** and **Neovim 0.13.1-dev**. Opening a file could previously run commands hidden in the file or in its folder’s name.
+- **Vim** fixes CVE-2026-160589 through CVE-2026-160593 and CVE-2026-160641.
+- **Neovim** fixes CVE-2026-154491, CVE-2026-155329, CVE-2026-155333, CVE-2026-155335 through CVE-2026-155337, CVE-2026-160589, CVE-2026-160592, and CVE-2026-160593.
+- Crafted file names can no longer insert commands through **Tab completion**. Control characters in **Wi-Fi names** no longer reach the terminal. Thanks to @schwartz1375.
+- Crafted **Git repositories** can no longer inject commands into scripts or make Git delete files outside the repository. Deeply nested tags no longer crash `git show`.
+- **libarchive 3.8.12** fixes a RAR bug that could leak memory contents into extracted files. Using archive tools in several tabs no longer causes a crash.
+- `scp` now skips dotfiles when you use `*`, like OpenSSH.
+
+### Security
+
+- In **tmux**, crafted folder names can no longer run commands when you use **Open in Folder**. Thanks to @schwartz1375.
+- If a host certificate lists no host names, the **VPN** now checks its key against the pinned host key. A trusted certificate authority’s signature alone is no longer enough. Thanks to @schwartz1375.
+- Control characters in **reconnect messages** no longer reach the terminal. Thanks to @schwartz1375.
+- In the **direct download** version for Mac, the SSH agent now blocks a way for servers to bypass host restrictions on keys. It rejects `ssh-add -h` instead of silently ignoring the restriction.
+- **SSHFP records** now work with post-quantum host keys. Conflicting records are no longer trusted.
+
+### Other Changes
+
+- When a move on the same **SFTP server** replaces an item, rootshell keeps the old item until the new one is in place.
+- **Button labels** are easier to read on pale themes.
+- **P-384 security keys** now show up with agent forwarding over tssh.
+
 ## 1.0.22-202 - December 26, 2026
 
 ### Reconnecting
