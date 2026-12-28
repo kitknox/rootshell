@@ -167,6 +167,7 @@
 		47AC7E57000000000000F7AC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7BC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift */; };
 		47AC7E57000000000000F7AD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7BD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift */; };
 		47AC7E57000000000000F8A1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */; };
+		47AC7E57000000000000EEA1 /* rootshell/Core/Security/AppIdentifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000EEB1 /* rootshell/Core/Security/AppIdentifiers.swift */; };
 		47AC7E57000000000000F9A1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */; };
 		47AD1A6E00000000000000B1 /* rootshell/Features/ImagePreviews/AgentImageLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AD1A6E00000000000000A1 /* rootshell/Features/ImagePreviews/AgentImageLog.swift */; };
 		47AE22000000000000000003 /* Merry in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47AE22000000000000000002 /* Merry */; };
@@ -822,6 +823,7 @@
 		47AC7E57000000000000F7BC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F7BD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/HostTrust/SSHFPRecord.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000EEB1 /* rootshell/Core/Security/AppIdentifiers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Security/AppIdentifiers.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift; sourceTree = SOURCE_ROOT; };
 		47AD1A6E00000000000000A1 /* rootshell/Features/ImagePreviews/AgentImageLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ImagePreviews/AgentImageLog.swift; sourceTree = SOURCE_ROOT; };
 		47AE8FBD2F4BBBAA0032A651 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -1670,6 +1672,7 @@
 				47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */,
 				47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */,
 				47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */,
+				47AC7E57000000000000EEB1 /* rootshell/Core/Security/AppIdentifiers.swift */,
 				47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */,
 				47AF04870000000000000B01 /* rootshell/Core/Terminal/PaneCloseConfirmationPolicy.swift */,
 				47AF06A10000000000000B01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift */,
@@ -2859,6 +2862,7 @@
 				47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */,
 				47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */,
 				47AC7E57000000000000F8A1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift in Sources */,
+				47AC7E57000000000000EEA1 /* rootshell/Core/Security/AppIdentifiers.swift in Sources */,
 				47AC7E57000000000000F9A1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift in Sources */,
 				47AF04870000000000000A01 /* rootshell/Core/Terminal/PaneCloseConfirmationPolicy.swift in Sources */,
 				47AF06A10000000000000A01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift in Sources */,
