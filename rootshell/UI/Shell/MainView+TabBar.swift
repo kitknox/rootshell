@@ -175,8 +175,7 @@ extension MainView {
     /// Returns keyboard shortcut string for a tab at the given index
     /// Only returns shortcuts for tabs 1-9 when the setting is enabled
     func keyboardShortcut(for index: Int) -> String? {
-        guard showTabShortcutIndicators, index < 9 else { return nil }
-        return "⌘\(index + 1)"
+        showTabShortcutIndicators ? TabOrderRules.shortcutIndicator(at: index) : nil
     }
 
     /// The hidden-tab-bar switch HUD for the selected tab. Passes the

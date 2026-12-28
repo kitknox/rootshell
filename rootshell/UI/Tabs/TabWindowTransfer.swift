@@ -176,7 +176,11 @@ final class TabTransferCoordinator {
     }
 
     func isActiveDrag(sourceWindowId: String, tabID: UUID) -> Bool {
-        activeDragPayload == DragPayload(sourceWindowId: sourceWindowId, tabID: tabID)
+        #if targetEnvironment(macCatalyst)
+        let titlebar = TabDragState.shared
+        if titlebar.isDragging(windowId: sourceWindowId), titlebar.draggedTabID == tabID { return true }
+        #endif
+        return activeDragPayload == DragPayload(sourceWindowId: sourceWindowId, tabID: tabID)
     }
 
     func canAcceptActiveDrag(in destinationWindowId: String) -> Bool {
@@ -525,7 +529,7 @@ final class TabTransferCoordinator {
         UIApplication.shared.requestSceneSessionDestruction(scene.session, options: options)
     }
 
-    private func notifyDragStateChanged() {
+    func notifyDragStateChanged() {
         NotificationCenter.default.post(name: .tabTransferDragStateChanged, object: nil)
     }
 

@@ -8,6 +8,11 @@
 //
 
 nonisolated enum TabOrderRules {
+    /// Only the first nine tabs in the active navigation order have a shortcut.
+    static func shortcutIndicator(at index: Int) -> String? {
+        (0..<9).contains(index) ? "⌘\(index + 1)" : nil
+    }
+
     /// Retains live IDs in their remembered order, drops stale/duplicate IDs,
     /// then appends newly-discovered IDs in their current stable order.
     static func applyingPreferredOrder<ID: Hashable>(

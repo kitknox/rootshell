@@ -154,6 +154,11 @@ nonisolated enum HerdrCore {
         var workingDirectory: String {
             foreground?.cwd ?? cwd
         }
+
+        var foregroundProgram: ForegroundProgram? {
+            guard isLive, let foreground else { return nil }
+            return ForegroundProgram(rawName: foreground.name, arguments: foreground.argv, source: .herdrCore)
+        }
     }
 
     /// A title that is only a path, as shells set while idle, cut to its last
@@ -240,6 +245,7 @@ nonisolated enum HerdrCore {
     }
 
     struct Machine: Decodable, Sendable, Equatable {
+        let id: String?
         let name: String
         let state: String
         /// A short-lived sandbox, which Herdr leaves out of its spaces.
@@ -248,8 +254,65 @@ nonisolated enum HerdrCore {
         var isConnected: Bool { state == "connected" }
     }
 
+    struct MachineRoute: Sendable, Equatable {
+        let name: String
+        let id: String
+
+        func matches(_ list: MachinesResult) -> Bool {
+            list.machines.contains { $0.name == name && $0.id == id && $0.isConnected }
+        }
+    }
+
     struct MachinesResult: Decodable, Sendable {
         let machines: [Machine]
+    }
+
+    /// The public address is a display name. Route confirmed operations by
+    /// permanent id so even a name change after validation can't redirect them.
+    struct TerminalIdentity: Sendable, Equatable {
+        let coreID: String
+        let address: String
+        let createdMilliseconds: Int64
+        let isLive: Bool
+        let route: MachineRoute?
+
+        init?(coreID: String?, terminal: Terminal, machineID: String?, allowFinished: Bool = false) {
+            guard let coreID, !coreID.isEmpty,
+                  terminal.isLive || (allowFinished && terminal.state == "finished") else { return nil }
+            isLive = terminal.isLive
+            if let name = terminal.machine {
+                guard let machineID, !machineID.isEmpty else { return nil }
+                route = MachineRoute(name: name, id: machineID)
+            } else {
+                route = nil
+            }
+            self.coreID = coreID
+            address = terminal.address
+            createdMilliseconds = terminal.created_ms
+        }
+
+        var routedAddress: String {
+            guard let route, let slash = address.lastIndex(of: "/") else { return address }
+            return route.id + address[slash...]
+        }
+
+        func matches(coreID: String?, terminal: Terminal?, machineID: String?) -> Bool {
+            guard let terminal else { return false }
+            return self == TerminalIdentity(coreID: coreID, terminal: terminal, machineID: machineID, allowFinished: !isLive)
+        }
+    }
+
+    enum TerminalAction: Sendable {
+        case kill
+        case keep(Bool)
+        case remove
+
+        func accepts(_ target: TerminalIdentity) -> Bool {
+            switch self {
+            case .kill, .keep: target.isLive
+            case .remove: !target.isLive
+            }
+        }
     }
 
     struct TerminalTarget: Encodable {

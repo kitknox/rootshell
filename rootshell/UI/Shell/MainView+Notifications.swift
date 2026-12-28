@@ -143,6 +143,7 @@ extension MainView {
         // it without an intervening `onDisappear`). Drain the bag before
         // re-registering so a second call doesn't double up handlers.
         observerBag.removeAll()
+        setupTabTransferObservers()
 
         observerBag.observeOnMainActor(GhosttyCommandRouting.paneCommandNotification) { [self] notification in
             guard self.shouldHandleNotification(notification),

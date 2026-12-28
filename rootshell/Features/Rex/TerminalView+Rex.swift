@@ -75,53 +75,17 @@ extension Ghostty.TerminalView {
         RexController.controller(forGateway: uuid)?.showsGatewayCard == true
     }
 
-    var rexGatewayDialogOwnsKeyboard: Bool {
-        guard rexGatewayHost != nil else { return false }
-        return RexController.controller(forGateway: uuid)?.isPresentingGatewayDialog == true
-            || window?.rootViewController?.presentedViewController != nil
-    }
-
     /// The server's status and sessions, hosted over the shell while its
     /// connection carries a Rex server. The shell keeps first responder.
     func updateRexGatewayOverlay() {
         guard let controller = RexController.controller(forGateway: uuid), controller.showsGatewayCard else {
-            rexGatewayHost?.willMove(toParent: nil)
-            rexGatewayHost?.view.removeFromSuperview()
-            rexGatewayHost?.removeFromParent()
+            removeGateway(rexGatewayHost)
             rexGatewayHost = nil
-            if herdrController?.showsGatewayStatus != true, herdrCoreController?.showsGatewayCard != true {
-                rendererLayer?.isHidden = false
-            }
             return
         }
         guard rexGatewayHost == nil else { return }
-        #if targetEnvironment(macCatalyst)
-        clearCursorRegistration()
-        #endif
-        rendererLayer?.isHidden = true
-        UIView.performWithoutAnimation {
-            let host = UIHostingController(rootView: RexHostView(
-                controller: controller, disconnect: { [weak controller] in controller?.disconnect() }))
-            // The pane already reserves the docked keyboard and its toolbar.
-            host.safeAreaRegions = .container
-            host.view.backgroundColor = .clear
-            var responder: UIResponder? = next
-            while responder != nil, !(responder is UIViewController) { responder = responder?.next }
-            let parent = responder as? UIViewController
-            parent?.addChild(host)
-            rexGatewayHost = host
-            layoutRexGatewayOverlay()
-            addSubview(host.view)
-            host.didMove(toParent: parent)
-        }
-    }
-
-    /// The terminal draws scrollback under the keyboard. The gateway needs
-    /// the visible pane height so its scroll view can reach the last option.
-    func layoutRexGatewayOverlay() {
-        guard let view = rexGatewayHost?.viewIfLoaded else { return }
-        let frame = bounds.divided(atDistance: bottomUnderlap, from: .maxYEdge).remainder
-        if view.frame != frame { view.frame = frame }
+        rexGatewayHost = showGateway(RexHostView(
+            controller: controller, disconnect: { [weak controller] in controller?.disconnect() }))
     }
 
     /// The block's directory on the server: where the server last found its

@@ -252,6 +252,11 @@ extension MainView {
             controller.detachSession(of: tab)
             return
         }
+        // A sibling shell may have its own raw or passthrough attachment.
+        if let focused = tab.focusedTerminal, let controller = HerdrCoreController.controller(for: focused) {
+            controller.detach()
+            return
+        }
         _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxControllerForTab)
     }
 

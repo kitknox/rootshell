@@ -16,58 +16,84 @@ final class HerdrCoreTabDialogCoordinator {
     /// The terminal and the core it belonged to when Kill was chosen.
     struct KillRequest {
         let controller: HerdrCoreController
-        let address: String
+        let target: HerdrCore.TerminalIdentity
         let title: String
-        let core: String?
     }
 
     var killRequest: KillRequest?
 
-    func requestKill(_ terminal: HerdrCore.Terminal, controller: HerdrCoreController) {
-        killRequest = .init(controller: controller, address: terminal.address,
-                            title: controller.title(of: terminal), core: controller.coreID)
+    func requestKill(_ terminal: HerdrCore.Terminal, target: HerdrCore.TerminalIdentity?, controller: HerdrCoreController) {
+        guard let target else {
+            controller.lastActionError = String(localized: "Cannot verify the terminal’s identity. Refresh and try again.")
+            controller.refreshGateway()
+            return
+        }
+        killRequest = .init(controller: controller, target: target, title: controller.title(of: terminal))
     }
 }
 
 /// herdr-core section of a tab context menu. Renders nothing for other tabs.
 struct HerdrCoreTabMenuItems: View {
     let tab: TabModel
-
-    private var controller: HerdrCoreController? {
-        TabsModel.herdrCoreOwnerID(for: tab).flatMap(HerdrCoreController.controller(forGateway:))
-    }
+    let controller: HerdrCoreController
 
     var body: some View {
-        if let controller {
-            HerdrCoreNewTerminalButton(controller: controller, source: tab.herdrCoreAddress)
+        HerdrCoreNewTerminalButton(controller: controller, target: controller.launchTarget(near: tab.herdrCoreAddress))
+        if let address = tab.herdrCoreAddress, let terminal = controller.terminal(address), terminal.isLive {
+            HerdrCoreKeepButton(controller: controller, terminal: terminal)
         }
     }
 }
 
-/// Starts a terminal in the space of `source`, or outside every space.
+/// The button captures a specific gateway, terminal or space.
 struct HerdrCoreNewTerminalButton: View {
     let controller: HerdrCoreController
-    let source: String?
+    let target: HerdrCoreLaunchTarget
 
     var body: some View {
         Button("New herdr-core Terminal", systemImage: "plus.rectangle.on.rectangle") {
-            controller.newTerminal(near: source)
+            controller.newTerminal(target: target)
         }
         .disabled(!controller.isActive)
     }
 }
 
-/// "Kill…" for the terminal of an open tab, placed by each host next to Close.
-/// Renders nothing for other tabs.
-struct HerdrCoreKillMenuItem: View {
-    let tab: TabModel
+/// Shared by the gateway and unopened terminals in the tab sidebar.
+struct HerdrCoreTerminalMenu: View {
+    let controller: HerdrCoreController
+    let terminal: HerdrCore.Terminal
     let dialogs: HerdrCoreTabDialogCoordinator
+    let open: () -> Void
 
     var body: some View {
-        if let controller = HerdrCoreController.controller(forTab: tab),
-           let address = tab.herdrCoreAddress, let terminal = controller.terminal(address) {
+        if terminal.isLive {
+            Button(controller.openAddresses.contains(terminal.address) ? "Show" : "Open",
+                   systemImage: "rectangle.portrait.and.arrow.right", action: open)
+            HerdrCoreNewTerminalButton(controller: controller, target: controller.launchTarget(near: terminal.address))
+            HerdrCoreKeepButton(controller: controller, terminal: terminal)
+            Divider()
             HerdrCoreKillButton(controller: controller, terminal: terminal, dialogs: dialogs)
+        } else {
+            let target = controller.identity(of: terminal, allowFinished: true)
+            Button("Remove", systemImage: "trash", role: .destructive) {
+                if let target { controller.perform(.remove, on: target) }
+            }
+            .disabled(!controller.isActive || target == nil)
         }
+    }
+}
+
+struct HerdrCoreKeepButton: View {
+    let controller: HerdrCoreController
+    let terminal: HerdrCore.Terminal
+
+    var body: some View {
+        let target = controller.identity(of: terminal)
+        Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",
+               systemImage: terminal.keep == true ? "pin.slash" : "pin") {
+            if let target { controller.perform(.keep(terminal.keep != true), on: target) }
+        }
+        .disabled(!controller.isActive || target == nil)
     }
 }
 
@@ -79,8 +105,9 @@ struct HerdrCoreKillButton: View {
 
     var body: some View {
         if terminal.isLive {
+            let target = controller.identity(of: terminal)
             Button("Kill…", systemImage: "xmark.octagon", role: .destructive) {
-                dialogs.requestKill(terminal, controller: controller)
+                dialogs.requestKill(terminal, target: target, controller: controller)
             }
             .disabled(!controller.isActive)
         }
@@ -100,7 +127,7 @@ private struct HerdrCoreTabDialogsModifier: ViewModifier {
 
     private var killDialog: some View {
         Color.clear.confirmationDialog(
-            dialogs.killRequest.map { String(localized: "Kill \($0.title)?") } ?? "",
+            dialogs.killRequest.map { String(localized: "Kill \($0.title) (\($0.target.address))?") } ?? "",
             isPresented: Binding(
                 get: { dialogs.killRequest != nil },
                 set: { if !$0 { dialogs.killRequest = nil } }
@@ -109,11 +136,11 @@ private struct HerdrCoreTabDialogsModifier: ViewModifier {
             presenting: dialogs.killRequest
         ) { request in
             Button("Kill Terminal", role: .destructive) {
-                request.controller.kill(request.address, core: request.core)
+                request.controller.perform(.kill, on: request.target)
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The program is hung up and ends. Detaching keeps it running instead.")
+            Text("This ends the program and any dependent child terminals. Detach to keep them running.")
         }
     }
 }

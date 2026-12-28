@@ -255,6 +255,24 @@ actor HerdrCoreChannel {
 
     // MARK: - Requests
 
+    /// Resolve the permanent id, then check that the alias still belongs to
+    /// it after the round trip. A run reply may carry a pre-rename address.
+    func verifiedTerminal(_ target: HerdrCore.TerminalIdentity) async throws -> HerdrCore.Terminal? {
+        guard hello?.core.id == target.coreID else { return nil }
+        let current = try await request("terminal.get", HerdrCore.TerminalTarget(terminal: target.routedAddress),
+                                        as: HerdrCore.Terminal.self)
+        guard target.matches(coreID: hello?.core.id, terminal: current, machineID: target.route?.id) else { return nil }
+        if let route = target.route {
+            guard try await verifyMachine(route) else { return nil }
+        }
+        return current
+    }
+
+    func verifyMachine(_ route: HerdrCore.MachineRoute) async throws -> Bool {
+        let list = try await request("machine.list", HerdrCore.EmptyParams(), as: HerdrCore.MachinesResult.self)
+        return route.matches(list)
+    }
+
     /// Sends a request on channel 0 and returns the raw reply.
     @discardableResult
     func request<P: Encodable>(

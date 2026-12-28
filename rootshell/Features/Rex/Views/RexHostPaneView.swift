@@ -194,41 +194,10 @@ final class RexHostPaneView: SplitPaneView {
     }
 }
 
-private extension OverlayKeyEvent {
-    var gatewayShortcut: String { PositionalKeyMap.shortcutKey(for: characters) }
+extension RexController: ServerGateway {
+    var gatewayRowIDs: [String] { sessionList.ids }
 
-    var isGatewayNavigation: Bool {
-        switch keyCode {
-        case .keyboardUpArrow, .keyboardDownArrow, .keyboardHome, .keyboardEnd: return true
-        default: return ["j", "k"].contains(gatewayShortcut)
-        }
-    }
-}
-
-extension RexController {
-    /// UIKit can keep the alert or sheet in the hierarchy throughout its
-    /// dismissal. Recheck ownership on every attempt, including tab switches.
-    func restoreGatewayFocus(attempt: Int = 0) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.05)) { [weak self] in
-            guard let self, !self.didEnd, !self.isPresentingGatewayDialog,
-                  let model = self.tabsModel, !model.overlayOwnsKeyboard,
-                  let pane = model.selectedTab?.focusedPane, pane.uuid == self.gatewayUUID,
-                  pane.asTerminal?.overlayOwnsKeyboard != true,
-                  pane.isLogicallyFocused, let window = pane.window, !pane.isFirstResponder else { return }
-            if window.isKeyWindow, window.rootViewController?.presentedViewController == nil,
-               pane.canBecomeFirstResponder, pane.becomeFirstResponder() { return }
-            if attempt < 24 { self.restoreGatewayFocus(attempt: attempt + 1) }
-        }
-    }
-
-    /// Shared by the standalone pane and the terminal that keeps keyboard
-    /// focus while its shell is covered. Leave modified app shortcuts alone.
-    @discardableResult
-    func handleGatewayKey(_ event: OverlayKeyEvent) -> Bool {
-        guard event.modifiers.intersection([.command, .control, .alternate, .shift]).isEmpty,
-              tabsModel?.selectedTab?.focusedPane?.uuid == gatewayUUID,
-              !isPresentingGatewayDialog else { return false }
-        let key = event.gatewayShortcut
+    func performGatewayAction(_ key: String) -> Bool {
         if key == "r" {
             if isActive { refreshSessions() }
             else if phase != .connecting { retryNow() }
@@ -244,20 +213,12 @@ extension RexController {
             return true
         }
         guard let id = gatewaySelection else { return false }
-        // Navigation can arrive before UIKit reports a hardware keyboard.
-        if event.isGatewayNavigation { gatewayNavigatedByKey = true }
-        switch (event.keyCode, key) {
-        case (.keyboardDownArrow, _), (_, "j"):
-            gatewaySelection = sessionList.neighbor(of: id, forward: true, wrap: true) ?? id
-        case (.keyboardUpArrow, _), (_, "k"):
-            gatewaySelection = sessionList.neighbor(of: id, forward: false, wrap: true) ?? id
-        case (.keyboardHome, _): gatewaySelection = sessions.first?.sessionId
-        case (.keyboardEnd, _): gatewaySelection = sessions.last?.sessionId
-        case (.keyboardReturnOrEnter, _), (.keypadEnter, _): attachSession(id)
-        case (_, "e"): renameRequest = id
-        case (_, "x"): closeRequest = id
-        case (_, "t"): if attachedSessionIDs.contains(id) { requestNewWindow(inSession: id) }
-        case (_, "d"): if attachedSessionIDs.contains(id) { detachSession(id) }
+        switch key {
+        case "return": attachSession(id)
+        case "e": renameRequest = id
+        case "x": closeRequest = id
+        case "t": if attachedSessionIDs.contains(id) { requestNewWindow(inSession: id) }
+        case "d": if attachedSessionIDs.contains(id) { detachSession(id) }
         default: return false
         }
         return true

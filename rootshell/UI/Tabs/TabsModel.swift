@@ -2117,6 +2117,7 @@ final class TabsModel {
     func moveTabInActiveOrder(movingID: UUID, toTargetID targetID: UUID) -> Bool {
         guard movingID != targetID,
               let movingTab = tab(withID: movingID),
+              movingTab.allowsLocalReorder(inProject: isProjectGroupingActive),
               tab(withID: targetID) != nil else { return false }
 
         switch orderProjection.mode {

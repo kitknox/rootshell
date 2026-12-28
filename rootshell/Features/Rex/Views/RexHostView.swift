@@ -49,13 +49,9 @@ struct RexHostView: View {
     @Bindable var controller: RexController
     let disconnect: () -> Void
 
-    @Setting(Settings.Theme.themedUI) private var themedUIEnabled
     @Setting(Settings.Multiplexer.rexRemoteControl) private var remoteControlEnabled
-    @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var renameText = ""
-    @State private var visibleRows: Set<String> = []
-    private var showsKeys: Bool { KeyboardTracker.shared.isHardwareKeyboard || controller.gatewayNavigatedByKey }
 
     private var sessionHosts: [RexController] {
         RexController.all.filter { $0.isActive && $0.hostWindowId == controller.hostWindowId }
@@ -66,28 +62,7 @@ struct RexHostView: View {
     }
 
     var body: some View {
-        // The tab's theme, as the other gateway screens take it.
-        let theme = themedUIEnabled
-            ? HerdrTheme.resolve(tabID: controller.gatewayTabID, windowID: controller.hostWindowId)
-            : .none
-        content(theme: theme)
-            .transaction { $0.animation = nil }
-            .onChange(of: controller.isPresentingGatewayDialog) { _, presented in
-                if presented {
-                    if let pane = controller.tabsModel?.selectedTab?.focusedPane,
-                       pane.uuid == controller.gatewayUUID, pane.isFirstResponder {
-                        pane.resignFirstResponder()
-                    }
-                } else {
-                    controller.restoreGatewayFocus()
-                }
-            }
-            .background((theme.translucentBackground ?? theme.themeColors?.background ?? Color(uiColor: .systemBackground))
-                .opacity(TransparencyManager.shared.terminalSurfaceOpacity))
-            .environment(\.sheetThemeColors, theme.themeColors)
-            .environment(\.themeLabels, theme.themeColors?.labels)
-            .tint(theme.accentColor)
-            .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
+        content
             .confirmationDialog("New Session on Host", isPresented: $controller.choosingSessionHost) {
                 ForEach(sessionHosts, id: \.gatewayUUID) { host in
                     Button("\(host.serverName) · \(host.kindLabel)") { host.createSession(label: nil) }
@@ -139,119 +114,46 @@ struct RexHostView: View {
             } message: {
                 Text("Every session ends, for every device connected to it.")
             }
-            #if targetEnvironment(macCatalyst)
-            .catalystCursorRegion()
-            #endif
     }
 
     private func label(of sessionID: String) -> String? {
         controller.sessions.first { $0.sessionId == sessionID }?.label
     }
 
-    private func content(theme: ResolvedSheetTheme) -> some View {
-        ScrollViewReader { proxy in
-            gatewayLayout(theme: theme)
-                .onChange(of: KeyboardTracker.shared.isHardwareKeyboard) { _, _ in
-                    controller.gatewayNavigatedByKey = false
-                }
-                .onChange(of: controller.gatewaySelection) { _, id in
-                    if showsKeys, let id, !visibleRows.contains(id) { proxy.scrollTo(id) }
-                }
-        }
-    }
-
-    private func gatewayLayout(theme: ResolvedSheetTheme) -> some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let short = geometry.size.height < 540 && dynamicTypeSize <= .large
-            let columns = controller.isActive && width >= 760 && dynamicTypeSize <= .xLarge
-            let inset: CGFloat = width < 500 ? 16 : 24
-            let minimumHeight = KeyboardTracker.shared.isSoftwareKeyboardVisible ? 0 : geometry.size.height
-            ScrollView {
-                if columns {
-                    HStack(alignment: .top, spacing: 24) {
-                        VStack(spacing: 24) {
-                            connectionCard(theme: theme, compact: short)
-                            options(theme: theme)
-                        }
-                        .frame(width: min(360, width * 0.41))
-                        sessions(theme: theme)
-                    }
-                    .frame(maxWidth: 1040)
-                    .padding(.horizontal, inset)
-                    .padding(.vertical, short ? 12 : 32)
-                    .frame(maxWidth: .infinity, minHeight: minimumHeight)
-                } else {
-                    VStack(alignment: .leading, spacing: short ? 14 : 22) {
-                        connectionCard(theme: theme, compact: short && width >= 340)
-                        if controller.isActive {
-                            sessions(theme: theme)
-                        } else if let error = controller.lastActionError {
-                            actionError(error)
-                        }
-                        options(theme: theme)
-                    }
-                    .frame(maxWidth: 560)
-                    .padding(.horizontal, inset)
-                    .padding(.vertical, short ? 12 : inset)
-                    .frame(maxWidth: .infinity, minHeight: minimumHeight)
-                }
+    private var content: some View {
+        GatewayLayout(controller: controller) { compact in
+            connectionCard(compact: compact)
+        } content: { accent in
+            if controller.isActive {
+                sessions(accent: accent)
+            } else if let error = controller.lastActionError {
+                GatewayActionError(message: error) { controller.lastActionError = nil }
             }
-            .scrollBounceBehavior(.basedOnSize)
+        } options: {
+            options
         }
     }
 
     // MARK: - Connection
 
-    private var status: (text: String, color: Color, busy: Bool) {
+    private var status: GatewayConnectionCard.Status {
         switch controller.phase {
-        case .connecting: (String(localized: "Connecting"), .orange, true)
-        case .reconnecting: (String(localized: "Reconnecting"), .orange, true)
-        case .connected: (String(localized: "Connected"), .green, false)
-        case .failed: (String(localized: "Connection Failed"), .red, false)
+        case .connecting: .connecting
+        case .reconnecting: .reconnecting
+        case .connected: .connected
+        case .failed: .failed
         }
     }
 
-    private func connectionCard(theme: ResolvedSheetTheme, compact: Bool) -> some View {
-        let state = status
-        let detail = [controller.kindLabel, controller.serverVersion].compactMap { $0 }.joined(separator: " · ")
-        let reason = connectionIssue
-        return group(theme: theme) {
-            ConnectionStatusCard(
-                mark: .symbol(controller.endpoint.symbolName),
-                title: controller.serverName,
-                subtitle: detail,
-                statusText: state.text,
-                statusColor: state.color,
-                isBusy: state.busy,
-                isDisconnecting: false,
-                connectedSince: controller.isActive ? controller.controlOpenedAt : nil,
-                specs: connectionMetrics(compact: compact),
-                copyName: controller.serverName,
-                onDisconnect: { controller.confirmsDisconnect = true },
-                message: reason,
-                quickAction: reason == nil ? nil : .init(
-                    title: showsKeys ? String(localized: "Retry Connection (R)") : String(localized: "Retry Connection"),
-                    symbol: "arrow.clockwise",
-                    perform: { controller.retryNow() }
-                ),
-                compact: compact
-            )
-            .confirmationDialog(
-                "Disconnect from \(controller.serverName)?",
-                isPresented: $controller.confirmsDisconnect,
-                titleVisibility: .visible
-            ) {
-                Button("Disconnect", role: .destructive, action: disconnect)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if controller.showsGatewayCard {
-                    Text("You’ll return to the shell. Sessions keep running on the server.")
-                } else {
-                    Text("Sessions keep running on the server.")
-                }
-            }
-        }
+    private func connectionCard(compact: Bool) -> some View {
+        GatewayConnectionCard(
+            controller: controller, status: status, metrics: connectionMetrics(compact: compact),
+            reason: connectionIssue, compact: compact,
+            disconnectMessage: controller.showsGatewayCard
+                ? Text("You’ll return to the shell. Sessions keep running on the server.")
+                : Text("Sessions keep running on the server."),
+            disconnect: disconnect
+        )
     }
 
     private var connectionIssue: String? {
@@ -294,45 +196,15 @@ struct RexHostView: View {
         .buttonBorderShape(.capsule)
     }
 
-    private func actionError(_ message: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").themedForeground(.orange)
-            Text(message)
-                .font(.callout)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { controller.lastActionError = nil } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(.leading, 12)
-        .padding(.vertical, 6)
-        .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-    }
-
     // MARK: - Sessions
 
-    private func sessions(theme: ResolvedSheetTheme) -> some View {
+    private func sessions(accent: Color?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    sessionHeading
-                    Spacer(minLength: 0)
-                    sessionActions(accent: theme.accentColor)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    sessionHeading
-                    FlowLayout(spacing: 8) { sessionActions(accent: theme.accentColor) }
-                }
-            }
-            .font(.subheadline.weight(.semibold))
+            GatewayListHeader(title: "Sessions") { sessionActions(accent: accent) }
             if let error = controller.lastActionError {
-                actionError(error)
+                GatewayActionError(message: error) { controller.lastActionError = nil }
             }
-            group(theme: theme) {
+            GatewayGroup {
                 if controller.sessions.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "rectangle.stack.badge.plus")
@@ -351,14 +223,8 @@ struct RexHostView: View {
                     sessionList
                 }
             }
-            if showsKeys { keyboardHints }
+            if controller.showsGatewayKeys { keyboardHints }
         }
-    }
-
-    private var sessionHeading: some View {
-        Text("Sessions")
-            .font(.title3.weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
@@ -393,16 +259,10 @@ struct RexHostView: View {
         let bySession = Dictionary(grouping: tabs, by: \.rexSessionId)
         return VStack(spacing: 0) {
             ForEach(sessions, id: \.sessionId) { session in
-                let selected = showsKeys && session.sessionId == controller.gatewaySelection
+                let selected = controller.showsGatewayKeys && session.sessionId == controller.gatewaySelection
                 RexSessionRow(controller: controller, session: session,
                               tabs: bySession[session.sessionId] ?? [], selected: selected)
-                    .onScrollVisibilityChange(threshold: 0.99) { visible in
-                        if visible { visibleRows.insert(session.sessionId) }
-                        else { visibleRows.remove(session.sessionId) }
-                    }
-                    // Removal during reconnect may not send a visibility change.
-                    .onDisappear { visibleRows.remove(session.sessionId) }
-                    .id(session.sessionId)
+                    .gatewayRow(session.sessionId, controller: controller)
                 if session.sessionId != sessions.last?.sessionId {
                     Divider().padding(.leading, dynamicTypeSize.isAccessibilitySize ? 16 : 64)
                 }
@@ -419,80 +279,55 @@ struct RexHostView: View {
         }
     }
 
-    private func shortcut(_ key: String, _ label: LocalizedStringResource) -> some View {
-        KeyHintBadge(key: key, label: String(localized: label), labelStyle: .secondary)
-    }
-
     private var keyboardHints: some View {
         FlowLayout(spacing: 10) {
             if let id = controller.gatewaySelection {
-                shortcut("↑ ↓", "Select")
-                shortcut("↩", "Open")
-                shortcut("E", "Rename")
-                shortcut("X", "Close Session…")
+                gatewayHint("↑ ↓", "Select")
+                gatewayHint("↩", "Open")
+                gatewayHint("E", "Rename")
+                gatewayHint("X", "Close Session…")
                 // Keep the list in place as selection moves between sessions.
                 let attached = controller.attachedSessionIDs.contains(id)
                 Group {
-                    shortcut("T", "New Tab")
-                    shortcut("D", "Detach")
+                    gatewayHint("T", "New Tab")
+                    gatewayHint("D", "Detach")
                 }
                 .opacity(attached ? 1 : 0.4)
                 .accessibilityHidden(!attached)
             }
-            shortcut("N", "New Session")
-            if controller.canJoinAll { shortcut("A", "Join All") }
-            shortcut("R", "Refresh")
-            if controller.showsGatewayCard { shortcut("Esc", "Disconnect") }
+            gatewayHint("N", "New Session")
+            if controller.canJoinAll { gatewayHint("A", "Join All") }
+            gatewayHint("R", "Refresh")
+            if controller.showsGatewayCard { gatewayHint("Esc", "Disconnect") }
         }
         .padding(.top, 4)
     }
 
     // MARK: - Options
 
-    private func options(theme: ResolvedSheetTheme) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Options")
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-            group(theme: theme) {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Toggle("Always join all sessions", isOn: $controller.alwaysJoinAllSessions)
-                            .disabled(controller.usesServerJoinPreference && controller.endpoint.joinAllKey == nil)
-                        Group {
-                            if controller.usesServerJoinPreference {
-                                Text("Open all sessions now and on reconnect, including new ones as they appear.")
-                            } else {
-                                Text("Your connection settings override the server preference. Changes apply only to this connection.")
-                            }
-                        }
-                        .font(.footnote)
-                        .themedDetail()
-                    }
-                    Divider()
-                    VStack(alignment: .leading, spacing: 5) {
-                        Toggle("Remote Control", isOn: $remoteControlEnabled)
-                        Text("Only enable this if you trust every Rex and rootplex server on this device. Their programs can open links, files and Screen Sharing profiles, manage tabs and splits, and control browser panes and routes.")
-                            .font(.footnote)
-                            .themedDetail()
+    private var options: some View {
+        GatewayOptions {
+            VStack(alignment: .leading, spacing: 5) {
+                Toggle("Always join all sessions", isOn: $controller.alwaysJoinAllSessions)
+                    .disabled(controller.usesServerJoinPreference && controller.endpoint.joinAllKey == nil)
+                Group {
+                    if controller.usesServerJoinPreference {
+                        Text("Open all sessions now and on reconnect, including new ones as they appear.")
+                    } else {
+                        Text("Your connection settings override the server preference. Changes apply only to this connection.")
                     }
                 }
-                .font(.body.weight(.medium))
-                .padding(16)
+                .font(.footnote)
+                .themedDetail()
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 5) {
+                Toggle("Remote Control", isOn: $remoteControlEnabled)
+                Text("Only enable this if you trust every Rex and rootplex server on this device. Their programs can open links, files and Screen Sharing profiles, manage tabs and splits, and control browser panes and routes.")
+                    .font(.footnote)
+                    .themedDetail()
             }
         }
-    }
-
-    private func group<Content: View>(theme: ResolvedSheetTheme, @ViewBuilder content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        let colors = theme.themeColors
-        return content()
-            .environment(\.themeLabels, colors?.rowLabels)
-            .environment(\.colorScheme, colors?.rowLabels?.scheme ?? theme.colorScheme ?? systemColorScheme)
-            .tint(colors?.rowAccent)
-            .background(colors?.rowBackground ?? Color.primary.opacity(0.045))
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }
     }
 }
 
@@ -503,6 +338,7 @@ private struct RexSessionRow: View {
     let session: RexSessionSummary
     let tabs: [TabModel]
     let selected: Bool
+    @Environment(\.narrowGateway) private var narrow
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var sessionID: String { session.sessionId }
@@ -533,108 +369,36 @@ private struct RexSessionRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        Image(systemName: isOpen ? "rectangle.stack.fill" : "rectangle.stack")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .frame(width: 36, height: 36)
-                            .background {
-                                let tile = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                if isOpen {
-                                    tile.fill(.tint.opacity(0.15))
-                                } else {
-                                    tile.fill(.primary.opacity(0.055))
-                                }
-                            }
-                            .accessibilityHidden(true)
+        GatewayRow(name: session.label, detail: isOpen ? Text("Open, \(detail)") : Text(detail),
+                   isOpen: isOpen, primaryTitle: primaryTitle, open: open, selected: selected,
+                   busy: controller.isJoiningSession(sessionID), hasPicker: hasTabPicker) {
+            Image(systemName: isOpen ? "rectangle.stack.fill" : "rectangle.stack")
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.label)
+                    .font(.body.weight(.medium))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                HStack(spacing: 5) {
+                    if isOpen {
+                        Circle().fill(.green).frame(width: 6, height: 6)
+                        Text("Open")
+                        Text("·")
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(session.label)
-                            .font(.body.weight(.medium))
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        HStack(spacing: 5) {
-                            if isOpen {
-                                Circle().fill(.green).frame(width: 6, height: 6)
-                                Text("Open")
-                                Text("·")
-                            }
-                            Text(detail)
-                        }
-                        .font(.caption)
-                        .themedDetail()
-                    }
-                    .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    if controller.isJoiningSession(sessionID) {
-                        ProgressView().controlSize(.small)
-                    } else if !hasTabPicker && !dynamicTypeSize.isAccessibilitySize {
-                        actionLabel.layoutPriority(1)
-                    }
+                    Text(detail)
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, 6)
-                .padding(.vertical, 13)
-                .contentShape(Rectangle())
+                .font(.caption)
+                .themedDetail()
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(session.label))
-            .accessibilityValue(isOpen ? Text("Open, \(detail)") : Text(detail))
-            .accessibilityHint(Text(primaryTitle))
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .contextMenuWithIcons { sessionMenu }
-
-            if hasTabPicker {
-                MenuWithIcons {
-                    tabChoices
-                } label: {
-                    actionLabel
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Show a tab in \(session.label)")
-                .padding(.trailing, 6)
-            }
-
-            MenuWithIcons {
-                sessionMenu
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(Text("More for \(session.label)"))
-            .padding(.trailing, 6)
-        }
-        .background {
-            if selected { Rectangle().fill(.tint.opacity(0.12)) }
-        }
-        .overlay(alignment: .leading) {
-            if selected { Capsule().fill(.tint).frame(width: 3).padding(.vertical, 12) }
+        } tabChoices: {
+            tabChoices
+        } actions: {
+            sessionMenu
         }
     }
 
     // Keep the row itself a one-tap return to the active tab.
     private var hasTabPicker: Bool {
-        isOpen && tabs.count > 1 && dynamicTypeSize <= .xLarge
-    }
-
-    private var actionLabel: some View {
-        HStack(spacing: 4) {
-            Text(primaryTitle)
-            if hasTabPicker {
-                Image(systemName: "chevron.down").font(.caption2.bold())
-            }
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.tint)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32)
-        .background(.tint.opacity(0.12), in: Capsule())
+        !narrow && isOpen && tabs.count > 1 && dynamicTypeSize <= .xLarge
     }
 
     @ViewBuilder

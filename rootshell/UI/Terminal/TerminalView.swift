@@ -4309,7 +4309,7 @@ extension Ghostty {
             super.layoutSubviews()
             updateBrightnessHUDPlacement()
             updateMouseInteractionOverlayPlacement()
-            layoutRexGatewayOverlay()
+            layoutGatewayOverlay()
             #if !targetEnvironment(macCatalyst)
             trackpadCursor?.boundsDidChange()
             #endif
@@ -4398,7 +4398,7 @@ extension Ghostty {
             #if os(iOS) && !targetEnvironment(macCatalyst)
             guard iPadVisorController.permitsFocus(self) else { return false }
             #endif
-            guard !rexGatewayDialogOwnsKeyboard else { return false }
+            guard !gatewayDialogOwnsKeyboard else { return false }
             if !isFirstResponder { invalidateWritingAssistance(resetDocument: true) }
             refreshWritingAssistanceTraits()
             // Gate: while a keyboard-owning overlay (tab sidebar, connection

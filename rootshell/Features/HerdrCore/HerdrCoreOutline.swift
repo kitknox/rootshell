@@ -34,6 +34,7 @@ nonisolated struct HerdrCoreOutline: Equatable, Sendable {
         let title: String
         /// The added machine it is on; nil for the core we dialed.
         let machine: String?
+        let folder: String
         let tabs: [Tab]
 
         var displayTitle: String {
@@ -47,6 +48,17 @@ nonisolated struct HerdrCoreOutline: Equatable, Sendable {
     fileprivate(set) var spaces: [Space] = []
     /// Terminals outside every space, and finished ones when shown.
     fileprivate(set) var loose: [Entry] = []
+    /// Keyboard traversal skips finished rows, even when Show Finished is on.
+    fileprivate(set) var liveAddresses: [String] = []
+
+    /// Until the user selects a terminal, follow the first visible live row
+    /// as the per-machine documents arrive. Preserve an explicit selection.
+    func selection(keeping address: String?, from previous: Self) -> String? {
+        guard let address, !liveAddresses.isEmpty else { return nil }
+        if liveAddresses.contains(address) { return address }
+        let index = previous.liveAddresses.firstIndex(of: address) ?? 0
+        return liveAddresses[min(index, liveAddresses.count - 1)]
+    }
 
     /// A lone space needs no header unless something sits outside it.
     var showsSpaceHeaders: Bool {
@@ -70,15 +82,92 @@ nonisolated struct HerdrCoreOutline: Equatable, Sendable {
     }
 }
 
+/// A missing captured target must never turn into a request on the gateway.
+nonisolated enum HerdrCoreLaunchTarget {
+    case gateway
+    case terminal(HerdrCore.TerminalIdentity)
+    case space(String, owner: HerdrCore.MachineRoute? = nil)
+    case unavailable
+
+    var route: HerdrCore.MachineRoute? {
+        switch self {
+        case .terminal(let target): target.route
+        case .space(_, let owner): owner
+        case .gateway, .unavailable: nil
+        }
+    }
+
+    enum Placement: Equatable {
+        case pending
+        case retry(Set<String?>)
+        case unavailable
+        case ready
+    }
+
+    /// A local document can place a remote terminal, so read it as well
+    /// as the owner's document before deciding whether a terminal is loose.
+    func placement(readingMachines: Bool, reading: Set<String?>, failed: Set<String?>, retried: Bool = false) -> Placement {
+        switch self {
+        case .gateway: return .ready
+        case .unavailable: return .unavailable
+        case .terminal, .space:
+            var required: Set<String?> = [route?.name]
+            if case .terminal = self { required.insert(nil) }
+            if (route != nil && readingMachines) || !reading.isDisjoint(with: required) { return .pending }
+            let missing = failed.intersection(required)
+            if missing.isEmpty { return .ready }
+            return retried ? .unavailable : .retry(missing)
+        }
+    }
+
+    func parameters(
+        argv: [String]? = nil, cwd: String? = nil, coreID: String?, outline: HerdrCoreOutline,
+        terminals: [String: HerdrCore.Terminal], machines: [String: HerdrCore.Machine]
+    ) -> HerdrCore.RunParams? {
+        var params = HerdrCore.RunParams(argv: argv, cwd: cwd)
+        switch self {
+        case .gateway: break
+        case .unavailable: return nil
+        case .terminal(let target):
+            guard target.isLive, let terminal = terminals[target.address],
+                  target.matches(coreID: coreID, terminal: terminal,
+                                 machineID: terminal.machine.flatMap { machines[$0]?.id }) else { return nil }
+            params.place(near: terminal, in: outline.space(of: terminal.address))
+        case .space(let id, let owner):
+            guard let space = outline.spaces.first(where: { $0.id == id }),
+                  space.machine == owner?.name else { return nil }
+            // The first pane may belong to another machine. Never send its
+            // directory to the space owner.
+            let local = space.addresses.lazy.compactMap { terminals[$0] }.first {
+                $0.isLive && $0.machine == space.machine
+            }
+            params.place(in: space, directory: local?.workingDirectory ?? space.folder)
+        }
+        if let name = params.on {
+            guard let route, route.name == name, !route.id.isEmpty,
+                  let machine = machines[name], machine.isConnected, machine.id == route.id else { return nil }
+            params.on = route.id
+        }
+        return params
+    }
+}
+
 nonisolated extension HerdrCore.RunParams {
-    /// Starts on the machine of `terminal`. In a Herdr `space` it also gets a
-    /// tab of its own there, which Herdr reads from the labels, on this screen
-    /// or when it next starts, and the same folder unless one is set.
+    /// A terminal action follows that terminal, including when a different
+    /// machine's document displays it. Space labels are local to their owner.
     mutating func place(near terminal: HerdrCore.Terminal, in space: HerdrCoreOutline.Space?) {
         on = terminal.machine
-        guard let space, space.machine == terminal.machine else { return }
-        if cwd == nil, !terminal.workingDirectory.isEmpty { cwd = terminal.workingDirectory }
-        // Ids are local to the machine that keeps the terminal.
+        guard let space else { return }
+        if space.machine == terminal.machine {
+            place(in: space, directory: terminal.workingDirectory)
+        } else if cwd == nil, !terminal.workingDirectory.isEmpty {
+            cwd = terminal.workingDirectory
+        }
+    }
+
+    mutating func place(in space: HerdrCoreOutline.Space, directory: String) {
+        on = space.machine
+        if cwd == nil, !directory.isEmpty { cwd = directory }
         let id = space.machine.map { String(space.id.dropFirst($0.count + 1)) } ?? space.id
         labels = ["herdr.space": id, "herdr.seen": "0"]
         keep = true
@@ -88,8 +177,14 @@ nonisolated extension HerdrCore.RunParams {
 /// The documents of a core and the machines added to it, as an arrangement.
 nonisolated struct HerdrCoreTopology: Sendable {
 
-    /// By machine; nil is the core we dialed. A machine without one has no spaces.
+    /// By machine; nil is the core we dialed. Missing keys haven't been read successfully.
     var documents: [String?: HerdrCoreLayoutDocument] = [:]
+
+    /// A successful null read still enables label adoption, even before Herdr
+    /// writes its first layout. Failed reads leave the last good layout intact.
+    mutating func received(_ result: HerdrCore.DocumentResult<HerdrCoreLayoutDocument>, on machine: String?) {
+        documents[machine] = result.value ?? HerdrCoreLayoutDocument()
+    }
 
     /// `rows` are the terminals to show, parents before their children.
     func outline(rows: [HerdrCoreTerminalStore.Row]) -> HerdrCoreOutline {
@@ -112,6 +207,7 @@ nonisolated struct HerdrCoreTopology: Sendable {
                     id: space.id,
                     title: Self.title(of: space, folder: first.workingDirectory),
                     machine: machine,
+                    folder: space.folder,
                     tabs: space.tabs.filter { !$0.terminals.isEmpty }.map { tab in
                         .init(id: tab.id, name: tab.name.isEmpty ? nil : tab.name,
                               entries: tab.terminals.flatMap { groups.entries[$0] ?? [.init(address: $0, depth: 0)] })
@@ -119,6 +215,7 @@ nonisolated struct HerdrCoreTopology: Sendable {
             }
         }
         outline.loose = groups.loose.flatMap { groups.entries[$0] ?? [] }
+        outline.liveAddresses = outline.addresses.filter { live[$0] != nil }
         return outline
     }
 
@@ -284,6 +381,8 @@ nonisolated struct HerdrCoreLayoutDocument: Decodable, Equatable, Sendable {
     let spaces: [Space]
 
     enum CodingKeys: String, CodingKey { case spaces }
+
+    init() { spaces = [] }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
