@@ -360,7 +360,7 @@ struct TransferConflictSheet: View {
                 }
                 Button(String(localized: "Replace", comment: "File transfer conflict: overwrite")) { answer(.replace) }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
             }
             .buttonStyle(.bordered)
         }

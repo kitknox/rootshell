@@ -163,8 +163,7 @@ struct VoiceAgentToolApprovalCard: View {
                 .font(.callout)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(.green)
+        .buttonStyle(.readableProminent(tint: .green))
     }
 }
 #endif

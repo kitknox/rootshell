@@ -29,7 +29,7 @@ struct StorageProvidersSettingsView: View {
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         Button(String(localized: "Add Provider", comment: "Storage providers: add button")) { isAdding = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.readableProminent)
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)

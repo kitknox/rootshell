@@ -323,7 +323,7 @@ struct RemoteFileEditorView: View {
                     Button(String(localized: "Quick Look", comment: "File editor binary fallback")) {
                         manager.performHandoff(.quickLook, from: document)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
                     Button(String(localized: "Open in External App", comment: "File editor binary external fallback")) {
                         manager.performHandoff(.external(nil), from: document)
                     }

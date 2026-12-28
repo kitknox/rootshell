@@ -601,7 +601,7 @@ private struct TabSidebarPanelView<SidebarContent: View>: View {
         }
         .optionalColorSchemeEnvironment(colorScheme)
         .shadow(color: .black.opacity(0.3), radius: 20, x: usesCompactLayout ? 0 : 5, y: usesCompactLayout ? -5 : 0)
-        .tint(accentColor)
+        .themeTint(accentColor)
         .ignoresSafeArea(.keyboard)
         .ignoresSafeArea(.container, edges: ignoredTopEdges)
         .onKeyPress(.escape) {

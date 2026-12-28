@@ -136,7 +136,7 @@ struct QuestionCardView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
         }
     }
 
@@ -233,7 +233,7 @@ struct QuestionCardView: View {
                 Label("Submit", systemImage: "arrow.right.circle.fill")
                     .font(AIAgentFonts.button)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
             .disabled(!canSubmit)
         }
         .padding(.top, 4)

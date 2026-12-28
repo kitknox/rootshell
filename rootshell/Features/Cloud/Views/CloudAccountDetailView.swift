@@ -223,7 +223,7 @@ struct CloudAccountDetailView: View {
 
                 if let url = awsSSOManager.verificationURL {
                     Link("Open Browser", destination: url)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                 }
             }
 
@@ -742,7 +742,7 @@ struct KubeconfigImportSheet: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .disabled(isImporting)
                     } else {
                         Text("Import the kubeconfig to manage this cluster from the app.")
@@ -764,7 +764,7 @@ struct KubeconfigImportSheet: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .disabled(isImporting)
                     }
                 }

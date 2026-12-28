@@ -788,7 +788,7 @@ private struct ChooserAvailableWidth<Content: View>: View {
 private extension View {
     func chooserPrimaryButton() -> some View {
         font(.body.weight(.semibold))
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
     }

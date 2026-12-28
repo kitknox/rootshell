@@ -427,7 +427,7 @@ struct AIAgentOverlayView: View {
                 Text("Reconnect")
                     .frame(minWidth: 140)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
 
             Spacer()
         }

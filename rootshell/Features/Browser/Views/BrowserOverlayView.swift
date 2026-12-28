@@ -41,7 +41,7 @@ private struct BrowserOverlayContent: View {
             case .error(let title, let message):
                 messageCard(symbol: "exclamationmark.triangle", title: title, message: message) {
                     Button(String(localized: "Try Again", comment: "Browser button")) { pane.reload() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                 }
             case .certificate(let host, let port, let summary):
                 messageCard(
@@ -71,8 +71,7 @@ private struct BrowserOverlayContent: View {
         Button(String(localized: "Trust for \(host):\(String(port))", comment: "Browser button")) {
             pane.trustPendingCertificate()
         }
-        .buttonStyle(.borderedProminent)
-        .tint(.orange)
+        .buttonStyle(.readableProminent(tint: .orange))
     }
 
     private func messageCard<Actions: View>(symbol: String, title: String, message: String,

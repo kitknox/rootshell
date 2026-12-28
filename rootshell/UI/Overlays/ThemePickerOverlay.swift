@@ -475,8 +475,7 @@ struct ThemePickerOverlay: View {
                     clearCurrentOverride()
                 }
                 .font(.caption)
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .buttonStyle(.readableProminent(tint: .red))
             }
         }
         .padding(12)

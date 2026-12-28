@@ -382,7 +382,7 @@ struct CATrustGuideView: View {
         Section {
             stepRow(1, String(localized: "Download the profile", comment: "HTTP capture CA install step")) {
                 Button(String(localized: "Download Profile", comment: "HTTP capture CA action")) { downloadProfile() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
             }
             stepRow(2, String(localized: "Install it in Settings › General › VPN & Device Management (or Profile Downloaded at the top of Settings).", comment: "HTTP capture CA install step")) {
                 Button(String(localized: "Open Settings", comment: "HTTP capture CA action")) {

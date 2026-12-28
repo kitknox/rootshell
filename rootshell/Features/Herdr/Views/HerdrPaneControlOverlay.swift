@@ -26,7 +26,7 @@ struct HerdrPaneControlOverlay: View {
                     .foregroundStyle(.secondary)
                 HStack(spacing: 12) {
                     Button("Take Control", action: takeControl)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                     if offersUpgrade {
                         Button("Upgrade herdr…", action: showUpgrade)
                             .buttonStyle(.bordered)

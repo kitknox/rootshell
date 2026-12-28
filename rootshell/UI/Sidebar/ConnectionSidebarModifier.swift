@@ -160,7 +160,7 @@ private struct ConnectionSidebarPanelView<SidebarContent: View>: View {
             style: .continuous
         ))
         .shadow(color: .black.opacity(0.3), radius: 20, x: -5)
-        .tint(accentColor)
+        .themeTint(accentColor)
         .ignoresSafeArea(.keyboard)
         .ignoresSafeArea(.container, edges: hiddenTitlebarTopEdges)
     }

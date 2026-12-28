@@ -39,7 +39,7 @@ struct KubernetesClusterDetailView: View {
                                 clusterManager.updateClusterLabel(cluster, newLabel: editedLabel)
                                 isEditingLabel = false
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.readableProminent)
                             .controlSize(.small)
 
                             Button("Cancel") {

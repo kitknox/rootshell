@@ -76,7 +76,7 @@ struct ReconnectionOverlayView: View {
                 Button(action: onReconnect) {
                     Label("Reconnect", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
 
                 Button(role: .destructive, action: onClose) {
                     Label("Close Tab", systemImage: "xmark")
@@ -102,7 +102,7 @@ struct ReconnectionOverlayView: View {
             Button(action: onReconnect) {
                 Label("Edit & Retry", systemImage: "pencil")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
             Button("Close Pane", role: .destructive, action: onClose)
 
         case .failed(let errorMessage):
@@ -228,7 +228,7 @@ struct SSHFailureOverlay: View {
                     Button { onRetry(.edit) } label: {
                         Label("Edit & Retry", systemImage: "pencil")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
                 }
                 Button("Close Pane", role: .destructive, action: onClose)
             }

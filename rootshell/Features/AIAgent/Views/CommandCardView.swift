@@ -182,7 +182,7 @@ struct CommandCardView: View {
                     onEdit(editedCommand)
                     isEditing = false
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
                 .disabled(editedCommand.isEmpty || editedCommand == command.command)
             }
         }
@@ -222,8 +222,7 @@ struct CommandCardView: View {
                 Label("Run Command", systemImage: "play.circle.fill")
                     .font(AIAgentFonts.button)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(approveButtonColor)
+            .buttonStyle(.readableProminent(tint: approveButtonColor))
         }
         .padding(.top, 4)
     }

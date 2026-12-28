@@ -89,6 +89,13 @@ enum ThemeContrast {
         return ratio(0, y) >= ratio(1, y)
     }
 
+    /// Label ink on a filled button: the system's white while it reaches 3:1,
+    /// so standard blue and red buttons keep their look, else black. Nil is the system accent.
+    static func buttonInk(on fill: Color?, in environment: EnvironmentValues) -> Color {
+        guard let fill else { return .white }
+        return ratio(1, luminance(fill.resolve(in: environment))) >= 3 ? .white : .black
+    }
+
     static func ink(_ color: Color, on background: Color, minimum: Double = 4.5, scheme: ColorScheme? = nil) -> Color {
         guard PaletteManager.shared.improveTextContrast else { return color }
         let key = Key(ink: color, background: background, minimum: minimum, scheme: scheme)

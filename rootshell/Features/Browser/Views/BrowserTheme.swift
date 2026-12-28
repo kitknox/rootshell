@@ -27,7 +27,7 @@ struct BrowserThemeModifier: ViewModifier {
         content
             .environment(\.sheetThemeColors, theme.themeColors)
             .environment(\.browserChromeColors, BrowserChromeColors(theme: theme))
-            .tint(theme.accentColor)
+            .themeTint(theme.accentColor)
             .environment(\.colorScheme, scheme)
             .background {
                 if mode == .system || (mode == .theme && tabTheme.colorScheme == nil) {

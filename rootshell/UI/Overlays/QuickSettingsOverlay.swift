@@ -356,7 +356,7 @@ struct QuickSettingsOverlay: View {
                             .accessibilityLabel("Color preview")
                     }
                 }
-                Button("Apply") { model.submit() }.buttonStyle(.borderedProminent)
+                Button("Apply") { model.submit() }.buttonStyle(.readableProminent)
                 if let reason = entry.disabledReason { Text(reason).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)

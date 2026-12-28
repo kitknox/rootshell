@@ -2144,7 +2144,7 @@ struct VNCOverlayCard<Icon: View, Content: View>: View {
                 #endif
             }
         }
-        .tint(paneTheme?.accent ?? .accentColor)
+        .themeTint(paneTheme?.accent ?? .accentColor)
         .transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 
@@ -2233,7 +2233,7 @@ private struct VNCPasswordPromptCard: View {
                             .fontWeight(.semibold)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
                     .controlSize(.large)
                     .disabled(password.isEmpty)
 
@@ -2461,7 +2461,7 @@ struct VNCConnectionFailureCard: View {
                 Label("Try Again", systemImage: "arrow.clockwise")
                     .frame(minWidth: 140)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
             .controlSize(.large)
         }
     }

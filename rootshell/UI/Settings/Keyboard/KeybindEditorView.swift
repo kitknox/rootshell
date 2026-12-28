@@ -238,7 +238,7 @@ struct KeybindEditorView: View {
                             Label("Record New Shortcut", systemImage: "keyboard")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
 
                         if currentAction != .toggle_visor {
                             Button {
@@ -304,8 +304,7 @@ struct KeybindEditorView: View {
                     Text(overrideButtonTitle)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+                .buttonStyle(.readableProminent(tint: .orange))
 
                 if let editableConflictAction {
                     Button {

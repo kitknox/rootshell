@@ -43,7 +43,7 @@ struct HerdrGatewayView: View {
             .background((theme.translucentBackground ?? theme.themeColors?.background ?? Color(uiColor: .systemBackground))
                 .opacity(TransparencyManager.shared.terminalSurfaceOpacity))
             .environment(\.sheetThemeColors, theme.themeColors)
-            .tint(theme.accentColor)
+            .themeTint(theme.accentColor)
             .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
             .sheet(isPresented: $showsInstallInstructions) {
                 HerdrInstallInstructionsView(isFallbackForced: isFallbackForced, typeIntoShell: typeIntoShell)
@@ -147,7 +147,7 @@ struct HerdrGatewayView: View {
         Button(action: newTab) {
             Label("New herdr Tab", systemImage: "plus.rectangle.on.rectangle")
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.readableProminent)
         .disabled(!isActive || isCreating)
         Button("Workspaces", systemImage: "square.grid.2x2", action: workspaces)
             .buttonStyle(.bordered)

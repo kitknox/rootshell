@@ -107,7 +107,7 @@ struct SecurityKeyPINEntry: View {
                     (pivRequest != nil ? Text("Unlock") : Text("Sign"))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
             }

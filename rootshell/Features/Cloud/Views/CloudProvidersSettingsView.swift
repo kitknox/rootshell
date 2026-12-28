@@ -75,7 +75,7 @@ struct CloudProvidersSettingsView: View {
                         Text("Add Account")
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity)

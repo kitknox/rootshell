@@ -588,7 +588,7 @@ private struct KVMPasswordCard: View {
                                 .fontWeight(.semibold)
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .disabled(password.isEmpty)
                     }
                     .controlSize(.large)
@@ -657,7 +657,7 @@ private struct KVMOneTimeCodeCard: View {
                         Button(action: submit) {
                             Text("Verify").fontWeight(.semibold).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .disabled(digits.count != 6)
                     }
                     .controlSize(.large)

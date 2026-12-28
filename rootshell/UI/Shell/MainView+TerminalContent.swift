@@ -241,7 +241,7 @@ extension MainView {
             visionOSKeyboardToggle
             #endif
         }
-        .tint(sheetAccentColor)
+        .themeTint(sheetAccentColor)
         .optionalColorSchemeEnvironment(sheetColorSchemeForSheets)
     }
 
@@ -312,7 +312,7 @@ extension MainView {
             // YubiKey insert/touch prompt, last so no panel or HUD hides it
             HardwareKeyPromptOverlay()
         }
-        .tint(sheetAccentColor)
+        .themeTint(sheetAccentColor)
         .optionalColorSchemeEnvironment(sheetColorSchemeForSheets)
     }
 
@@ -393,7 +393,7 @@ extension MainView {
                     Button("Reconnect") {
                         reconnectFromMuxDetachBanner()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
                     .controlSize(.small)
                 }
                 Button {
@@ -1477,7 +1477,7 @@ extension MainView {
                     .modifier(trailingPanelBottomClearance(geometry))
                     .padding(railInsets)
                     .opacity(tabExpose.isActive ? 0 : 1)
-                    .tint(sheetAccentColor)
+                    .themeTint(sheetAccentColor)
                     .optionalColorSchemeEnvironment(sheetColorSchemeForSheets)
             }
             #endif
@@ -1650,7 +1650,7 @@ extension MainView {
         // glyphs use the explicit `accentTint`, since `.tint` doesn't reach
         // `Color.accentColor` inside its hosting controller — see
         // VerticalTabSidebar.accentTint. `nil` = no override.
-        .tint(theme.accentColor)
+        .themeTint(theme.accentColor)
         // Match the floating panel (TabSidebarPresentation): without this the
         // docked column's `.primary`/`.secondary` content follows the *device*
         // appearance, rendering black-on-dark (unreadable) under a dark theme
@@ -1815,7 +1815,7 @@ extension MainView {
         )
         .frame(width: sidebarWidth)
         .transition(AnyTransition.move(edge: .trailing).combined(with: .opacity))
-        .tint(sheetAccentColor)
+        .themeTint(sheetAccentColor)
         .optionalColorSchemeEnvironment(sheetColorSchemeForSheets)
     }
     #endif

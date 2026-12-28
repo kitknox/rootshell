@@ -87,7 +87,7 @@ struct GatewayLayout<Connection: View, Content: View, Options: View>: View {
             .opacity(TransparencyManager.shared.terminalSurfaceOpacity))
         .environment(\.sheetThemeColors, theme.themeColors)
         .environment(\.themeLabels, theme.themeColors?.labels)
-        .tint(theme.accentColor)
+        .themeTint(theme.accentColor)
         .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
         #if targetEnvironment(macCatalyst)
         .catalystCursorRegion()
@@ -105,7 +105,7 @@ struct GatewayGroup<Content: View>: View {
         return content
             .environment(\.themeLabels, colors?.rowLabels)
             .environment(\.colorScheme, colors?.rowLabels?.scheme ?? systemColorScheme)
-            .tint(colors?.rowAccent)
+            .themeTint(colors?.rowAccent)
             .background(colors?.rowBackground ?? Color.primary.opacity(0.045))
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1) }

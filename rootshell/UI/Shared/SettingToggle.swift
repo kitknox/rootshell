@@ -164,7 +164,7 @@ struct SettingNewBadge: View {
     var body: some View {
         Text("NEW", comment: "Badge on a recently added setting")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.white)
+            .inkOnTint()
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.tint, in: Capsule())

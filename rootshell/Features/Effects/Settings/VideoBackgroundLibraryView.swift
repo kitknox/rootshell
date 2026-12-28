@@ -124,7 +124,7 @@ struct VideoBackgroundLibraryView: View {
                         Button("Retry") {
                             Task { await videoManager.fetchRemoteIndex() }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .controlSize(.small)
                     }
                     .padding(.vertical, 4)

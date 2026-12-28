@@ -110,7 +110,7 @@ struct ReconnectPasswordSection: View {
                 Button(action: submit) {
                     Text("Connect").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
                 .disabled(password.isEmpty)
             }
             .controlSize(.large)

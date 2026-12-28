@@ -260,10 +260,10 @@ private struct DictationPanel: View {
             case .failed(let message):
                 Text(message).font(.caption).foregroundStyle(.red)
                 Button("Try Again") { store.downloadForListening(model) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
             default:
                 Button("Download") { store.downloadForListening(model) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.readableProminent)
             }
         }
         .padding(16)

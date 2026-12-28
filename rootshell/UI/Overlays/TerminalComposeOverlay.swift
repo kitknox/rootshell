@@ -151,7 +151,7 @@ struct TerminalComposeOverlay: View {
                                 onSend(textToSend)
                                 onClose()
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.readableProminent)
                             .disabled(text.isEmpty)
                         }
                         .fixedSize()
@@ -189,7 +189,7 @@ struct TerminalComposeOverlay: View {
                                 onSend(textToSend)
                                 onClose()
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.readableProminent)
                             .disabled(text.isEmpty)
                         }
                     }

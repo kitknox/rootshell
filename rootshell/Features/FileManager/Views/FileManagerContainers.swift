@@ -75,7 +75,7 @@ extension View {
     func fileManagerTheme(_ theme: ResolvedSheetTheme) -> some View {
         environment(\.sheetThemeColors, theme.themeColors)
             .environment(\.themeLabels, theme.themeColors?.labels)
-            .tint(theme.accentColor)
+            .themeTint(theme.accentColor)
             .optionalColorSchemeEnvironment(theme.colorScheme)
     }
 

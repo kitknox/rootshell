@@ -128,7 +128,7 @@ struct CaptureRequestList: View {
                 Button(String(localized: "Record", comment: "HTTP capture: start recording")) {
                     Task { await CaptureController.shared.start() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
             }
         }
         .frame(maxHeight: .infinity)

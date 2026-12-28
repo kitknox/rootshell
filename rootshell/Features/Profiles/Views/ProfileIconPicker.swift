@@ -217,7 +217,7 @@ struct ProfileIconPicker: View {
                 } label: {
                     Text("Use Website Icon")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.readableProminent)
                 .disabled(commitDomain.isEmpty)
 
                 Text("The icon is fetched from the hostname and updates automatically. Leave the field blank to follow the profile's host.")

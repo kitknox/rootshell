@@ -75,7 +75,7 @@ struct TrzszTransferOriginSheet: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .controlSize(.large)
                         .padding(.horizontal)
                         .padding(.bottom)

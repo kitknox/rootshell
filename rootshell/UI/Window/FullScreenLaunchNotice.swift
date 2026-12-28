@@ -92,7 +92,7 @@ private struct FullScreenLaunchNoticeModifier: ViewModifier {
                 fullScreenModeEnabled = false
                 isPresented = false
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
             .controlSize(.regular)
 
             Button("Never Remind Me Again") {

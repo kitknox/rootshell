@@ -71,7 +71,7 @@ extension MainView {
             }
         )
         .environment(\.sheetThemeColors, sheetTheme.themeColors)
-        .tint(sheetTheme.accentColor)
+        .themeTint(sheetTheme.accentColor)
         .transformEnvironment(\.colorScheme) { scheme in
             if let override = sheetTheme.colorScheme { scheme = override }
         }

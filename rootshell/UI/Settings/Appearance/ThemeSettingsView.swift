@@ -349,7 +349,7 @@ struct ThemeSettingsView: View {
                         Text("Search themes").foregroundStyle($0.secondary)
                     })
                         .foregroundColor(sheetThemeColors?.rowLabels?.primary)
-                        .tint(sheetThemeColors?.rowAccent)
+                        .themeTint(sheetThemeColors?.rowAccent)
                         .textFieldStyle(.plain)
                         .autocorrectionDisabled()
                     if !searchText.isEmpty {

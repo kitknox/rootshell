@@ -204,7 +204,7 @@ struct RexPairingView: View {
                 linkText = ""
                 session.reset()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -952,7 +952,7 @@ private struct ProfileRowBackground: ViewModifier {
             .transformEnvironment(\.colorScheme) { scheme in
                 if let labels = colors?.rowLabels { scheme = labels.scheme }
             }
-            .tint(colors?.rowAccent)
+            .themeTint(colors?.rowAccent)
         if selected {
             row.listRowBackground(
                 ZStack(alignment: .leading) {

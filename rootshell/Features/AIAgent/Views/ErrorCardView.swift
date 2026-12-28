@@ -96,16 +96,14 @@ struct ErrorCardView: View {
                     Label("Manage usage", systemImage: "arrow.up.right.square")
                         .font(AIAgentFonts.button)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(error.color)
+                .buttonStyle(.readableProminent(tint: error.color))
             } else {
                 // Retry button
                 Button(action: onRetry) {
                     Label("Retry", systemImage: "arrow.clockwise.circle.fill")
                         .font(AIAgentFonts.button)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(error.color)
+                .buttonStyle(.readableProminent(tint: error.color))
             }
         }
         .padding(.top, 4)

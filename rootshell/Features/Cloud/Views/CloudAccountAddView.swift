@@ -166,7 +166,7 @@ struct CloudAccountAddView: View {
 
                     if let url = awsSSOManager.verificationURL {
                         Link("Open Browser", destination: url)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.readableProminent)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -841,7 +841,7 @@ struct CloudAccountAddView: View {
                             } label: {
                                 Label("Open Browser", systemImage: "safari")
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.readableProminent)
                         }
                     }
                 } else {

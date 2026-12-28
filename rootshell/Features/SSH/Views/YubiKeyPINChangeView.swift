@@ -165,7 +165,7 @@ struct YubiKeyPINChangeView: View {
                             Text("Change PIN")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.readableProminent)
                         .disabled(!isValid)
 
                         Button("Cancel", role: .cancel, action: onCancel)

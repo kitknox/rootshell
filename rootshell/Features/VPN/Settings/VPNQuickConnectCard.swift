@@ -77,7 +77,7 @@ struct VPNQuickConnectCard: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.readableProminent)
             .controlSize(.large)
             .disabled(isStarting || vpnManager.status == .disconnecting)
             .accessibilityHint(Text(String(localized: "Reconnects to \(name)", comment: "VPN quick connect accessibility hint")))

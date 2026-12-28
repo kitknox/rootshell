@@ -103,7 +103,7 @@ struct ThemedRowBackground: ViewModifier {
                 .transformEnvironment(\.colorScheme) { scheme in
                     if let labels = sheetThemeColors.rowLabels { scheme = labels.scheme }
                 }
-                .tint(sheetThemeColors.rowAccent)
+                .themeTint(sheetThemeColors.rowAccent)
         } else {
             content
         }
@@ -178,7 +178,7 @@ extension View {
     func sheetPalette(_ colors: SheetThemeColors?, accentColor: Color?) -> some View {
         environment(\.sheetThemeColors, colors)
             .environment(\.themeLabels, colors?.labels)
-            .tint(accentColor)
+            .themeTint(accentColor)
     }
 
     func themedList() -> some View { modifier(ThemedListStyle()) }
