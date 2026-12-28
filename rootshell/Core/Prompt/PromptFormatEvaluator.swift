@@ -410,7 +410,7 @@ struct PromptFormatEvaluator {
         switch name {
         // The SSID and AP name come from the access point; strip control characters
         // so they cannot inject terminal escape sequences into the prompt.
-        case "ssid": return context.wifiSSID.map(SSHBanner.terminalSafe)
+        case "ssid": return context.wifiSSID.map(SSHBanner.terminalSafeIdentifier)
         case "band_icon":
             guard let band = context.wifiBand else { return nil }
             switch band {
@@ -419,7 +419,7 @@ struct PromptFormatEvaluator {
             case "band6": return config.wifi.bandIcon6
             default: return nil
             }
-        case "ap_name": return context.wifiAPName.map(SSHBanner.terminalSafe)
+        case "ap_name": return context.wifiAPName.map(SSHBanner.terminalSafeIdentifier)
         default: return nil
         }
     }
