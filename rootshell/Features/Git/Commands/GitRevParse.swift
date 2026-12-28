@@ -16,6 +16,8 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
             --abbrev-ref             Short ref name (HEAD, @{u})\r
             --symbolic-full-name     Full ref name\r
             --default <rev>          Use <rev> when none is given\r
+            --sq                     Quote revisions and arguments for the shell, on one line\r
+            --sq-quote <arg>...      Only quote the arguments for the shell\r
             --all, --branches, --tags, --remotes\r
                                      Object names of those refs\r
             --git-dir, --absolute-git-dir, --git-common-dir, --git-path <path>\r
@@ -28,6 +30,11 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
 
     static func run(repo: OpaquePointer?, workingDirectory: String?, args: [String], cols: UInt16,
                     output: @escaping @Sendable (String) -> Void) throws -> Int32 {
+        // A mode of its own, which works outside a repository.
+        if args.first == "--sq-quote" {
+            output(args.dropFirst().map { " " + GitQuoting.shell.quote($0) }.joined() + "\r\n")
+            return 0
+        }
         guard let repo else { throw GitError.notARepository }
         var out = GitOutput(write: output)
         defer { out.flush() }
@@ -55,11 +62,25 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
         var sawRevision = false
         var onlyPaths = false
         var negate = false
+        var shellQuote = false
         var verified: [String] = []
 
+        /// Prints a revision or an echoed argument, the output `--sq` quotes.
+        func show(_ text: String, hidden: Bool = false) {
+            let mark = hidden ? "^" : ""
+            if shellQuote {
+                out.raw(mark + GitQuoting.shell.quote(text) + " ")
+            } else {
+                out.line(mark + text)
+            }
+        }
+        /// Prints a revision, which `--not` flips.
+        func showRevision(_ text: String, hidden: Bool) {
+            show(text, hidden: hidden != negate)
+        }
         func emit(_ oid: UnsafePointer<git_oid>, hidden: Bool = false) {
             let text = short.map { oidShortString(oid, length: max($0, 4)) } ?? oidFullString(oid)
-            out.line((hidden != negate ? "^" : "") + text)
+            showRevision(text, hidden: hidden)
         }
         func refs(_ prefixes: [String], pattern: String? = nil) {
             for ref in GitRefs.list(repo: repo, prefixes: prefixes) {
@@ -104,11 +125,11 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
                         full = git_reference_symbolic_target(resolved).map { String(cString: $0) } ?? "HEAD"
                         git_reference_free(resolved)
                     }
-                    out.line((hidden ? "^" : "") + (symbolicFull ? full : (symbolic ? name : GitWorktreeStatus.shortRefName(full))))
+                    showRevision(symbolicFull ? full : (symbolic ? name : GitWorktreeStatus.shortRefName(full)), hidden: hidden)
                 } else if symbolic {
-                    out.line(spec)
+                    showRevision(name, hidden: hidden)
                 } else if abbrevRef, name == "HEAD" {
-                    out.line("HEAD")
+                    showRevision("HEAD", hidden: hidden)
                 } else if symbolicFull {
                     return true
                 } else {
@@ -125,13 +146,13 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
             let arg = args[index]
             index += 1
             if onlyPaths {
-                out.line(arg)
+                show(arg)
                 continue
             }
             switch arg {
             case "--":
                 onlyPaths = true
-                if !verify { out.line("--") }
+                if !verify { show("--") }
             case "--verify": verify = true
             case "-q", "--quiet": quiet = true
             case "--short": short = 7
@@ -139,7 +160,8 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
             case "--symbolic": symbolic = true
             case "--symbolic-full-name": symbolicFull = true
             case "--not": negate.toggle()
-            case "--revs-only", "--no-revs", "--flags", "--no-flags", "--end-of-options", "--sq", "--no-sq": break
+            case "--revs-only", "--no-revs", "--flags", "--no-flags", "--end-of-options": break
+            case "--sq": shellQuote = true
             case "--default":
                 guard index < args.count else { throw GitError.invalidArguments("--default requires an argument") }
                 fallback = args[index]
@@ -175,10 +197,6 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
             case "--branches": refs(["refs/heads/"])
             case "--tags": refs(["refs/tags/"])
             case "--remotes": refs(["refs/remotes/"])
-            case "--sq-quote":
-                let quoted = args[index...].map { " '" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-                out.line(quoted.joined())
-                index = args.count
             default:
                 if arg.hasPrefix("--short=") {
                     short = Int(arg.dropFirst(8)) ?? 7
@@ -198,7 +216,7 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
                     verified.append(arg)
                 } else if arg.hasPrefix("-"), arg != "-" {
                     // Options meant for another command pass straight through.
-                    out.line(arg)
+                    show(arg)
                 } else if try revision(arg) {
                     sawRevision = true
                 } else {
@@ -209,7 +227,7 @@ enum GitRevParse: GitWorkingDirectorySubcommand {
                         let branch = GitWorktreeStatus.branchInfo(repo: repo, aheadBehind: false)
                         throw GitError.invalidArguments("no upstream configured for branch '\(branch.name ?? "HEAD")'")
                     }
-                    out.line(arg)
+                    show(arg)
                     guard (try? FileManager.default.attributesOfItem(atPath: path)) != nil else {
                         out.flush()
                         throw GitError.invalidArguments(

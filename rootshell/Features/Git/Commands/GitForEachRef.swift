@@ -16,6 +16,8 @@ enum GitForEachRef: GitSubcommand {
             --count=<n>          Show only <n> matched refs\r
             --points-at <object>, --contains <commit>, --no-contains <commit>\r
             --merged [<commit>], --no-merged [<commit>]\r
+            -s, --shell, -p, --perl, --python, --tcl\r
+                                 Quote fields as string literals for that language\r
 
         """
     }
@@ -34,6 +36,9 @@ enum GitForEachRef: GitSubcommand {
         if let count, count < 0 {
             throw GitError.invalidArguments("invalid --count argument: `\(count)'")
         }
+
+        let quoting = GitQuoting.allCases.filter { parsed.has($0.rawValue) }
+        guard quoting.count <= 1 else { throw GitError.usage("more than one quoting style?") }
 
         var refs = GitRefs.list(repo: repo)
         let patterns = parsed.positional + parsed.paths
@@ -74,7 +79,7 @@ enum GitForEachRef: GitSubcommand {
         let head = GitWorktreeStatus.branchInfo(repo: repo, aheadBehind: false).name.map { "refs/heads/\($0)" }
         var out = GitOutput(write: output)
         for ref in refs {
-            let line = GitRefs.format(format, ref: ref, repo: repo, head: head)
+            let line = GitRefs.format(format, ref: ref, repo: repo, head: head, quoting: quoting.first)
             if line.isEmpty && parsed.has("omit-empty") { continue }
             out.line(line)
         }

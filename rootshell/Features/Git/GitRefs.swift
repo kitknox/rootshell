@@ -120,8 +120,9 @@ enum GitRefs {
 
     // MARK: - Formatting
 
-    /// Expands a `%(atom)` format for one ref.
-    static func format(_ format: String, ref: GitRefInfo, repo: OpaquePointer, head: String?) -> String {
+    /// Expands a `%(atom)` format for one ref. `quoting` applies to the atoms, not the text around them.
+    static func format(_ format: String, ref: GitRefInfo, repo: OpaquePointer, head: String?,
+                       quoting: GitQuoting? = nil) -> String {
         var result = ""
         var rest = Substring(format)
         while let percent = rest.firstIndex(of: "%") {
@@ -136,7 +137,8 @@ enum GitRefs {
                 result += "%"
                 rest = rest[rest.index(after: after)...]
             } else if rest[after] == "(", let close = rest[after...].firstIndex(of: ")") {
-                result += atom(String(rest[rest.index(after: after)..<close]), ref: ref, repo: repo, head: head)
+                let value = atom(String(rest[rest.index(after: after)..<close]), ref: ref, repo: repo, head: head)
+                result += quoting?.quote(value) ?? value
                 rest = rest[rest.index(after: close)...]
             } else if let end = rest.index(after, offsetBy: 2, limitedBy: rest.endIndex),
                       let byte = UInt8(rest[after..<end], radix: 16) {

@@ -249,7 +249,8 @@ enum GitCommandDispatch {
         // Check for help flags before opening the repo so help works outside a repository.
         // Only consider flags before "--" (option terminator) so that
         // `git checkout -- -h` treats `-h` as a pathspec, not a help request.
-        let optionArgs = args.prefix(while: { $0 != "--" })
+        // rev-parse echoes or quotes its arguments, so there only the first one counts.
+        let optionArgs = subcommand == "rev-parse" ? args.prefix(1) : args.prefix(while: { $0 != "--" })
         if optionArgs.contains("--help") || (entry.shortHelpFlag && optionArgs.contains("-h")) {
             output(entry.handler.helpText)
             return 0
@@ -262,7 +263,8 @@ enum GitCommandDispatch {
         } ?? workingDirectory
         let openFlags = gitDir == nil ? 0 : GIT_REPOSITORY_OPEN_NO_SEARCH.rawValue
 
-        switch entry.repoRequirement {
+        let quotesOnly = subcommand == "rev-parse" && args.first == "--sq-quote"
+        switch quotesOnly ? .none : entry.repoRequirement {
         case .required:
             let result = git_repository_open_ext(&repo, location, openFlags, nil)
             if result != 0 {

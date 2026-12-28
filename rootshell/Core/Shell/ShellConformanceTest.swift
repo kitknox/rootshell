@@ -970,6 +970,29 @@ nonisolated enum ShellConformanceTest {
              expect: .exact("resolved\nedited\n"),
              expectedExit: 1,
              tier: .external),
+        Case(id: "git-quoting.eval-safe",
+             script: #"""
+             d=$(mktemp -d)
+             git init -b main "$d/src" >/dev/null
+             git -C "$d/src" config user.name shelltest
+             git -C "$d/src" config user.email shelltest@example.invalid
+             f="it's \$(echo ran)"
+             echo seed >"$d/src/$f"
+             git -C "$d/src" add .
+             git -C "$d/src" commit -m "$f" >/dev/null
+             eval "$(git -C "$d/src" for-each-ref --shell --format='s=%(subject)')"
+             echo "$s"
+             eval "set -- $(git -C "$d/src" rev-parse --sq -- "$f")"
+             echo "$2"
+             eval "set -- $(git -C "$d" rev-parse --sq-quote "$f" -h)"
+             echo "$1" "$2"
+             git -C "$d/src" rev-parse --sq --symbolic --not HEAD
+             echo
+             rm -rf "$d"
+             """#,
+             expect: .exact("it's $(echo ran)\nit's $(echo ran)\nit's $(echo ran) -h\n^'HEAD' \n"),
+             expectedExit: 0,
+             tier: .external),
         Case(id: "git-pipeline.clone-stdout-clean",
              script: "d=$(mktemp -d); git init \"$d/src\" >/dev/null; git -C \"$d/src\" config user.name shelltest; git -C \"$d/src\" config user.email shelltest@example.invalid; echo seed >\"$d/src/seed\"; git -C \"$d/src\" add seed; git -C \"$d/src\" commit -m seed >/dev/null; n=$(git clone --progress \"$d/src\" \"$d/dst\" | wc -c); rm -rf \"$d\"; echo \"$n\"",
              expect: .exact("0\n"),
