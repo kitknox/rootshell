@@ -128,45 +128,61 @@ nonisolated struct SwiftDeclarations {
         func isWord(_ byte: UInt8) -> Bool {
             byte >= 0x80 || byte == 0x5F || (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
         }
+        func matches(_ start: Int, _ count: Int, _ byte: UInt8) -> Bool { (0..<count).allSatisfy { at(start + $0) == byte } }
+        func startsString() -> Bool {
+            at(i) == 0x22 || (at(i) == 0x23 && (at(i + 1) == 0x22 || (at(i + 1) == 0x23 && at(i + 2) == 0x22)))
+        }
+        func skipComment() -> Bool {
+            guard at(i) == 0x2F, at(i + 1) == 0x2F || at(i + 1) == 0x2A else { return false }
+            if at(i + 1) == 0x2F {
+                while i < text.count, text[i] != 0x0A { i += 1 }
+                return true
+            }
+            var depth = 0
+            repeat {
+                if at(i) == 0x2F, at(i + 1) == 0x2A { depth += 1; i += 2 }
+                else if at(i) == 0x2A, at(i + 1) == 0x2F { depth -= 1; i += 2 }
+                else { i += 1 }
+            } while depth > 0 && i < text.count
+            return true
+        }
+        /// Skips a string and anything interpolated into it. Strings nest through interpolation, so
+        /// the open ones are listed here: recursing would let a source file overflow the stack.
         func skipString() {
-            var hashes = 0
-            while at(i) == 0x23 { hashes += 1; i += 1 }
-            let quotes = at(i + 1) == 0x22 && at(i + 2) == 0x22 ? 3 : 1
-            i += quotes
-            func matches(_ start: Int, _ count: Int, _ byte: UInt8) -> Bool { (0..<count).allSatisfy { at(start + $0) == byte } }
-            while i < text.count {
-                if text[i] == 0x5C, matches(i + 1, hashes, 0x23) {
+            // Parens counts those open in the string's interpolation, and is 0 in its text.
+            var strings = [(quotes: Int, hashes: Int, parens: Int)]()
+            func open() {
+                var hashes = 0
+                while at(i) == 0x23 { hashes += 1; i += 1 }
+                let quotes = at(i + 1) == 0x22 && at(i + 2) == 0x22 ? 3 : 1
+                i += quotes
+                strings.append((quotes, hashes, 0))
+            }
+            open()
+            while i < text.count, let (quotes, hashes, parens) = strings.last {
+                if parens > 0 {
+                    if skipComment() { continue }
+                    if startsString() { open(); continue }
+                    if text[i] == 0x28 { strings[strings.count - 1].parens += 1 }
+                    if text[i] == 0x29 { strings[strings.count - 1].parens -= 1 }
+                    i += 1
+                } else if text[i] == 0x5C, matches(i + 1, hashes, 0x23) {
                     i += 1 + hashes
-                    if at(i) == 0x28 { skipInterpolation() } else { i += 1 }
+                    if at(i) == 0x28 { strings[strings.count - 1].parens = 1 }
+                    i += 1
                 } else if matches(i, quotes, 0x22), matches(i + quotes, hashes, 0x23) {
                     i += quotes + hashes
-                    return
+                    strings.removeLast()
                 } else if quotes == 1, text[i] == 0x0A {
-                    return // Unterminated while typing.
+                    strings.removeLast() // Unterminated while typing.
                 } else { i += 1 }
-            }
-        }
-        func skipInterpolation() {
-            var depth = 0
-            while i < text.count {
-                if at(i) == 0x22 { skipString(); continue }
-                if at(i) == 0x28 { depth += 1 } else if at(i) == 0x29 { depth -= 1 }
-                i += 1
-                if depth == 0 { return }
             }
         }
         while i < text.count {
             let byte = text[i]
-            if byte == 0x2F, at(i + 1) == 0x2F {
-                while i < text.count, text[i] != 0x0A { i += 1 }
-            } else if byte == 0x2F, at(i + 1) == 0x2A {
-                var depth = 0
-                repeat {
-                    if at(i) == 0x2F, at(i + 1) == 0x2A { depth += 1; i += 2 }
-                    else if at(i) == 0x2A, at(i + 1) == 0x2F { depth -= 1; i += 2 }
-                    else { i += 1 }
-                } while depth > 0 && i < text.count
-            } else if byte == 0x22 || (byte == 0x23 && (at(i + 1) == 0x22 || (at(i + 1) == 0x23 && at(i + 2) == 0x22))) {
+            if skipComment() {
+                continue
+            } else if startsString() {
                 skipString()
                 result.append("\"")
             } else if isWord(byte) {
