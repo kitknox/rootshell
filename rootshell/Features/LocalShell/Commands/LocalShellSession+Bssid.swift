@@ -137,7 +137,8 @@ extension LocalShellSession {
                 let matchedAP = WiFiAPCacheManager.shared.findAccessPoint(forBSSID: normalizedBSSID)
                 let vendor = OUILookup.resolveVendor(bssid: normalizedBSSID, matchedAP: matchedAP)
 
-                var output = "SSID:   \(network.ssid)\n" +
+                // The SSID is chosen by the access point operator.
+                var output = "SSID:   \(SSHBanner.terminalSafe(network.ssid))\n" +
                              "BSSID:  \(normalizedBSSID)\n"
 
                 // Use manual AP's stored vendor name if available, else OUI lookup.
@@ -166,7 +167,8 @@ extension LocalShellSession {
                     if let siteName = matchedAP.siteName {
                         apLine += " @ \(siteName)"
                     }
-                    apLine += "\n"
+                    // Names come from the AP controller; keep them inert in the terminal.
+                    apLine = SSHBanner.terminalSafe(apLine) + "\n"
                     self.onOutput?(self.normalizeLineEndings(apLine))
                 }
 

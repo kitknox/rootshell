@@ -170,7 +170,7 @@ final class TerminalReconnectionController {
             disconnectStartTime = Date()
             stopCountdown()
 
-            let message = "Connection lost: \(reason.description)"
+            let message = "Connection lost: \(SSHBanner.terminalSafe(reason.description))"
             reconnectionSpinnerAnimator = InlineSpinnerAnimator()
             reconnectionSpinnerAnimator?.start(
                 message: message,
@@ -280,8 +280,10 @@ final class TerminalReconnectionController {
         }
     }
 
-    private func playFailureAnimation(reason: String) {
+    private func playFailureAnimation(reason rawReason: String) {
         guard let host else { return }
+        // The reason can carry server text (e.g. a jump host's channel-open refusal).
+        let reason = SSHBanner.terminalSafe(rawReason)
         let spinnerCleanup = reconnectionSpinnerAnimator?.getCleanupSequence() ?? ""
         reconnectionSpinnerAnimator?.stop()
         reconnectionSpinnerAnimator = nil
