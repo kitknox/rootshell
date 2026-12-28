@@ -2,9 +2,9 @@
 //  SSHFPRecord.swift
 //  rootshell
 //
-//  SSHFP host-key records (RFC 4255/6594/7479/8709): parsing, matching, and the
-//  DNS wire format for DoH. Foundation + CryptoKit only so rootshellTests can
-//  compile it.
+//  SSHFP host-key records (RFC 4255/6594/7479/8709, draft-ietf-sshm-composite-sigs):
+//  parsing, matching, and the DNS wire format for DoH. Foundation + CryptoKit only
+//  so rootshellTests can compile it.
 //
 
 import Foundation
@@ -23,10 +23,12 @@ nonisolated struct SSHFPLookupResult: Sendable, Equatable {
 
 /// Outcome of checking a presented host key against DNS.
 nonisolated enum SSHFPVerdict: Sendable, Equatable {
-    /// Lookup off, skipped or failed, or the key type has no SSHFP algorithm.
+    /// Lookup off, skipped or failed.
     case unavailable
-    /// No records for the presented key's algorithm.
+    /// The host publishes no SSHFP records.
     case noRecords
+    /// The host has SSHFP records, but none usable for the presented key (algorithm or digest type).
+    case noUsableRecord(validated: Bool)
     case match(validated: Bool)
     case mismatch(validated: Bool)
     case bogus
@@ -39,6 +41,8 @@ nonisolated enum SSHFPVerdict: Sendable, Equatable {
         case .match(validated: false): "DNS: matches SSHFP record (not DNSSEC-validated)"
         case .mismatch(validated: true): "WARNING: key does not match the DNSSEC-validated SSHFP record"
         case .mismatch(validated: false): "WARNING: key does not match the SSHFP record in DNS"
+        case .noUsableRecord(validated: true): "WARNING: no usable DNSSEC-validated SSHFP record for this key"
+        case .noUsableRecord(validated: false): "WARNING: no usable SSHFP record in DNS for this key"
         case .bogus: "WARNING: the DNS answer for this host failed DNSSEC validation"
         }
     }
@@ -83,32 +87,29 @@ nonisolated struct SSHFPRecord: Sendable, Equatable {
         case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521": 3
         case "ssh-ed25519": 4
         case "ssh-ed448": 6
+        case "ssh-mldsa44-ed25519": 7
+        case "ssh-mldsa87-p384": 8
         default: nil
         }
     }
 
-    /// Matches a host key's wire blob against `result`. Records for other
-    /// algorithms are ignored, and SHA-1 only counts when no SHA-256 record exists.
+    /// Matches a host key's wire blob against `result`. Like OpenSSH, every SHA-1 and
+    /// SHA-256 record for the key's algorithm must match, so a conflicting one denies trust.
     static func evaluate(keyType: String, keyBlob: Data, result: SSHFPLookupResult?) -> SSHFPVerdict {
         guard let result else { return .unavailable }
         if result.dnssec == .bogus { return .bogus }
-        guard let algorithm = algorithm(forKeyType: keyType) else { return .unavailable }
-
-        let forKey = result.records.filter { $0.algorithm == algorithm }
-        let sha256Records = forKey.filter { $0.fingerprintType == sha256 }
-        let candidates: [SSHFPRecord]
-        let digest: Data
-        if sha256Records.isEmpty {
-            candidates = forKey.filter { $0.fingerprintType == sha1 }
-            digest = Data(Insecure.SHA1.hash(data: keyBlob))
-        } else {
-            candidates = sha256Records
-            digest = Data(SHA256.hash(data: keyBlob))
-        }
-        guard !candidates.isEmpty else { return .noRecords }
+        guard !result.records.isEmpty else { return .noRecords }
 
         let validated = result.dnssec == .secure
-        return candidates.contains { $0.fingerprint == digest }
+        let digests = [
+            sha1: Data(Insecure.SHA1.hash(data: keyBlob)),
+            sha256: Data(SHA256.hash(data: keyBlob)),
+        ]
+        let algorithm = algorithm(forKeyType: keyType)
+        let usable = result.records.filter { $0.algorithm == algorithm && digests[$0.fingerprintType] != nil }
+        guard !usable.isEmpty else { return .noUsableRecord(validated: validated) }
+
+        return usable.allSatisfy { $0.fingerprint == digests[$0.fingerprintType] }
             ? .match(validated: validated)
             : .mismatch(validated: validated)
     }

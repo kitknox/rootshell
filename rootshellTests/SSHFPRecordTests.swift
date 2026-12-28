@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 @MainActor
@@ -54,6 +55,11 @@ final class SSHFPRecordTests: XCTestCase {
         XCTAssertEqual(SSHFPRecord.algorithm(forKeyType: "ecdsa-sha2-nistp384"), 3)
         XCTAssertEqual(SSHFPRecord.algorithm(forKeyType: "ssh-ed25519"), 4)
         XCTAssertEqual(SSHFPRecord.algorithm(forKeyType: "ssh-ed448"), 6)
+        XCTAssertEqual(SSHFPRecord.algorithm(forKeyType: "ssh-mldsa44-ed25519"), 7)
+        XCTAssertEqual(SSHFPRecord.algorithm(forKeyType: "ssh-mldsa87-p384"), 8)
+        // The pre-standard composite and pure ML-DSA have no SSHFP number.
+        XCTAssertNil(SSHFPRecord.algorithm(forKeyType: "ssh-mldsa44-ed25519@openssh.com"))
+        XCTAssertNil(SSHFPRecord.algorithm(forKeyType: "ssh-mldsa87"))
         XCTAssertNil(SSHFPRecord.algorithm(forKeyType: "ssh-ed25519-cert-v01@openssh.com"))
     }
 
@@ -77,7 +83,18 @@ final class SSHFPRecordTests: XCTestCase {
         XCTAssertEqual(evaluate("ssh-ed25519", rsaBlob, result), .mismatch(validated: true))
     }
 
-    func testSHA256WinsOverSHA1() {
+    func testConflictingRecordsNeverMatch() {
+        let blob = Data("mldsa44-ed25519".utf8)
+        let good = SSHFPRecord(algorithm: 7, fingerprintType: 2, fingerprint: Data(SHA256.hash(data: blob)))
+        let bad = record(7, 2, String(repeating: "00", count: 32))
+        let badSHA1 = record(7, 1, String(repeating: "00", count: 20))
+        for records in [[good, bad], [bad, good], [good, badSHA1]] {
+            XCTAssertEqual(evaluate("ssh-mldsa44-ed25519", blob, SSHFPLookupResult(records: records, dnssec: .secure)),
+                           .mismatch(validated: true))
+        }
+    }
+
+    func testMatchingSHA1DoesNotExcuseBadSHA256() {
         let records = [
             record(4, 1, "fe8be9cbc5a1d5110809e4b5267122f656171db8"),
             record(4, 2, String(repeating: "00", count: 32)),
@@ -91,16 +108,49 @@ final class SSHFPRecordTests: XCTestCase {
         XCTAssertEqual(evaluate("ssh-ed25519", ed25519Blob, result), .match(validated: false))
     }
 
-    func testOtherAlgorithmsOnlyIsNoRecords() {
+    func testHybridKeysMatchOnlyTheirOwnAlgorithm() {
+        // Matching treats the blob as opaque bytes, so stand-ins are enough.
+        let blob44 = Data("mldsa44-ed25519".utf8), blob87 = Data("mldsa87-p384".utf8)
+        let result = SSHFPLookupResult(
+            records: [
+                SSHFPRecord(algorithm: 7, fingerprintType: 2, fingerprint: Data(SHA256.hash(data: blob44))),
+                SSHFPRecord(algorithm: 8, fingerprintType: 2, fingerprint: Data(SHA256.hash(data: blob87))),
+            ],
+            dnssec: .secure)
+        XCTAssertEqual(evaluate("ssh-mldsa44-ed25519", blob44, result), .match(validated: true))
+        XCTAssertEqual(evaluate("ssh-mldsa87-p384", blob87, result), .match(validated: true))
+        XCTAssertEqual(evaluate("ssh-mldsa44-ed25519", blob87, result), .mismatch(validated: true))
+        XCTAssertEqual(evaluate("ssh-mldsa87-p384", blob44, result), .mismatch(validated: true))
+        XCTAssertEqual(evaluate("ssh-ed25519", blob44, result), .noUsableRecord(validated: true))
+    }
+
+    func testOtherAlgorithmsOnlyIsNoUsableRecord() {
         let result = SSHFPLookupResult(records: freefallRecords.filter { $0.algorithm != 4 }, dnssec: .secure)
+        XCTAssertEqual(evaluate("ssh-ed25519", ed25519Blob, result), .noUsableRecord(validated: true))
+    }
+
+    func testUncoveredKeyTypeKeepsDNSSECStatus() {
+        let result = SSHFPLookupResult(records: [record(4, 1, "fe8be9cbc5a1d5110809e4b5267122f656171db8")], dnssec: .insecure)
+        XCTAssertEqual(evaluate("ssh-rsa", rsaBlob, result), .noUsableRecord(validated: false))
+        XCTAssertEqual(evaluate("ssh-mldsa87", rsaBlob, result), .noUsableRecord(validated: false))
+    }
+
+    func testUnknownDigestTypeIsNoUsableRecord() {
+        let result = SSHFPLookupResult(records: [record(4, 9, "010203")], dnssec: .secure)
+        XCTAssertEqual(evaluate("ssh-ed25519", ed25519Blob, result), .noUsableRecord(validated: true))
+    }
+
+    func testEmptyAnswerIsNoRecords() {
+        let result = SSHFPLookupResult(records: [], dnssec: .secure)
         XCTAssertEqual(evaluate("ssh-ed25519", ed25519Blob, result), .noRecords)
+        XCTAssertEqual(evaluate("ssh-mldsa44", ed25519Blob, result), .noRecords)
     }
 
     func testBogusAndUnavailable() {
         XCTAssertEqual(evaluate("ssh-ed25519", ed25519Blob, SSHFPLookupResult(records: freefallRecords, dnssec: .bogus)), .bogus)
         XCTAssertEqual(evaluate("ssh-ed25519", ed25519Blob, nil), .unavailable)
         XCTAssertEqual(evaluate("ssh-mldsa44-ed25519", ed25519Blob, SSHFPLookupResult(records: freefallRecords, dnssec: .secure)),
-                       .unavailable)
+                       .noUsableRecord(validated: true))
     }
 
     func testPromptLines() {
@@ -108,6 +158,10 @@ final class SSHFPRecordTests: XCTestCase {
         XCTAssertNil(SSHFPVerdict.noRecords.promptLine)
         XCTAssertEqual(SSHFPVerdict.match(validated: true).promptLine, "DNS: matches SSHFP record (DNSSEC-validated)")
         XCTAssertTrue(SSHFPVerdict.mismatch(validated: false).promptLine?.hasPrefix("WARNING") == true)
+        XCTAssertEqual(SSHFPVerdict.noUsableRecord(validated: true).promptLine,
+                       "WARNING: no usable DNSSEC-validated SSHFP record for this key")
+        XCTAssertEqual(SSHFPVerdict.noUsableRecord(validated: false).promptLine,
+                       "WARNING: no usable SSHFP record in DNS for this key")
     }
 
     // MARK: - Hostnames
