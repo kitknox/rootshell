@@ -114,8 +114,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/libarchive_ios-rootshell.git",
       "state" : {
-        "revision" : "b78aac6eb83b5ec23ad5b5650c1a1c98d26f18b2",
-        "version" : "0.1.4"
+        "revision" : "672816afcbfde7f404c78232ed0421cb11d54c78",
+        "version" : "0.1.5"
       }
     },
     {
