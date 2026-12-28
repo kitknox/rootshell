@@ -496,9 +496,9 @@ nonisolated final class VPNPinnedHostKeyValidator: NIOSSHClientServerAuthenticat
     /// Validate a presented host certificate against the trusted CAs. Same
     /// semantics as the app's CitadelHostKeyValidatorDelegate: a configured CA
     /// must sign the cert, the cert must be a host cert within its validity
-    /// window, and the hostname must match its principals (wildcards allowed;
-    /// empty principals = any host, constrained by the CA's host patterns
-    /// applied when the keys were mirrored).
+    /// window, and the hostname must match its principals (wildcards allowed).
+    /// A certificate with no principals is not trusted via the CA; validation
+    /// falls back to comparing its base key with the pin.
     private func validateCertificate(_ cert: NIOSSHCertifiedPublicKey) -> Bool {
         guard !trustedCAKeys.isEmpty else { return false }
 
@@ -506,7 +506,9 @@ nonisolated final class VPNPinnedHostKeyValidator: NIOSSHClientServerAuthenticat
         // wildcard principals ourselves and hand it a concrete list member.
         let principal: String
         if cert.validPrincipals.isEmpty {
-            principal = host
+            // OpenSSH refuses these ("Certificate lacks principal list"); falls back to the base key.
+            Self.logger.info("Host cert for \(self.host) has no principals; not trusting it via CA")
+            return false
         } else if cert.validPrincipals.contains(host) {
             principal = host
         } else if let matched = cert.validPrincipals.first(where: {
