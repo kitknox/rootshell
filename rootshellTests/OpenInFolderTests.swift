@@ -70,6 +70,16 @@ final class TmuxCommandQuotingTests: XCTestCase {
         XCTAssertEqual(TmuxCommandQuoting.quoted("/a'b"), "'/a'\\''b'")
         XCTAssertEqual(TmuxCommandQuoting.quotedFormatLiteral("/a'b#c"), "'/a'\\''b##c'")
     }
+
+    /// `'` or `#` followed by a combining mark is one Character but two scalars;
+    /// tmux reads bytes, so the quote must still be escaped.
+    func testQuotingWithCombiningMark() {
+        XCTAssertEqual(TmuxCommandQuoting.quoted("/a'\u{301};x"), "'/a'\\''\u{301};x'")
+        XCTAssertEqual(TmuxCommandQuoting.quotedFormatLiteral("/a#\u{301}{b}"), "'/a##\u{301}{b}'")
+        XCTAssertEqual(
+            TmuxCommandQuoting.quotedFormatLiteral("/srv/a'\u{301} ; run-shell \"printf rootshell-poc\" #"),
+            "'/srv/a'\\''\u{301} ; run-shell \"printf rootshell-poc\" ##'")
+    }
 }
 
 // MARK: - TerminalTargetKey
