@@ -63,7 +63,9 @@ extension MainView {
     /// Returns the reconnection overlay if needed for the current focused terminal.
     @ViewBuilder
     var reconnectionOverlay: some View {
-        TerminalReconnectionOverlayHost(tabsModel: tabsModel, windowId: windowId, onSSHRetry: handleSSHRetry)
+        TerminalReconnectionOverlayHost(
+            tabsModel: tabsModel, windowId: windowId, theme: resolvedSheetTheme(),
+            bottomClearanceProvider: overlayBottomClearance, onSSHRetry: handleSSHRetry)
     }
 
     /// Returns the search overlay if the focused terminal has search active.
@@ -550,18 +552,21 @@ extension MainView {
     /// Returns the session discovery overlay if the focused terminal has discovered sessions.
     @ViewBuilder
     var sessionDiscoveryOverlay: some View {
-        TerminalSessionDiscoveryOverlayHost(tabsModel: tabsModel) { geometry, focusedTerminal in
-            terminalBottomPadding(
-                geometry: geometry,
-                keyboardFrame: effectManager.keyboardFrame,
-                keyboardHeight: effectManager.keyboardHeight,
-                reservedBottomToolbarHeight: focusedTerminal.reservedKeyboardToolbarHeightAtBottom,
-                accessoryFrame: focusedTerminal.keyboardAccessoryFrameInScreen,
-                touchKeyboardFrame: focusedTerminal.dockedTouchKeyboardFrameInScreen,
-                containerBottomSafeAreaExpansion: 0,
-                terminalEffectsEnabled: false
-            )
-        }
+        TerminalSessionDiscoveryOverlayHost(tabsModel: tabsModel, bottomClearanceProvider: overlayBottomClearance)
+    }
+
+    /// How much of a terminal overlay the docked keyboard and toolbar cover.
+    private func overlayBottomClearance(_ geometry: GeometryProxy, _ focusedTerminal: Ghostty.TerminalView) -> CGFloat {
+        terminalBottomPadding(
+            geometry: geometry,
+            keyboardFrame: effectManager.keyboardFrame,
+            keyboardHeight: effectManager.keyboardHeight,
+            reservedBottomToolbarHeight: focusedTerminal.reservedKeyboardToolbarHeightAtBottom,
+            accessoryFrame: focusedTerminal.keyboardAccessoryFrameInScreen,
+            touchKeyboardFrame: focusedTerminal.dockedTouchKeyboardFrameInScreen,
+            containerBottomSafeAreaExpansion: 0,
+            terminalEffectsEnabled: false
+        )
     }
 
     /// Tabs whose split gaps the effect skips: those on screen, unless exposé
@@ -2167,41 +2172,54 @@ private func overlayFocusedTerminal(in tabsModel: TabsModel) -> Ghostty.Terminal
 private struct TerminalReconnectionOverlayHost: View {
     let tabsModel: TabsModel
     let windowId: String
+    let theme: ResolvedSheetTheme
+    let bottomClearanceProvider: (GeometryProxy, Ghostty.TerminalView) -> CGFloat
     let onSSHRetry: (Ghostty.TerminalView, SSHRetryAction) -> Void
 
     var body: some View {
         if let focusedTerminal = overlayFocusedTerminal(in: tabsModel),
            focusedTerminal.state.showsReconnectionOverlay {
-            let close = {
-                NotificationCenter.default.post(
-                    name: .closeSplit, object: focusedTerminal, userInfo: ["windowId": windowId])
+            GeometryReader { geometry in
+                let _ = EffectManager.shared.keyboardStateVersion
+                prompt(for: focusedTerminal, bottomClearance: bottomClearanceProvider(geometry, focusedTerminal))
             }
-            if let failure = focusedTerminal.state.initialSSHFailure,
-               case .ssh(let config) = focusedTerminal.connectionConfig {
-                SSHFailureOverlay(failure: failure, config: config,
-                                  onRetry: { onSSHRetry(focusedTerminal, $0) }, onClose: close)
-            } else {
-                ReconnectionOverlayView(
-                    state: focusedTerminal.state.restorationState,
-                    connectionConfig: focusedTerminal.connectionConfig,
-                    onReconnect: {
-                        if focusedTerminal.state.restorationState == .needsAuthentication,
-                           case .ssh(let config) = focusedTerminal.connectionConfig {
-                            focusedTerminal.terminalRequestAuthentication(config)
-                        } else if focusedTerminal.state.isLiveDisconnectionOverlay {
-                            focusedTerminal.state.isLiveDisconnectionOverlay = false
-                            focusedTerminal.state.restorationState = .none
-                            focusedTerminal.manualReconnect()
-                        } else {
-                            TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
-                        }
-                    },
-                    onEnterPassword: { password in
-                        TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
-                    },
-                    onClose: close
-                )
-            }
+            .fileManagerTheme(theme)
+            .id(focusedTerminal.uuid)
+        }
+    }
+
+    @ViewBuilder
+    private func prompt(for focusedTerminal: Ghostty.TerminalView, bottomClearance: CGFloat) -> some View {
+        let close = {
+            NotificationCenter.default.post(
+                name: .closeSplit, object: focusedTerminal, userInfo: ["windowId": windowId])
+        }
+        if let failure = focusedTerminal.state.initialSSHFailure,
+           case .ssh(let config) = focusedTerminal.connectionConfig {
+            SSHFailureOverlay(failure: failure, config: config, bottomClearance: bottomClearance,
+                              onRetry: { onSSHRetry(focusedTerminal, $0) }, onClose: close)
+        } else {
+            ReconnectionOverlayView(
+                state: focusedTerminal.state.restorationState,
+                connectionConfig: focusedTerminal.connectionConfig,
+                bottomClearance: bottomClearance,
+                onReconnect: {
+                    if focusedTerminal.state.restorationState == .needsAuthentication,
+                       case .ssh(let config) = focusedTerminal.connectionConfig {
+                        focusedTerminal.terminalRequestAuthentication(config)
+                    } else if focusedTerminal.state.isLiveDisconnectionOverlay {
+                        focusedTerminal.state.isLiveDisconnectionOverlay = false
+                        focusedTerminal.state.restorationState = .none
+                        focusedTerminal.manualReconnect()
+                    } else {
+                        TerminalRestorationReconnector.retryReconnection(for: focusedTerminal)
+                    }
+                },
+                onEnterPassword: { password in
+                    TerminalRestorationReconnector.handlePasswordEntry(for: focusedTerminal, password: password)
+                },
+                onClose: close
+            )
         }
     }
 }

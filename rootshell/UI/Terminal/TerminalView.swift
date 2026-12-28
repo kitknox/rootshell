@@ -289,8 +289,21 @@ extension Ghostty {
         private weak var paneZoomKeyboardOwner: AnyObject?
         weak var revealedGatewayModel: TabsModel?
         private(set) var waitingForGatewayReveal = false
+        private var passwordPromptOwnsKeyboard = false
         var overlayOwnsKeyboard: Bool {
             sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil || waitingForGatewayReveal
+                || passwordPromptOwnsKeyboard
+        }
+
+        /// The reconnect password prompt covers this pane and its field needs
+        /// the keyboard, so late focus passes here must not take it back.
+        private func syncPasswordPromptKeyboardOwnership() {
+            var prompting = false
+            if case .needsPassword = restorationState { prompting = true }
+            guard prompting != passwordPromptOwnsKeyboard else { return }
+            let wasOwned = overlayOwnsKeyboard
+            passwordPromptOwnsKeyboard = prompting
+            updateOverlayKeyboardOwnership(wasOwned: wasOwned)
         }
 
         /// A restored gateway can have logical focus before its controller
@@ -1973,6 +1986,7 @@ extension Ghostty {
             }
             state.onSurfaceOverlayActivityChanged = { [weak self] in
                 self?.syncSelectionHandlesForSurfaceActivity()
+                self?.syncPasswordPromptKeyboardOwnership()
             }
 
             let terminalUUID = self.uuid

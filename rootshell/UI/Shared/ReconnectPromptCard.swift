@@ -8,82 +8,138 @@
 
 import SwiftUI
 
-/// Full-bleed dimmed backdrop with a top-anchored glass card: icon slot,
-/// title, subtitle, and a caller-supplied content slot underneath.
+/// Dimmed backdrop with a card centered in the space above the keyboard: icon
+/// slot, title, subtitle, and a caller-supplied content slot underneath.
 struct ReconnectPromptCard<Icon: View, Content: View>: View {
     let title: String
     let subtitle: String
+    /// How much of the bottom the keyboard and its toolbar cover.
+    var bottomClearance: CGFloat = 0
     @ViewBuilder let icon: () -> Icon
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.sheetThemeColors) private var theme
+
+    /// Opaque: over glass the text's contrast depended on the terminal behind.
+    private var fill: Color { theme?.background ?? Color(.secondarySystemBackground) }
+
     var body: some View {
-        ZStack(alignment: .top) {
-            // Semi-transparent background
-            Color.black.opacity(0.6)
-                .ignoresSafeArea()
+        GeometryReader { geometry in
+            let available = max(0, geometry.size.height - bottomClearance)
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.6)
+                    .ignoresSafeArea()
 
-            VStack(spacing: 20) {
-                icon()
+                ScrollView {
+                    card(showsIcon: available >= 320)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: available)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: available)
+            }
+        }
+    }
 
+    private func card(showsIcon: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(spacing: 16) {
+            if showsIcon { icon() }
+
+            VStack(spacing: 4) {
                 Text(title)
                     .font(.headline)
-                    .foregroundColor(.primary)
+                    .themedForeground(.primary)
 
                 Text(subtitle)
                     .font(.subheadline)
-                    .foregroundColor(.gray)
-
-                content()
+                    .themedDetail()
+                    .lineLimit(2)
+                    .truncationMode(.middle)
             }
-            .padding(24)
-            .overlayCardBackground()
-            .padding(.horizontal, 20)
-            .padding(.top, 60)
+            .multilineTextAlignment(.center)
+
+            content()
         }
+        .padding(20)
+        .frame(maxWidth: 360)
+        .background(fill, in: shape)
+        .overlay { shape.strokeBorder(.primary.opacity(0.15)) }
+        .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
     }
 }
 
-/// Password prompt section for the card's content slot: explanatory
-/// prompt, focused secure field, optional "Save Password" toggle, and a
-/// Connect button. Owns the typed password locally and hands it (plus the
-/// toggle value, always true when the toggle is hidden) to `onSubmit`.
+/// Password prompt section for the card's content slot: optional
+/// explanatory prompt, focused secure field, optional "Save Password" toggle,
+/// and Close / Connect buttons. Owns the typed password locally and hands it
+/// (plus the toggle value, always true when the toggle is hidden) to `onSubmit`.
 struct ReconnectPasswordSection: View {
-    let prompt: String
+    var prompt: String?
     var showsSaveToggle: Bool = false
     let onSubmit: (String, Bool) -> Void
+    let onClose: () -> Void
 
     @State private var password: String = ""
     @State private var savePassword = true
     @FocusState private var passwordFieldFocused: Bool
+    @Environment(\.sheetThemeColors) private var theme
+    @Environment(\.themeLabels) private var labels
 
     var body: some View {
         VStack(spacing: 16) {
-            Text(prompt)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+            if let prompt {
+                Text(prompt)
+                    .font(.subheadline)
+                    .themedForeground(.primary)
+                    .multilineTextAlignment(.center)
+            }
 
-            SecureField("Password", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 280)
-                .focused($passwordFieldFocused)
-                .onSubmit(submit)
+            passwordField
 
             if showsSaveToggle {
                 Toggle("Save Password", isOn: $savePassword)
-                    .frame(maxWidth: 280)
             }
 
-            Button(action: submit) {
-                Label("Connect", systemImage: "arrow.right.circle.fill")
-                    .frame(minWidth: 120)
+            HStack(spacing: 12) {
+                Button(role: .cancel, action: onClose) {
+                    Text("Close Pane").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                Button(action: submit) {
+                    Text("Connect").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(password.isEmpty)
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(password.isEmpty)
+            .controlSize(.large)
         }
         .onAppear {
             passwordFieldFocused = true
         }
+    }
+
+    private var passwordField: some View {
+        let fill = theme?.rowBackground ?? Color(.tertiarySystemBackground)
+        let ink = labels?.adding(fill)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return SecureField("Password", text: $password,
+                           prompt: Text("Password").foregroundStyle(ink?.secondary ?? Color(.secondaryLabel)))
+            .textFieldStyle(.plain)
+            .textContentType(.password)
+            .submitLabel(.go)
+            .foregroundStyle(ink?.primary ?? .primary)
+            .focused($passwordFieldFocused)
+            .onSubmit(submit)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(fill, in: shape)
+            .overlay {
+                shape.strokeBorder(passwordFieldFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.25)))
+            }
+            .contentShape(shape)
+            .onTapGesture { passwordFieldFocused = true }
     }
 
     private func submit() {
