@@ -74,8 +74,15 @@ final class PaneImageGallery: UINavigationController {
         grid = PaneImageGrid(previews: previews) { [weak self] in self?.show($0) }
         viewControllers = [grid] + (start.map { [PaneImagePager(previews: previews, start: $0, isEntrance: true)] } ?? [])
         overrideUserInterfaceStyle = ThemeManager.shared.currentThemeInfo?.isLight == true ? .light : .dark
+        // `.fullScreen` takes MainView out of the window, and on Mac its `onDisappear`
+        // closes every tab.
+        #if targetEnvironment(macCatalyst)
+        let wide = UIModalPresentationStyle.overFullScreen
+        #else
+        let wide = UIModalPresentationStyle.fullScreen
+        #endif
         // A sheet swipes down to close, where the Close button is a reach.
-        modalPresentationStyle = window.traitCollection.horizontalSizeClass == .compact ? .pageSheet : .fullScreen
+        modalPresentationStyle = window.traitCollection.horizontalSizeClass == .compact ? .pageSheet : wide
         Self.showing.add(self)
     }
 
@@ -89,8 +96,8 @@ final class PaneImageGallery: UINavigationController {
     /// Back from an image, the grid is where that one is.
     func reveal(_ id: UUID) { grid.reveal(id) }
 
-    /// The menu item and its shortcut, which opened it. Full screen, the pane they
-    /// would otherwise reach is out of the window.
+    /// The menu item and its shortcut, which opened it. Full screen on iPad,
+    /// the pane they would otherwise reach is out of the window.
     @objc func menuToggleImageGallery(_ sender: Any?) { close() }
 
     /// By way of its presenter, so that a share sheet on top goes too.
