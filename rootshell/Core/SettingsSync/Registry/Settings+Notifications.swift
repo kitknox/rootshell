@@ -213,6 +213,20 @@ nonisolated extension Settings {
             configKey: "clipboard-manager-retention",
             title: String(localized: "Keep Clipboard History", comment: "Setting title"))
 
-        static let all: [AnySettingDefinition] = [managerEnabled.erased, requireBiometric.erased, retention.erased]
+        /// `user@host:port` targets whose programs may read the clipboard
+        /// (OSC 52 / kitty) without asking. Device-only: an approval made on
+        /// one device must not apply on another.
+        static let programReadApprovedHosts = SettingKey(
+            "clipboardProgramReadApprovedHosts", default: [String](), group: .clipboard, policy: .deviceOnly,
+            title: String(localized: "Hosts Allowed to Read the Clipboard", comment: "Setting title"))
+        /// Programs on every host may read the clipboard without asking.
+        static let programReadAllowAllHosts = SettingKey(
+            "clipboardProgramReadAllowAllHosts", default: false, group: .clipboard, policy: .deviceOnly,
+            title: String(localized: "Allow All Hosts to Read the Clipboard", comment: "Setting title"))
+
+        static let all: [AnySettingDefinition] = [
+            managerEnabled.erased, requireBiometric.erased, retention.erased,
+            programReadApprovedHosts.erased, programReadAllowAllHosts.erased,
+        ]
     }
 }

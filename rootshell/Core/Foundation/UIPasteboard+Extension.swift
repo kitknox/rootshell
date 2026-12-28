@@ -90,6 +90,20 @@ extension UIPasteboard {
         }
     }
 
+    /// Whether the pasteboard may serve `mime`, from declared types only, so
+    /// the check never triggers the paste-permission prompt.
+    func mayHaveGhosttyData(forMime mime: String) -> Bool {
+        switch mime {
+        case "text/plain":
+            return hasPasteableContentWithoutPrompt
+        case "text/uri-list":
+            return hasURLs
+        default:
+            guard let type = UTType(mimeType: mime) else { return false }
+            return contains(pasteboardTypes: [type.identifier])
+        }
+    }
+
     /// The MIME types available on the pasteboard, from declared types only so
     /// listing never reads contents.
     func ghosttyAvailableMimes() -> [String] {
