@@ -540,24 +540,31 @@ private struct TransferExecutor {
                     job.recordError(path: path, message: FileTransferLogic.ItemTypeChanged(name: name).localizedDescription)
                     continue
                 }
-                if replace {
-                    do {
-                        try await destinationFS.removeRecursively(target, isDirectory: replaceTargetIsDirectory)
-                        replace = false
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        job.recordError(path: target, message: error.localizedDescription)
-                        continue
-                    }
-                }
+                let renamed: Bool
                 do {
-                    try await sourceFS.rename(path, to: target, isDirectory: resolvedSourceIsDirectory)
+                    if replace, !sourceFS.foldersAreImplicit {
+                        renamed = try await FileTreeCopier.renameReplacing(path, to: target, on: sourceFS, targetIsDirectory: replaceTargetIsDirectory)
+                    } else {
+                        if replace {
+                            // Setting an S3 folder aside would copy it all, so check that the copy
+                            // below could stand in for the rename before clearing the target.
+                            _ = try await FileTreeCopier.expand(path, into: target, fs: sourceFS, isDirectory: resolvedSourceIsDirectory)
+                            try await destinationFS.removeRecursively(target, isDirectory: replaceTargetIsDirectory)
+                            replace = false
+                        }
+                        renamed = (try? await sourceFS.rename(path, to: target, isDirectory: resolvedSourceIsDirectory)) != nil
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    job.recordError(path: target, message: error.localizedDescription)
+                    continue
+                }
+                if renamed {
                     roots.append(Root(source: path, sourceIsDirectory: resolvedSourceIsDirectory, destination: target, replaceExisting: false, replaceIsDirectory: nil, items: [], renamed: true))
                     continue
-                } catch {
-                    // Cross-device or unsupported rename: fall through to copy + delete.
                 }
+                // Cross-device or unsupported rename: fall through to copy + delete.
             }
 
             let root = Root(

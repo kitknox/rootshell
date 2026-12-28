@@ -633,43 +633,13 @@ final class SCPTransfer {
         SFTPOperations.containsGlob(path)
     }
 
-    /// Expand glob patterns on remote path
+    /// Expand glob patterns on remote path (its `~` already expanded)
     private func expandRemoteGlob(sftp: SFTPClient, pattern: String) async throws -> [String] {
-        let (rawDirectory, filePattern) = splitPathPattern(pattern)
-
-        // Expand tilde in directory path before listing
-        let directory = try await expandRemotePath(sftp: sftp, path: rawDirectory)
-
-        Self.logger.info("Expanding glob: dir=\(directory) pattern=\(filePattern)")
-
-        let nameMessages: [SFTPMessage.Name]
         do {
-            nameMessages = try await sftp.listDirectory(atPath: directory)
+            return try await SFTPOperations.expandRemoteGlob(sftp: sftp, pattern: pattern, escapeAware: false)
         } catch {
             throw SCPError.remoteGlobFailed(pattern: pattern)
         }
-
-        var matchingPaths: [String] = []
-        for nameMessage in nameMessages {
-            for component in nameMessage.components {
-                let filename = component.filename
-                guard FileTransferLogic.isSingleComponent(filename) else { continue }
-                if SFTPOperations.matchesGlob(filename, pattern: filePattern) {
-                    matchingPaths.append(joinRemotePath(directory, filename))
-                }
-            }
-        }
-
-        Self.logger.info("Glob expansion found \(matchingPaths.count) matches")
-        return matchingPaths
-    }
-
-    private func splitPathPattern(_ path: String) -> (directory: String, pattern: String) {
-        SFTPOperations.splitGlobPattern(path)
-    }
-
-    private func matchesGlob(_ name: String, pattern: String) -> Bool {
-        SFTPOperations.matchesGlob(name, pattern: pattern)
     }
 
     // MARK: - Path Utilities

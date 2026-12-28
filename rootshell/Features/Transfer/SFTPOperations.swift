@@ -162,10 +162,17 @@ enum SFTPOperations {
     /// so a transfer never reports success with entries missing.
     static func enumerateRemoteDirectory(
         sftp: SFTPClient,
-        path: String
+        path: String,
+        depth: Int = 0
     ) async throws -> [(path: String, size: UInt64)] {
+        guard depth < FileTransferLogic.maxFolderDepth else { throw FileTransferLogic.FolderTooDeep(path: path) }
         var results: [(String, UInt64)] = []
-        let nameMessages = try await sftp.listDirectory(atPath: path)
+        let nameMessages: [SFTPMessage.Name]
+        do {
+            nameMessages = try await sftp.listDirectory(atPath: path)
+        } catch Citadel.SFTPError.directoryListingTooLarge {
+            throw SFTPError.from(sftpError: Citadel.SFTPError.directoryListingTooLarge, path: path)
+        }
 
         for nameMessage in nameMessages {
             for component in nameMessage.components {
@@ -180,7 +187,7 @@ enum SFTPOperations {
                 }
 
                 if isDirectory(attrs) {
-                    let subResults = try await enumerateRemoteDirectory(sftp: sftp, path: fullPath)
+                    let subResults = try await enumerateRemoteDirectory(sftp: sftp, path: fullPath, depth: depth + 1)
                     results.append(contentsOf: subResults)
                 } else {
                     results.append((fullPath, attrs.size ?? 0))
@@ -431,11 +438,12 @@ enum SFTPOperations {
         }
     }
 
-    /// Expand a remote glob pattern into matching full paths.
+    /// Expand a remote glob pattern into matching full paths. Dotfiles match only
+    /// a pattern that starts with a dot. `escapeAware` as in `matchesGlob`.
     static func expandRemoteGlob(
         sftp: SFTPClient,
         pattern: String,
-        cwd: String
+        escapeAware: Bool = true
     ) async throws -> [String] {
         let (directory, filePattern) = splitGlobPattern(pattern)
         let includeDotfiles = filePattern.hasPrefix(".")
@@ -453,8 +461,7 @@ enum SFTPOperations {
                 let filename = component.filename
                 guard FileTransferLogic.isSingleComponent(filename) else { continue }
                 if !includeDotfiles && filename.hasPrefix(".") { continue }
-                // SFTP-only path; its patterns use the canonical (escape-aware) form.
-                if matchesGlob(filename, pattern: filePattern, escapeAware: true) {
+                if matchesGlob(filename, pattern: filePattern, escapeAware: escapeAware) {
                     matchingPaths.append(joinPath(directory, filename))
                 }
             }

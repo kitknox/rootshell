@@ -104,6 +104,9 @@ nonisolated enum SFTPError: LocalizedError {
         if case Citadel.SFTPError.connectionClosed = sftpError {
             return .notConnected
         }
+        if case Citadel.SFTPError.directoryListingTooLarge = sftpError {
+            return .transferFailed(file: path, reason: "The folder has too many entries to list")
+        }
 
         if let posix = sftpError as? POSIXError {
             switch posix.code {
@@ -1873,7 +1876,7 @@ Available commands:
 
     private func expandRemoteGlob(pattern: String) async throws -> [String] {
         guard let sftp = sftpClient else { throw SFTPError.notConnected }
-        return try await SFTPOperations.expandRemoteGlob(sftp: sftp, pattern: pattern, cwd: remoteWorkingDirectory)
+        return try await SFTPOperations.expandRemoteGlob(sftp: sftp, pattern: pattern)
     }
 
     /// Expand a local glob pattern into matching full paths

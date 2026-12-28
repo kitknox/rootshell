@@ -65,7 +65,8 @@ enum FileTreeCopier {
         return items
     }
 
-    private static func walk(_ directory: String, into target: String, fs: FileSystemEndpoint, rootID: UUID?, items: inout [Item]) async throws {
+    private static func walk(_ directory: String, into target: String, fs: FileSystemEndpoint, rootID: UUID?, depth: Int = 0, items: inout [Item]) async throws {
+        guard depth < FileTransferLogic.maxFolderDepth else { throw FileTransferLogic.FolderTooDeep(path: directory) }
         // Strict: a move deletes the source tree afterwards, so nothing may be skipped.
         for entry in try await fs.list(directory, strict: true) {
             try Task.checkCancellation()
@@ -82,7 +83,7 @@ enum FileTreeCopier {
                 items.append(Item(kind: .symlink(target: linkTarget), source: entry.path, destination: destination, size: 0, mode: nil, modified: nil, rootID: rootID))
             } else if entry.isDirectory {
                 items.append(Item(kind: .directory, source: entry.path, destination: destination, size: 0, mode: entry.permissions, modified: entry.modifiedDate, rootID: rootID))
-                try await walk(entry.path, into: destination, fs: fs, rootID: rootID, items: &items)
+                try await walk(entry.path, into: destination, fs: fs, rootID: rootID, depth: depth + 1, items: &items)
             } else {
                 items.append(Item(kind: .file, source: entry.path, destination: destination, size: entry.size, mode: entry.permissions, modified: entry.modifiedDate, rootID: rootID))
             }
@@ -124,16 +125,50 @@ enum FileTreeCopier {
         }
     }
 
-    /// Copies a whole tree, stopping at the first failure.
+    /// Renames `path` over `target`, keeping the old target beside it until the rename lands,
+    /// so a rename the server refuses leaves both items in place. False means copy instead.
+    static func renameReplacing(
+        _ path: String,
+        to target: String,
+        on fs: FileSystemEndpoint,
+        targetIsDirectory: Bool?
+    ) async throws -> Bool {
+        let current = try await fs.info(target, followLinks: false)
+        if let targetIsDirectory, !current.isSymlink, current.isDirectory != targetIsDirectory {
+            throw FileTransferLogic.ItemTypeChanged(name: FileTransferLogic.lastComponent(of: target))
+        }
+        let backup = FileTransferLogic.join(FileTransferLogic.parent(of: target), ".rootshell-replaced-\(UUID().uuidString)")
+        // Unstructured so a cancelled job can't stop the swap halfway.
+        return try await Task {
+            guard (try? await fs.rename(target, to: backup)) != nil else { return false }
+            guard (try? await fs.rename(path, to: target)) != nil else {
+                do {
+                    try await fs.rename(backup, to: target)
+                } catch {
+                    throw FileTransferLogic.ReplacedItemMoved(name: FileTransferLogic.lastComponent(of: target), backup: backup)
+                }
+                return false
+            }
+            try? await fs.removeRecursively(backup)
+            return true
+        }.value
+    }
+
+    /// Copies a whole tree, stopping at the first failure. `replacing` clears the target,
+    /// but only after the source has been listed in full.
     static func copyTree(
         _ path: String,
         to target: String,
         from source: FileSystemEndpoint,
         to destination: FileSystemEndpoint,
         preserveAttributes: Bool = false,
+        replacing: Bool = false,
         onBytes: @escaping @MainActor (Int64) -> Void = { _ in }
     ) async throws {
         let items = try await expand(path, into: target, fs: source)
+        if replacing, try await destination.infoIfExists(target, followLinks: false) != nil {
+            try await destination.removeRecursively(target)
+        }
         try await copyItems(items, from: source, to: destination, preserveAttributes: preserveAttributes, onBytes: onBytes) { _, error in
             if let error { throw error }
         }

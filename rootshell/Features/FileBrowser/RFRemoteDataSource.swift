@@ -187,9 +187,8 @@ final class RFRemoteDataSource: RFDataSource {
         // could corrupt the original if the copy fails midway.
         if sourcePath == destPath { return }
         let fs = try fileSystem
-        if force, try await fs.infoIfExists(destPath, followLinks: false) != nil { try await fs.removeRecursively(destPath) }
         // Bytes stream through the app, except where storage can copy on the server.
-        try await FileTreeCopier.copyTree(sourcePath, to: destPath, from: fs, to: fs)
+        try await FileTreeCopier.copyTree(sourcePath, to: destPath, from: fs, to: fs, replacing: force)
     }
 
     func moveFile(sourcePath: String, destPath: String, force: Bool) async throws {

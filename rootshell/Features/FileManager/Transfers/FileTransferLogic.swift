@@ -38,6 +38,35 @@ nonisolated enum FileTransferLogic {
         }
     }
 
+    /// How deep a recursive copy goes (OpenSSH's MAX_DIR_DEPTH), so a server can't list
+    /// folders inside folders forever.
+    static let maxFolderDepth = 64
+
+    /// A folder nested past `maxFolderDepth`. Thrown, never skipped: a move deletes its source.
+    struct FolderTooDeep: LocalizedError {
+        let path: String
+
+        var errorDescription: String? {
+            String(
+                localized: "“\(path)” is nested too deeply to copy.",
+                comment: "File transfer error; argument is a folder path"
+            )
+        }
+    }
+
+    /// A failed replace couldn't put the old item back; it is safe under another name.
+    struct ReplacedItemMoved: LocalizedError {
+        let name: String
+        let backup: String
+
+        var errorDescription: String? {
+            String(
+                localized: "“\(name)” couldn't be replaced. The original is now at “\(backup)”.",
+                comment: "File transfer error; arguments are a file name and the path the original was moved to"
+            )
+        }
+    }
+
     /// The source item switched between file and folder after the pane listed it.
     struct ItemTypeChanged: LocalizedError, Equatable, Sendable {
         let name: String
