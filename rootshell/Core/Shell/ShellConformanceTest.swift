@@ -993,6 +993,49 @@ nonisolated enum ShellConformanceTest {
              expect: .exact("it's $(echo ran)\nit's $(echo ran)\nit's $(echo ran) -h\n^'HEAD' \n"),
              expectedExit: 0,
              tier: .external),
+        // The commands run in the pane's own directory, so every path is absolute.
+        Case(id: "git-symlink.deletes-stay-inside",
+             script: #"""
+             r="$SHELLTEST_TMP/src"
+             out="$SHELLTEST_TMP/out"
+             mkdir "$out"
+             git init -b main "$r" >/dev/null
+             git -C "$r" config user.name shelltest
+             git -C "$r" config user.email shelltest@example.invalid
+             ln -s ../out "$r/dir"
+             echo 1 >"$r/x"
+             git -C "$r" add .
+             git -C "$r" commit -m base >/dev/null
+             git -C "$r" switch -c side >/dev/null 2>&1
+             rm "$r/dir"
+             mkdir "$r/dir"
+             echo new >"$r/dir/f"
+             echo 2 >"$r/x"
+             git -C "$r" add -A
+             git -C "$r" commit -m side >/dev/null
+             git -C "$r" switch main >/dev/null 2>&1
+             echo 3 >"$r/x"
+             git -C "$r" commit -a -m main >/dev/null
+             echo keep >"$out/f"
+             for how in --abort --skip; do
+               git -C "$r" cherry-pick side >/dev/null 2>&1
+               picked=$?
+               git -C "$r" cherry-pick "$how" >/dev/null 2>&1
+               echo "$how $picked $? $(cat "$out/f" 2>&1)"
+             done
+             git -C "$r" switch side >/dev/null 2>&1
+             rm "$r/dir/f"
+             rmdir "$r/dir"
+             ln -s ../out "$r/dir"
+             git -C "$r" rm -f dir/f >/dev/null 2>&1
+             echo "rm $? $(cat "$out/f" 2>&1) [$(git -C "$r" ls-files dir)]"
+             git -C "$r" reset >/dev/null 2>&1
+             git -C "$r" switch --orphan fresh >/dev/null 2>&1
+             echo "orphan $? $(cat "$out/f" 2>&1) [$(git -C "$r" ls-files)]"
+             """#,
+             expect: .exact("--abort 1 0 keep\n--skip 1 0 keep\nrm 0 keep []\norphan 0 keep []\n"),
+             expectedExit: 0,
+             tier: .external),
         Case(id: "git-pipeline.clone-stdout-clean",
              script: "d=$(mktemp -d); git init \"$d/src\" >/dev/null; git -C \"$d/src\" config user.name shelltest; git -C \"$d/src\" config user.email shelltest@example.invalid; echo seed >\"$d/src/seed\"; git -C \"$d/src\" add seed; git -C \"$d/src\" commit -m seed >/dev/null; n=$(git clone --progress \"$d/src\" \"$d/dst\" | wc -c); rm -rf \"$d\"; echo \"$n\"",
              expect: .exact("0\n"),

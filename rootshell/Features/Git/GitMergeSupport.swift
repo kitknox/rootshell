@@ -263,7 +263,7 @@ enum GitMergeSupport {
                     if git_tree_entry_bypath(&entry, targetTree, path) == 0 {
                         git_tree_entry_free(entry)
                     } else {
-                        unlink(workdir + path)
+                        _ = try GitPathspec.removeTrackedFile(path, workdir: workdir)
                     }
                 }
             }

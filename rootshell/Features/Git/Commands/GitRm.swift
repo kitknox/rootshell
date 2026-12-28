@@ -103,29 +103,20 @@ enum GitRm: GitWorkingDirectorySubcommand {
         }
 
         let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
-        let manager = FileManager.default
         // The shell's own directory stays even when it ends up empty.
         let shellPath = GitPathspec.prefix(repo: repo, workingDirectory: workingDirectory).joined(separator: "/")
         for path in targets {
             if !quiet { output("rm '\(path)'\r\n") }
             guard !dryRun else { continue }
+            let isSubmodule = git_index_get_bypath(index, path, 0)?.pointee.mode == UInt32(GIT_FILEMODE_COMMIT.rawValue)
             try lg2Check(git_index_remove_bypath(index, path), "unable to remove '\(path)' from index")
             guard !cached, !workdir.isEmpty else { continue }
-            let full = workdir + path
-            if (try? manager.attributesOfItem(atPath: full)) != nil {
-                do {
-                    try manager.removeItem(atPath: full)
-                } catch {
-                    throw GitError.invalidArguments("git rm: '\(path)': \(error.localizedDescription)")
-                }
+            if isSubmodule {
+                try GitPathspec.removeSubmodule(path, workdir: workdir)
+            } else if try !GitPathspec.removeTrackedFile(path, workdir: workdir) {
+                throw GitError.invalidArguments("git rm: '\(path)': Is a directory")
             }
-            // Drop directories the removal left empty, as git does.
-            var parent = (path as NSString).deletingLastPathComponent
-            while !parent.isEmpty, shellPath != parent, !shellPath.hasPrefix(parent + "/"),
-                  (try? manager.contentsOfDirectory(atPath: workdir + parent))?.isEmpty == true {
-                try? manager.removeItem(atPath: workdir + parent)
-                parent = (parent as NSString).deletingLastPathComponent
-            }
+            GitPathspec.removeEmptyParents(of: path, workdir: workdir, keeping: shellPath)
         }
         if !dryRun {
             try lg2Check(git_index_write(index), "failed to write index")

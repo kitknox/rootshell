@@ -241,16 +241,11 @@ enum GitHeadSwitch {
         try lg2Check(git_repository_index(&index, repo), "failed to open index")
         defer { git_index_free(index) }
         let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
-        let manager = FileManager.default
         for position in 0..<git_index_entrycount(index) {
             guard !workdir.isEmpty, let raw = git_index_get_byindex(index, position)?.pointee.path else { continue }
             let path = String(cString: raw)
-            try? manager.removeItem(atPath: workdir + path)
-            var parent = (path as NSString).deletingLastPathComponent
-            while !parent.isEmpty, (try? manager.contentsOfDirectory(atPath: workdir + parent))?.isEmpty == true {
-                try? manager.removeItem(atPath: workdir + parent)
-                parent = (parent as NSString).deletingLastPathComponent
-            }
+            _ = try GitPathspec.removeTrackedFile(path, workdir: workdir)
+            GitPathspec.removeEmptyParents(of: path, workdir: workdir)
         }
         try lg2Check(git_index_clear(index), "failed to clear index")
         try lg2Check(git_index_write(index), "failed to write index")

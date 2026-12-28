@@ -23,6 +23,89 @@ enum GitPathspec {
         return try? handle.readToEnd() ?? Data()
     }
 
+    // MARK: - Removing tracked files
+
+    /// Runs `body` with the open directory that holds a tracked path and the
+    /// path's last component. Returns nil when that directory is missing or
+    /// behind a symlink: a file there is not the tracked one and may be
+    /// outside the working tree. Removals go through the open directory, so a
+    /// symlink swapped in later cannot redirect them.
+    private static func withParentDirectory<T>(of path: String, workdir: String,
+                                               _ body: (Int32, String) throws -> T) throws -> T? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard let name = parts.last, !parts.contains(where: { ["", ".", ".."].contains($0) }) else { return nil }
+        // The working tree itself may be reached through symlinks, nothing below it.
+        let root = open(workdir, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard root >= 0 else { throw removalError(path) }
+        defer { close(root) }
+        let parent = parts.count == 1 ? "." : parts.dropLast().joined(separator: "/")
+        let directory = openat(root, parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard directory >= 0 else {
+            let code = errno
+            if [ENOENT, ENOTDIR, ELOOP].contains(code) { return nil }
+            throw removalError(path, code)
+        }
+        defer { close(directory) }
+        return try body(directory, name)
+    }
+
+    private static func removalError(_ path: String, _ code: Int32 = errno) -> GitError {
+        .invalidArguments("unable to remove '\(path)': \(String(cString: strerror(code)))")
+    }
+
+    /// Unlinks `name`. Returns false when it is a directory, which stays.
+    private static func unlinkFile(_ directory: Int32, _ name: String, path: String) throws -> Bool {
+        guard unlinkat(directory, name, 0) != 0 else { return true }
+        let code = errno
+        if code == ENOENT { return true }
+        var info = stat()
+        if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR { return false }
+        throw removalError(path, code)
+    }
+
+    /// Deletes a tracked file, if it is there. Returns false when a directory
+    /// has taken its place, which is left alone.
+    static func removeTrackedFile(_ path: String, workdir: String) throws -> Bool {
+        try withParentDirectory(of: path, workdir: workdir) { try unlinkFile($0, $1, path: path) } ?? true
+    }
+
+    /// Deletes a submodule's directory and everything in it.
+    static func removeSubmodule(_ path: String, workdir: String) throws {
+        func remove(_ directory: Int32, _ name: String) throws {
+            guard try !unlinkFile(directory, name, path: path) else { return }
+            let child = openat(directory, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard child >= 0 else { throw removalError(path) }
+            guard let stream = fdopendir(child) else {
+                let code = errno
+                close(child)
+                throw removalError(path, code)
+            }
+            defer { closedir(stream) }
+            // Listed first: removing entries while reading can skip some.
+            var names: [String] = []
+            while let entry = readdir(stream) {
+                let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
+                }
+                if name != ".", name != ".." { names.append(name) }
+            }
+            for name in names { try remove(child, name) }
+            guard unlinkat(directory, name, AT_REMOVEDIR) == 0 else { throw removalError(path) }
+        }
+        _ = try withParentDirectory(of: path, workdir: workdir) { try remove($0, $1) }
+    }
+
+    /// Deletes the directories above a removed path that are now empty, as git
+    /// does, but never `kept` or a directory above it. Failing to is harmless.
+    static func removeEmptyParents(of path: String, workdir: String, keeping kept: String = "") {
+        var parent = (path as NSString).deletingLastPathComponent
+        while !parent.isEmpty, parent != kept, !kept.hasPrefix(parent + "/"),
+              // Fails on a symlink and on a directory that still holds something.
+              (try? withParentDirectory(of: parent, workdir: workdir) { unlinkat($0, $1, AT_REMOVEDIR) == 0 }) == true {
+            parent = (parent as NSString).deletingLastPathComponent
+        }
+    }
+
     private static func roots(repo: OpaquePointer, workingDirectory: String?) throws -> (base: [String], cwd: [String]) {
         guard let workdir = git_repository_workdir(repo) else {
             throw GitError.invalidArguments("this operation must be run in a work tree")
