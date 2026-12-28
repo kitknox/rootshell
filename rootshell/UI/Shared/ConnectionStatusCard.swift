@@ -49,6 +49,7 @@ struct ConnectionStatusCard: View {
     var message: String? = nil
     var quickAction: QuickAction? = nil
     var compact = false
+    var narrow = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -89,7 +90,7 @@ struct ConnectionStatusCard: View {
                 .padding(.top, 18)
             }
         }
-        .padding(.horizontal, compact ? 16 : 20)
+        .padding(.horizontal, narrow ? 12 : (compact ? 16 : 20))
         .padding(.top, compact ? 14 : 18)
         .padding(.bottom, compact ? 12 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,9 +100,9 @@ struct ConnectionStatusCard: View {
     // MARK: - Identity
 
     private var identity: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: narrow ? 4 : 14) {
             HStack(spacing: 14) {
-                if !dynamicTypeSize.isAccessibilitySize { markTile }
+                if !narrow && !dynamicTypeSize.isAccessibilitySize { markTile }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
@@ -113,7 +114,7 @@ struct ConnectionStatusCard: View {
                         Text(subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                            .lineLimit(narrow ? nil : 2)
                     }
                 }
             }
@@ -241,7 +242,7 @@ struct ConnectionStatusCard: View {
     }
 
     private var specStrip: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let layout = narrow || dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         return layout {

@@ -20,6 +20,8 @@ nonisolated struct ForegroundProgram: Equatable, Sendable {
         case tmux
         /// herdr's `PaneInfo.foreground_process`.
         case herdr
+        /// herdr-core's per-terminal foreground process.
+        case herdrCore
         /// A Rex terminal block's `process_changed` event.
         case rex
         /// The shell's own OSC 7501 reports (`ShellProgramReports`).

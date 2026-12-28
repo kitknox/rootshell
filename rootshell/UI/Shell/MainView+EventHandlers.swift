@@ -104,6 +104,48 @@ extension MainView {
         }
     }
 
+    /// Register after setupNotificationObservers drains any previous tokens.
+    func setupTabTransferObservers() {
+        let tabTransferObserver = NotificationCenter.default.addObserver(
+            forName: .tabTransferEmptiedWindow,
+            object: nil,
+            queue: .main
+        ) { notification in
+            guard let emptiedWindowId = notification.userInfo?["windowId"] as? String,
+                  emptiedWindowId == windowId else { return }
+            windowClosingAfterTabTransfer = true
+            showConnectionSidebar = false
+            showingTabSwitcher = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                if terminals.isEmpty {
+                    windowClosingAfterTabTransfer = false
+                }
+            }
+        }
+        observerBag.track(tabTransferObserver)
+
+        let tabTransferDragObserver = NotificationCenter.default.addObserver(
+            forName: .tabTransferDragStateChanged,
+            object: nil,
+            queue: .main
+        ) { _ in
+            // Delivered on .main, so MainActor access is safe here.
+            MainActor.assumeIsolated {
+                tabTransferDropOverlayVisible = TabTransferCoordinator.shared.canAcceptActiveDrag(in: windowId)
+                // Apply server changes held during hover once a drop commits
+                // its intent, or an abandoned drag expires without committing.
+                for controller in HerdrController.all where controller.hostWindowId == windowId && controller.tabOrderDeferredForDrag {
+                    controller.reorderTabs()
+                }
+                for controller in HerdrCoreController.all where controller.hostWindowId == windowId && controller.tabOrderDeferredForDrag {
+                    controller.orderTabs()
+                }
+            }
+        }
+        observerBag.track(tabTransferDragObserver)
+    }
+
     func handleOnAppear() {
         LaunchSignposts.event("mainView.onAppear.\(windowId)")
         // Before any pane connects: remote screen panes find their window's
@@ -161,42 +203,6 @@ extension MainView {
         TextAvoidanceFocus.install(windowId: windowId) { [weak tabsModel] in
             tabsModel?.selectedTab?.focusedTerminal
         }
-
-        let tabTransferObserver = NotificationCenter.default.addObserver(
-            forName: .tabTransferEmptiedWindow,
-            object: nil,
-            queue: .main
-        ) { notification in
-            guard let emptiedWindowId = notification.userInfo?["windowId"] as? String,
-                  emptiedWindowId == windowId else { return }
-            windowClosingAfterTabTransfer = true
-            showConnectionSidebar = false
-            showingTabSwitcher = false
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                if terminals.isEmpty {
-                    windowClosingAfterTabTransfer = false
-                }
-            }
-        }
-        observerBag.track(tabTransferObserver)
-
-        let tabTransferDragObserver = NotificationCenter.default.addObserver(
-            forName: .tabTransferDragStateChanged,
-            object: nil,
-            queue: .main
-        ) { _ in
-            // Delivered on .main, so MainActor access is safe here.
-            MainActor.assumeIsolated {
-                tabTransferDropOverlayVisible = TabTransferCoordinator.shared.canAcceptActiveDrag(in: windowId)
-                // Apply server changes held during hover once a drop commits
-                // its intent, or an abandoned drag expires without committing.
-                for controller in HerdrController.all where controller.hostWindowId == windowId && controller.tabOrderDeferredForDrag {
-                    controller.reorderTabs()
-                }
-            }
-        }
-        observerBag.track(tabTransferDragObserver)
 
 #if STANDALONE && targetEnvironment(macCatalyst)
         if windowId == "visor" {

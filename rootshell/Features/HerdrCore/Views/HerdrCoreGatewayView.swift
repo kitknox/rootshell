@@ -5,160 +5,166 @@ import SwiftUI
 /// Covers the gateway pane with the core's terminal list. Opening a row
 /// attaches it as a tab; the program keeps running when the tab closes.
 struct HerdrCoreGatewayView: View {
-    let controller: HerdrCoreController
-
-    @Setting(Settings.Theme.themedUI) private var themedUIEnabled
-    @Environment(\.colorScheme) private var systemColorScheme
-    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 40
-    /// The terminal and the core it belonged to when Kill was chosen.
-    @State private var pendingKill: HerdrCore.Terminal?
-    @State private var pendingKillCore: String?
+    @Bindable var controller: HerdrCoreController
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static let installCommand = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh"
 
     var body: some View {
-        let theme = themedUIEnabled
-            ? HerdrTheme.resolve(tabID: controller.gateway?.containingTabID, windowID: controller.hostWindowId)
-            : .none
-        content(theme: theme)
-            .transaction { $0.animation = nil }
-            .background((theme.translucentBackground ?? theme.themeColors?.background ?? Color(uiColor: .systemBackground))
-                .opacity(TransparencyManager.shared.terminalSurfaceOpacity))
-            .environment(\.sheetThemeColors, theme.themeColors)
-            .tint(theme.accentColor)
-            .environment(\.colorScheme, theme.colorScheme ?? systemColorScheme)
-            .confirmationDialog(
-                pendingKill.map { String(localized: "Kill \($0.displayName)?") } ?? "",
-                isPresented: Binding(get: { pendingKill != nil }, set: { if !$0 { pendingKill = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("Kill Terminal", role: .destructive) {
-                    if let terminal = pendingKill { controller.kill(terminal.address, core: pendingKillCore) }
-                    pendingKill = nil
-                }
-                Button("Cancel", role: .cancel) { pendingKill = nil }
-            } message: {
-                Text("The program is hung up and ends. Detaching keeps it running instead.")
+        GatewayLayout(controller: controller) { compact in
+            connectionCard(compact: compact)
+        } content: { accent in
+            if controller.isActive {
+                terminalList(accent: accent)
+            } else if showsInstallCommand {
+                GatewayGroup { installSection }
+            } else if let error = controller.lastActionError {
+                GatewayActionError(message: error) { controller.lastActionError = nil }
             }
-            #if targetEnvironment(macCatalyst)
-            .catalystCursorRegion()
-            #endif
+        } options: {
+            if controller.isActive {
+                GatewayOptions {
+                    Toggle("Show Finished", isOn: $controller.showFinished)
+                }
+            }
+        }
+        .herdrCoreTabDialogs(coordinator: controller.gatewayDialogs)
     }
 
-    private func content(theme: ResolvedSheetTheme) -> some View {
-        GeometryReader { geometry in
-            let isCompact = geometry.size.width < 500
-            ScrollView {
-                VStack(spacing: isCompact ? 16 : 24) {
-                    header
-                    switch controller.phase {
-                    case .missing:
-                        installSection(theme: theme, headline: String(localized: "herdr-core is not installed on this host"))
-                    case .needsUpdate(let message):
-                        installSection(theme: theme, headline: message)
-                    default:
-                        terminalList(theme: theme)
-                    }
-                    if let error = controller.lastActionError {
-                        Text(error)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                    actions
-                }
-                .frame(maxWidth: 680)
-                .padding(isCompact ? 16 : 32)
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: geometry.size.height, alignment: .center)
-            }
-            .scrollBounceBehavior(.basedOnSize)
+    private var showsInstallCommand: Bool {
+        switch controller.phase {
+        case .missing, .needsUpdate: true
+        default: false
         }
     }
 
-    private var header: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "server.rack")
-                .font(.system(size: iconSize))
-                .foregroundStyle(.secondary)
-            Text(controller.coreName ?? "herdr-core")
-                .font(.title.weight(.semibold))
-                .textSelection(.enabled)
-            switch controller.phase {
-            case .connecting:
-                ProgressView("Connecting to herdr-core…")
-            case .reconnecting(let reason):
-                ProgressView("Reconnecting to herdr-core…")
-                Text(reason)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            case .connected:
-                if let version = controller.coreVersion {
-                    Text("herdr-core \(version)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            case .missing, .needsUpdate:
-                EmptyView()
-            }
+    private var status: (GatewayConnectionCard.Status, String?) {
+        switch controller.phase {
+        case .connecting: (.connecting, nil)
+        case .connected: (.connected, nil)
+        case .reconnecting(let reason): (.reconnecting, reason)
+        case .needsUpdate(let reason): (.failed, reason)
+        case .missing: (.failed, String(localized: "herdr-core is not installed on this host"))
         }
-        .multilineTextAlignment(.center)
     }
 
-    @ViewBuilder
-    private func terminalList(theme: ResolvedSheetTheme) -> some View {
-        let rows = controller.rows
-        if controller.isActive, rows.isEmpty {
-            VStack(spacing: 6) {
-                Text("No terminals")
-                    .font(.title3)
-                Text("Start one here, or run `hc run --bg` on the host.")
-                    .foregroundStyle(.secondary)
+    private func connectionCard(compact: Bool) -> some View {
+        let (state, reason) = status
+        return GatewayConnectionCard(
+            controller: controller, status: state, metrics: metrics(compact: compact), reason: reason, compact: compact,
+            disconnectMessage: Text("You’ll return to the shell. Terminals keep running on the server."),
+            disconnect: { controller.detach() }
+        )
+    }
+
+    private func metrics(compact: Bool) -> [ConnectionStatusCard.Spec] {
+        guard controller.isActive else { return [] }
+        let total = controller.outline.liveAddresses.count
+        let open = controller.openAddresses.count
+        var specs: [ConnectionStatusCard.Spec] = []
+        if !compact, let since = controller.connectedSince { specs.append(.since(since)) }
+        specs.append(.init(label: String(localized: "Open here"), value: String(localized: "\(open) of \(total)")))
+        if !controller.outline.spaces.isEmpty {
+            specs.append(.init(label: String(localized: "Spaces"), value: controller.outline.spaces.count.formatted()))
+        }
+        return specs
+    }
+
+    private func terminalList(accent: Color?) -> some View {
+        let outline = controller.outline
+        return VStack(alignment: .leading, spacing: 10) {
+            GatewayListHeader(title: "Terminals") {
+                newTerminalButton(accent: accent)
+                Button("Refresh Terminals", systemImage: "arrow.clockwise") { controller.refreshGateway() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .help("Refresh spaces and templates")
             }
-            .multilineTextAlignment(.center)
-        } else if !rows.isEmpty {
+            if let error = controller.lastActionError {
+                GatewayActionError(message: error) { controller.lastActionError = nil }
+            }
+            if controller.rows.isEmpty {
+                GatewayGroup {
+                    VStack(spacing: 8) {
+                        Text("No terminals").font(.headline)
+                        Text("Start a terminal to open a shell. It keeps running when you disconnect.")
+                            .font(.subheadline)
+                            .themedDetail()
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(28)
+                    .frame(maxWidth: .infinity)
+                }
+            } else if outline.showsSpaceHeaders {
+                ForEach(outline.spaces) { space in
+                    HStack {
+                        Label(space.displayTitle, systemImage: "square.grid.2x2")
+                            .lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        HerdrCoreNewTerminalButton(controller: controller, target: controller.launchTarget(in: space.id))
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .accessibilityLabel("New terminal in \(space.displayTitle)")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    card(space.tabs.flatMap(\.entries))
+                }
+                if !outline.loose.isEmpty {
+                    Label("Other Terminals", systemImage: "terminal")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, 8)
+                    card(outline.loose)
+                }
+            } else {
+                card(outline.spaces.first?.tabs.flatMap(\.entries) ?? outline.loose)
+            }
+            if controller.showsGatewayKeys {
+                FlowLayout(spacing: 10) {
+                    if controller.gatewaySelection != nil {
+                        gatewayHint("↑ ↓", "Select")
+                        gatewayHint("↩", "Open")
+                        gatewayHint("T", "New Tab")
+                        gatewayHint("X", "Kill…")
+                    }
+                    gatewayHint("N", "New Terminal")
+                    gatewayHint("R", "Refresh")
+                    gatewayHint("Esc", "Disconnect")
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func card(_ entries: [HerdrCoreOutline.Entry]) -> some View {
+        GatewayGroup {
             VStack(spacing: 0) {
-                ForEach(rows) { row in
-                    HerdrCoreTerminalRow(
-                        row: row,
-                        isOpen: controller.openAddresses.contains(row.id),
-                        open: { controller.open(row.id) },
-                        kill: {
-                            pendingKillCore = controller.coreID
-                            pendingKill = row.terminal
-                        },
-                        setKeep: { controller.setKeep(row.id, keep: $0) },
-                        remove: { controller.remove(row.id) }
-                    )
-                    if row.id != rows.last?.id {
-                        Divider().padding(.leading, 16)
+                ForEach(entries) { entry in
+                    if let terminal = controller.terminal(entry.address) {
+                        HerdrCoreTerminalRow(controller: controller, terminal: terminal,
+                                             title: controller.title(of: terminal), depth: entry.depth,
+                                             isOpen: controller.openAddresses.contains(entry.address))
+                            .gatewayRow(entry.address, controller: controller)
+                        if entry.id != entries.last?.id {
+                            Divider().padding(.leading, dynamicTypeSize.isAccessibilitySize ? 16 : 64)
+                        }
                     }
                 }
             }
-            .background(theme.themeColors?.rowBackground ?? Color.primary.opacity(0.035),
-                        in: RoundedRectangle(cornerRadius: 16))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            }
         }
     }
 
-    private var actions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { actionButtons }
-            VStack(spacing: 12) { actionButtons }
-        }
-        .controlSize(.large)
-    }
-
-    @ViewBuilder
-    private var actionButtons: some View {
-        if controller.isActive {
+    private func newTerminalButton(accent: Color?) -> some View {
+        let darkInk = accent.map { ThemeContrast.prefersDarkInk(on: $0) } ?? false
+        let label = Label("New Terminal", systemImage: "plus")
+            .foregroundStyle(darkInk ? Color.black : .white)
+            .padding(.vertical, 3)
+        return Group {
             if controller.templates.isEmpty {
-                Button { controller.newTerminal() } label: {
-                    Label("New Terminal", systemImage: "plus.rectangle.on.rectangle")
-                }
-                .buttonStyle(.borderedProminent)
+                Button { controller.newTerminal() } label: { label }
             } else {
                 Menu {
                     Button("Shell", systemImage: "terminal") { controller.newTerminal() }
@@ -168,33 +174,24 @@ struct HerdrCoreGatewayView: View {
                             Button(template.name) { controller.runTemplate(template) }
                         }
                     }
-                } label: {
-                    Label("New Terminal", systemImage: "plus.rectangle.on.rectangle")
-                } primaryAction: {
-                    controller.newTerminal()
-                }
-                .buttonStyle(.borderedProminent)
+                } label: { label } primaryAction: { controller.newTerminal() }
             }
-            Toggle(isOn: Binding(get: { controller.showFinished }, set: { controller.showFinished = $0 })) {
-                Text("Show Finished")
-            }
-            .toggleStyle(.button)
-            .buttonStyle(.bordered)
-        } else if controller.phase != .connecting {
-            Button("Retry Connection") { controller.retryNow() }
-                .buttonStyle(.bordered)
         }
-        Button("Detach from herdr-core") { controller.detach() }
-            .buttonStyle(.bordered)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
     }
 
-    private func installSection(theme: ResolvedSheetTheme, headline: String) -> some View {
+    private var installSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(headline)
-                .font(.title3.weight(.semibold))
-            Text("herdr-core keeps terminals and coding agents running on the host after you disconnect. Install it there, then retry.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            if case .needsUpdate = controller.phase {
+                Text("Update herdr-core on the host, then reconnect.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("herdr-core keeps terminals and coding agents running on the host after you disconnect. Install it there, then retry.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             CopyableValueBlock(
                 title: String(localized: "Install on the host"),
                 value: Self.installCommand,
@@ -212,83 +209,64 @@ struct HerdrCoreGatewayView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.themeColors?.rowBackground ?? Color.primary.opacity(0.035),
-                    in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
 private struct HerdrCoreTerminalRow: View {
-    let row: HerdrCoreTerminalStore.Row
+    let controller: HerdrCoreController
+    let terminal: HerdrCore.Terminal
+    let title: String
+    let depth: Int
     let isOpen: Bool
-    let open: () -> Void
-    let kill: () -> Void
-    let setKeep: (Bool) -> Void
-    let remove: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var terminal: HerdrCore.Terminal { row.terminal }
+    private func open() {
+        controller.gatewayNavigatedByKey = false
+        controller.gatewaySelection = terminal.address
+        controller.open(terminal.address)
+    }
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                HerdrCoreStatusIcon(terminal: terminal)
-                    .frame(width: 22)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(terminal.displayName)
-                            .font(.body.weight(.medium))
-                            .lineLimit(1)
-                        Text(terminal.address)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+        GatewayRow(name: "\(title) · \(terminal.address)", detail: Text(subtitle),
+                   isOpen: isOpen, primaryTitle: isOpen ? "Show" : "Open",
+                   open: open, canOpen: terminal.isLive,
+                   selected: controller.showsGatewayKeys && controller.gatewaySelection == terminal.address,
+                   indent: CGFloat(min(depth, 4)) * 12) {
+            HerdrCoreStatusIcon(terminal: terminal)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(title)
+                        .font(.body.weight(.medium))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    if terminal.keep == true {
+                        Image(systemName: "pin.fill")
+                            .font(.caption)
+                            .themedDetail()
+                            .accessibilityLabel("Kept")
                     }
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                 }
-                Spacer(minLength: 8)
-                if terminal.keep == true {
-                    Image(systemName: "pin.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Kept")
+                HStack(spacing: 5) {
+                    if isOpen { Circle().fill(.green).frame(width: 6, height: 6) }
+                    Text(terminal.address).monospaced().layoutPriority(1)
+                    Text(subtitle).truncationMode(.middle)
                 }
-                if isOpen {
-                    Image(systemName: "rectangle.on.rectangle")
-                        .font(.caption)
-                        .foregroundStyle(.tint)
-                        .accessibilityLabel("Open")
-                }
+                .font(.caption)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .themedDetail()
             }
-            .padding(.vertical, 10)
-            .padding(.trailing, 16)
-            .padding(.leading, 16 + CGFloat(min(row.depth, 6)) * 18)
-            .contentShape(Rectangle())
+        } tabChoices: {
+            EmptyView()
+        } actions: {
+            HerdrCoreTerminalMenu(controller: controller, terminal: terminal, dialogs: controller.gatewayDialogs, open: open)
         }
-        .buttonStyle(.plain)
-        .disabled(!terminal.isLive)
-        .contextMenuWithIcons {
-            if terminal.isLive {
-                Button(isOpen ? "Show" : "Open", systemImage: "rectangle.portrait.and.arrow.right", action: open)
-                Button(terminal.keep == true ? "Don’t Keep" : "Keep After Loss",
-                       systemImage: terminal.keep == true ? "pin.slash" : "pin") {
-                    setKeep(terminal.keep != true)
-                }
-                Button("Kill…", systemImage: "xmark.octagon", role: .destructive, action: kill)
-            } else {
-                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(terminal.isLive ? Text("Opens the terminal in a tab") : Text("Finished"))
     }
 
     private var subtitle: String {
         var parts: [String] = []
         if let message = terminal.status?.msg, !message.isEmpty {
             parts.append(message)
-        } else if let program = terminal.programName, program != terminal.displayName {
+        } else if let program = terminal.programName, program != title {
             parts.append(program)
         }
         parts.append(Self.shortenPath(terminal.workingDirectory))
@@ -330,5 +308,29 @@ struct HerdrCoreStatusIcon: View {
             Image(systemName: terminal.isLive ? "terminal" : "stop.circle")
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+extension HerdrCoreController: ServerGateway {
+    var gatewayRowIDs: [String] { outline.liveAddresses }
+
+    func performGatewayAction(_ key: String) -> Bool {
+        if key == "r" {
+            refreshGateway()
+            return true
+        }
+        guard isActive else { return false }
+        if key == "n" {
+            newTerminal()
+            return true
+        }
+        guard let id = gatewaySelection, let terminal = terminal(id), terminal.isLive else { return false }
+        switch key {
+        case "return": open(id)
+        case "t": newTerminal(target: launchTarget(near: id))
+        case "x": gatewayDialogs.requestKill(terminal, target: identity(of: terminal), controller: self)
+        default: return false
+        }
+        return true
     }
 }

@@ -358,7 +358,7 @@ extension HerdrController {
         }
         // A remembered native group permutation must not mask a server move,
         // even when the backing array was already in the confirmed order.
-        tabsModel.synchronizeHerdrGroupOrder(sorted.map(\.id), ownerID: gatewayUUID)
+        tabsModel.synchronizeGroupOrder(sorted.map(\.id), in: .herdr(ownerID: gatewayUUID))
     }
 
     /// Workspace labels feed the tab group titles; bump grouping so the

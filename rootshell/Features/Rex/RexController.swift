@@ -156,6 +156,7 @@ final class RexController {
     }
     var gatewaySelection: String?
     var gatewayNavigatedByKey = false
+    @ObservationIgnored var visibleGatewayRows: Set<String> = []
     var confirmsStop = false
     var confirmsDisconnect = false
     var isPresentingGatewayDialog: Bool {

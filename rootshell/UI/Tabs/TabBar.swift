@@ -371,6 +371,7 @@ struct TabBar: View {
     /// @State persists across menu presentations.
     @State private var tmuxDialogs = TmuxTabDialogCoordinator()
     @State private var herdrDialogs = HerdrTabDialogCoordinator()
+    @State private var herdrCoreDialogs = HerdrCoreTabDialogCoordinator()
 
     /// Gates the attention dot on tabs. (id=agent-attention)
     @Setting(Settings.CodingAgents.attentionBadges) private var attentionBadgesEnabled
@@ -418,6 +419,7 @@ struct TabBar: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .tmuxTabDialogs(coordinator: tmuxDialogs, controller: tmuxController)
         .herdrTabDialogs(coordinator: herdrDialogs)
+        .herdrCoreTabDialogs(coordinator: herdrCoreDialogs)
         .overlay {
             if canAcceptWindowTransferDrop {
                 Color.clear
@@ -574,7 +576,7 @@ struct TabBar: View {
             onShowTmuxSessions: onShowTmuxSessions
         )
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
-        RexTabMenuItems(tab: tab)
+        ServerTabMenuItems(tab: tab)
         LocalFloatingPanesMenuItems(tab: tab)
         if canTransferToNearby(tab) {
             Button {
@@ -601,14 +603,14 @@ struct TabBar: View {
         // Move targets are rendered-tab neighbors translated back to raw
         // indices, so grouped mode reorders within the active navigation set
         // and hidden tmux windows are skipped. (id=tmux-hidden-windows)
-        if let moveLeftTarget {
+        if let moveLeftTarget, tab.allowsLocalReorder(inProject: tabsModel.isProjectGroupingActive) {
             Button {
                 onMoveTab(index, moveLeftTarget)
             } label: {
                 Label("Move Left", systemImage: "arrow.left")
             }
         }
-        if let moveRightTarget {
+        if let moveRightTarget, tab.allowsLocalReorder(inProject: tabsModel.isProjectGroupingActive) {
             Button {
                 onMoveTab(index, moveRightTarget)
             } label: {
@@ -630,7 +632,7 @@ struct TabBar: View {
             dialogs: tmuxDialogs
         )
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
-        RexDetachMenuItems(tab: tab)
+        ServerTabEndMenuItems(tab: tab, dialogs: herdrCoreDialogs)
         MultiplexerDetachMenuItem(tab: tab) { tab in
             _ = MuxSessionDetach.detach(tab: tab, tmuxController: tmuxController)
         }
@@ -1627,42 +1629,4 @@ private struct TabContextMenuIdentity: Equatable {
     let moveRightTarget: Int?
     let includeThemeOverrideClear: Bool
     let pinsEqualWidth: Bool
-}
-
-/// Equatable owner for a tab's `.contextMenu`, so keyboard changes and parent
-/// renders don't rebuild the menu while it is open. `content` still observes
-/// in its own scope.
-private struct TabContextMenuRow<RowContent: View, MenuContent: View>: View, Equatable {
-    let identity: TabContextMenuIdentity
-    let content: RowContent
-    let menu: () -> MenuContent
-
-    init(
-        identity: TabContextMenuIdentity,
-        @ViewBuilder content: () -> RowContent,
-        @ViewBuilder menu: @escaping () -> MenuContent
-    ) {
-        self.identity = identity
-        self.content = content()
-        self.menu = menu
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.identity == rhs.identity
-    }
-
-    var body: some View {
-        content.contextMenuWithIcons {
-            TabContextMenuContents(build: menu)
-        }
-    }
-}
-
-/// Non-equatable and lazily built, so each presentation reads current state.
-private struct TabContextMenuContents<Content: View>: View {
-    @ViewBuilder let build: () -> Content
-
-    var body: some View {
-        build()
-    }
 }

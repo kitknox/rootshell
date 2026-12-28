@@ -97,35 +97,11 @@ extension Ghostty.TerminalView {
     /// responder and its navigation gestures.
     func updateHerdrCoreGatewayOverlay() {
         guard let controller = herdrCoreController, controller.showsGatewayCard else {
-            herdrCoreGatewayHost?.willMove(toParent: nil)
-            herdrCoreGatewayHost?.view.removeFromSuperview()
-            herdrCoreGatewayHost?.removeFromParent()
+            removeGateway(herdrCoreGatewayHost)
             herdrCoreGatewayHost = nil
-            if herdrController?.showsGatewayStatus != true, !showsRexGatewayCard { rendererLayer?.isHidden = false }
             return
         }
         guard herdrCoreGatewayHost == nil else { return }
-        #if targetEnvironment(macCatalyst)
-        clearCursorRegistration()
-        #endif
-        rendererLayer?.isHidden = true
-        UIView.performWithoutAnimation {
-            let host = UIHostingController(rootView: HerdrCoreGatewayView(controller: controller))
-            host.view.backgroundColor = .clear
-            host.view.translatesAutoresizingMaskIntoConstraints = false
-            var responder: UIResponder? = next
-            while responder != nil, !(responder is UIViewController) { responder = responder?.next }
-            let parent = responder as? UIViewController
-            parent?.addChild(host)
-            addSubview(host.view)
-            NSLayoutConstraint.activate([
-                host.view.leadingAnchor.constraint(equalTo: leadingAnchor),
-                host.view.trailingAnchor.constraint(equalTo: trailingAnchor),
-                host.view.topAnchor.constraint(equalTo: topAnchor),
-                host.view.bottomAnchor.constraint(equalTo: bottomAnchor)
-            ])
-            host.didMove(toParent: parent)
-            herdrCoreGatewayHost = host
-        }
+        herdrCoreGatewayHost = showGateway(HerdrCoreGatewayView(controller: controller))
     }
 }

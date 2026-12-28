@@ -297,6 +297,9 @@ final class TabModel: Identifiable {
         didSet { markGroupingChanged(oldValue, isHerdrCoreWindow) }
     }
     var herdrCoreAddress: String?
+    /// The name given to this terminal's tab in Herdr. While set it is the
+    /// tab's title; nil lets the program name the tab.
+    var herdrCoreTabName: String?
 
     /// Window membership is independent of sidebar overrides. One Rex
     /// connection can project windows from multiple sessions at once.
@@ -742,6 +745,7 @@ final class TabModel: Identifiable {
            !isTmuxWindow,
            !isHerdrWindow,
            rexWindowLabel == nil,
+           herdrCoreTabName == nil,
            let resolved = Self.resolveTitle(rawTitle: focusedTerminal.state.title, on: focusedTerminal),
            title != resolved {
             title = resolved
@@ -776,7 +780,8 @@ final class TabModel: Identifiable {
                 guard let self, let terminal, self.observedTerminal === terminal else { return }
                 let newTitle = terminal.state.title
                 // (id=tmux-window-title-single-writer)
-                if !self.isTmuxWindow && !self.isHerdrWindow && self.rexWindowLabel == nil {
+                if !self.isTmuxWindow && !self.isHerdrWindow && self.rexWindowLabel == nil
+                    && self.herdrCoreTabName == nil {
                     if !self.observedTerminalHasReceivedRealTitle {
                         if !Self.shouldUseFallbackTitle(newTitle) {
                             self.observedTerminalHasReceivedRealTitle = true
@@ -948,7 +953,9 @@ final class TabModel: Identifiable {
 
     /// Nil means keep the existing title (local shells with a fallback title).
     static func resolveTitle(rawTitle: String, on terminal: Ghostty.TerminalView) -> String? {
-        if !shouldUseFallbackTitle(rawTitle) { return rawTitle }
+        if !shouldUseFallbackTitle(rawTitle) {
+            return terminal.isHerdrCorePane ? HerdrCore.shortTitle(rawTitle) : rawTitle
+        }
         switch terminal.connectionConfig {
         case .ssh(let config): return config.displayName
         case .mosh(let config): return config.sshConfig.displayName
@@ -2095,9 +2102,8 @@ final class TabsModel {
         }.compactMap(\.herdrTabId)
     }
 
-    /// Only the native herdr group follows server order.
-    func synchronizeHerdrGroupOrder(_ orderedIDs: [UUID], ownerID: UUID) {
-        let groupID = TabGroupID.herdr(ownerID: ownerID)
+    /// Only groups arranged by their server, herdr and herdr-core, follow its order.
+    func synchronizeGroupOrder(_ orderedIDs: [UUID], in groupID: TabGroupID) {
         guard let group = availableGroups.first(where: { $0.id == groupID }) else { return }
         let members = Set(group.tabIDs)
         guard let replacement = TabOrderRules.replacingSubsequence(
@@ -2111,6 +2117,7 @@ final class TabsModel {
     func moveTabInActiveOrder(movingID: UUID, toTargetID targetID: UUID) -> Bool {
         guard movingID != targetID,
               let movingTab = tab(withID: movingID),
+              movingTab.allowsLocalReorder(inProject: isProjectGroupingActive),
               tab(withID: targetID) != nil else { return false }
 
         switch orderProjection.mode {

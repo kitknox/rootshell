@@ -28,6 +28,7 @@ final class TabDragState: ObservableObject {
 
     /// ID of the window currently dragging (nil if no drag in progress)
     @Published var draggingWindowId: String?
+    private(set) var draggedTabID: UUID?
     /// Index of the tab being dragged (in original array order)
     @Published var draggedIndex: Int?
     /// Current drag offset from the starting position
@@ -37,11 +38,13 @@ final class TabDragState: ObservableObject {
 
     private init() {}
 
-    func startDrag(windowId: String, index: Int, tabWidth: CGFloat) {
+    func startDrag(windowId: String, tabID: UUID, index: Int, tabWidth: CGFloat) {
+        draggedTabID = tabID
         if self.draggingWindowId != windowId { self.draggingWindowId = windowId }
         if self.draggedIndex != index { self.draggedIndex = index }
         if self.dragOffset != 0 { self.dragOffset = 0 }
         self.tabWidth = tabWidth
+        TabTransferCoordinator.shared.notifyDragStateChanged()
     }
 
     func updateOffset(_ offset: CGFloat) {
@@ -52,6 +55,7 @@ final class TabDragState: ObservableObject {
     }
 
     func reset() {
+        draggedTabID = nil
         if draggingWindowId != nil { draggingWindowId = nil }
         if draggedIndex != nil { draggedIndex = nil }
         if dragOffset != 0 { dragOffset = 0 }
@@ -160,6 +164,9 @@ struct TabDragModifier: ViewModifier {
                 // jumps the wrong direction before settling.
                 .animation(.snappy(duration: 0.28, extraBounce: 0.0), value: dragState.dragOffset)
                 .gesture(makeTitlebarDragGesture())
+                .onDisappear {
+                    if ownsTitlebarDrag { finishTitlebarDrag() }
+                }
         } else {
             standardDragDrop(content)
         }
@@ -181,6 +188,20 @@ struct TabDragModifier: ViewModifier {
         dragOrderedTabs.count
     }
 
+    private var ownsTitlebarDrag: Bool {
+        dragState.isDragging(windowId: windowId) && dragState.draggedTabID == tab.id
+    }
+
+    private func finishTitlebarDrag() {
+        if ownsTitlebarDrag {
+            withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) { dragState.reset() }
+        }
+        if tabsModel.draggingTabID == tab.id { tabsModel.draggingTabID = nil }
+        // Replay the latest server order after the drop has committed, not
+        // inside the animation transaction that clears the visual offset.
+        TabTransferCoordinator.shared.notifyDragStateChanged()
+    }
+
     private func makeTitlebarDragGesture() -> some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
@@ -189,27 +210,23 @@ struct TabDragModifier: ViewModifier {
                 // Start drag if not already dragging (for this window)
                 if !dragState.isDragging(windowId: windowId) {
                     let tabWidth = tabFrames.frames[tab.id]?.width ?? 150
-                    dragState.startDrag(windowId: windowId, index: dragIndex, tabWidth: tabWidth)
+                    dragState.startDrag(windowId: windowId, tabID: tab.id, index: dragIndex, tabWidth: tabWidth)
                     tabsModel.draggingTabID = tab.id
                 }
 
                 // Only process events for the tab that started the drag in this window
-                guard dragState.isDraggedIndex(dragIndex, windowId: windowId) else { return }
+                guard ownsTitlebarDrag, dragState.draggedIndex == dragIndex else { return }
 
                 dragState.updateOffset(value.translation.width)
             }
             .onEnded { _ in
+                // A layout change may have removed the tab or shifted its
+                // index. Only its identity determines who clears the drag.
+                guard ownsTitlebarDrag else { return }
+                defer { finishTitlebarDrag() }
                 let orderedTabs = dragOrderedTabs
-                guard let dragIndex = orderedTabs.firstIndex(where: { $0.id == tab.id }) else {
-                    withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
-                        dragState.reset()
-                    }
-                    tabsModel.draggingTabID = nil
-                    return
-                }
-
-                // Only process end for the tab that started the drag in this window
-                guard dragState.isDraggedIndex(dragIndex, windowId: windowId) else { return }
+                guard let dragIndex = orderedTabs.firstIndex(where: { $0.id == tab.id }),
+                      dragState.draggedIndex == dragIndex else { return }
 
                 // Commit the reorder.
                 //
@@ -252,12 +269,7 @@ struct TabDragModifier: ViewModifier {
                         HerdrController.syncTabOrderAfterUserMove(of: tab, in: tabsModel)
                         RexController.controller(forTab: tab)?.syncWindowOrderAfterUserMove(of: tab)
                     }
-                } else {
-                    withAnimation(.snappy(duration: 0.28, extraBounce: 0.0)) {
-                        dragState.reset()
-                    }
                 }
-                tabsModel.draggingTabID = nil
             }
     }
 #endif

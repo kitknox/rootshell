@@ -146,56 +146,50 @@ struct RexTabMerge {
 /// Rex section of a tab context menu. Renders nothing for other tabs.
 struct RexTabMenuItems: View {
     let tab: TabModel
+    let controller: RexController
 
     var body: some View {
-        if tab.isRexWindow, let controller = RexController.controller(forTab: tab) {
+        Group {
             Button {
-                controller.showStatusTab()
+                controller.requestNewWindow(near: tab)
             } label: {
-                Label("\(controller.serverKind.name) Sessions…", systemImage: "rectangle.stack")
+                Label("New \(controller.serverKind.name) Tab", systemImage: "plus.rectangle.on.rectangle")
             }
-            Group {
+            if let merge = RexTabMerge(tab: tab, controller: controller) {
+                merge.tabMenu
+            }
+            if let pane = tab.focusedTerminal ?? tab.splitTree.terminalLeaves.first {
                 Button {
-                    controller.requestNewWindow(near: tab)
+                    pane.promptChangeTitle(nil)
                 } label: {
-                    Label("New \(controller.serverKind.name) Tab", systemImage: "plus.rectangle.on.rectangle")
+                    Label("Rename Tab…", systemImage: "pencil")
                 }
-                if let merge = RexTabMerge(tab: tab, controller: controller) {
-                    merge.tabMenu
-                }
-                if let pane = tab.focusedTerminal ?? tab.splitTree.terminalLeaves.first {
-                    Button {
-                        pane.promptChangeTitle(nil)
-                    } label: {
-                        Label("Rename Tab…", systemImage: "pencil")
-                    }
-                }
-                if let sessionID = tab.rexSessionId {
-                    if controller.sessions.count > 1 {
-                        Menu("Move Tab to Session", systemImage: "rectangle.stack") {
-                            ForEach(controller.sessions.filter { $0.sessionId != sessionID }, id: \.sessionId) { session in
-                                Button(session.label) { controller.moveWindow(tab, to: session.sessionId) }
-                            }
+            }
+            if let sessionID = tab.rexSessionId {
+                if controller.sessions.count > 1 {
+                    Menu("Move Tab to Session", systemImage: "rectangle.stack") {
+                        ForEach(controller.sessions.filter { $0.sessionId != sessionID }, id: \.sessionId) { session in
+                            Button(session.label) { controller.moveWindow(tab, to: session.sessionId) }
                         }
                     }
-                    Button {
-                        // The status screen asks for the name.
-                        controller.showStatusTab()
-                        controller.renameRequest = sessionID
-                    } label: {
-                        Label("Rename Session…", systemImage: "pencil.line")
-                    }
                 }
                 Button {
-                    controller.reopenClosed()
+                    // The status screen asks for the name.
+                    controller.showStatusTab()
+                    controller.renameRequest = sessionID
                 } label: {
-                    Label("Reopen Closed", systemImage: "arrow.uturn.backward")
+                    Label("Rename Session…", systemImage: "pencil.line")
                 }
-                FloatingPanesMenu(tab: tab, controller: FloatingPanes.controller(forTab: tab) ?? controller)
-                RexActionsMenu(tab: tab, controller: controller)
             }
-            .disabled(!controller.isActive)
+            Button {
+                controller.reopenClosed()
+            } label: {
+                Label("Reopen Closed", systemImage: "arrow.uturn.backward")
+            }
+            FloatingPanesMenu(tab: tab, controller: FloatingPanes.controller(forTab: tab) ?? controller)
+            RexActionsMenu(tab: tab, controller: controller)
         }
+        .disabled(!controller.isActive)
     }
 }
 
@@ -223,29 +217,23 @@ struct RexActionsMenu: View {
 /// running, end it, or leave the server.
 struct RexDetachMenuItems: View {
     let tab: TabModel
+    let controller: RexController
 
     var body: some View {
-        if let controller = RexController.controller(forTab: tab) {
-            if tab.isRexWindow, controller.isActive {
-                Button(role: .destructive) {
-                    controller.detachSession(of: tab)
-                } label: {
-                    Label("Detach Session", systemImage: "eject")
-                }
-                if let sessionID = tab.rexSessionId {
-                    Button(role: .destructive) {
-                        // The status screen asks before every program ends.
-                        controller.showStatusTab()
-                        controller.closeRequest = sessionID
-                    } label: {
-                        Label("Close Session…", systemImage: "xmark.rectangle")
-                    }
-                }
-            }
+        if tab.isRexWindow, controller.isActive {
             Button(role: .destructive) {
-                controller.disconnect()
+                controller.detachSession(of: tab)
             } label: {
-                Label("Disconnect from \(controller.serverKind.name)", systemImage: "xmark.circle")
+                Label("Detach Session", systemImage: "eject")
+            }
+            if let sessionID = tab.rexSessionId {
+                Button(role: .destructive) {
+                    // The status screen asks before every program ends.
+                    controller.showStatusTab()
+                    controller.closeRequest = sessionID
+                } label: {
+                    Label("Close Session…", systemImage: "xmark.rectangle")
+                }
             }
         }
     }

@@ -1058,7 +1058,7 @@ extension Ghostty.TerminalView {
         guard let tabs = TerminalWindowRegistry.tabsModel(for: windowId), tabs.isRapidTabSwitching else { return self }
         tabs.flushRapidTabSwitchIfNeeded()
         guard let target = tabs.selectedTab?.focusedTerminal,
-              !target.coversGatewayShell, !target.rexGatewayDialogOwnsKeyboard else { return nil }
+              !target.coversGatewayShell, !target.gatewayDialogOwnsKeyboard else { return nil }
         return target
     }
 
