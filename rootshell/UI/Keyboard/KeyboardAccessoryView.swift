@@ -202,6 +202,13 @@ class KeyboardAccessoryView: UIInputView {
         }
     }
 
+    /// Callback when the image gallery button is tapped
+    var onImageGalleryRequested: (() -> Void)? {
+        didSet {
+            toolbarView.onImageGalleryRequested = onImageGalleryRequested
+        }
+    }
+
     /// Callback when accessory layout changes and input views should refresh
     var onLayoutInvalidated: (() -> Void)?
 

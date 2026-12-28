@@ -2134,6 +2134,7 @@ extension Ghostty {
         func cleanup(reason: CleanupReason = .sceneTeardown) {
             ScrollbackPersistenceManager.shared.unregisterTerminal(uuid: self.uuid)
             stopRemotePortMonitor()
+            closeImagePreviews()
 
             #if targetEnvironment(macCatalyst)
             clearCursorRegistration()
@@ -3563,6 +3564,8 @@ extension Ghostty {
             // Notify session of visibility change for CPU throttling
             session?.setTabVisible(visible)
             setRemotePortMonitorVisible(visible)
+            // An image that came while this pane was hidden shows now.
+            if visible, state.imagePreviews?.announced != nil { enclosingTerminalScrollView?.updateImageStack() }
 
             surfaceController.setOcclusion(visible)
             if visible {
@@ -6414,12 +6417,14 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
             closeSearch()
         } else {
             searchState = Ghostty.SearchState(from: startSearch)
+            enclosingTerminalScrollView?.placeImageStack()
         }
         Ghostty.logger.info("Search started with needle: \(startSearch.needle ?? "(empty)")")
     }
 
     func handleEndSearch() {
         searchState = nil
+        enclosingTerminalScrollView?.placeImageStack()
         Ghostty.logger.info("Search ended")
         
         // Restore focus to terminal

@@ -87,6 +87,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
     case choosePaneToZoom
     case togglePaneZoom
     case gitDiff
+    case imageGallery
 
     // Toggles (1)
     case drawerToggle
@@ -162,6 +163,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .choosePaneToZoom: return String(localized: "Choose Pane to Zoom")
         case .togglePaneZoom: return String(localized: "Toggle Pane Zoom")
         case .gitDiff: return String(localized: "Git Diff")
+        case .imageGallery: return String(localized: "Images", comment: "Toolbar key: show the pane's image gallery")
         case .drawerToggle: return String(localized: "Drawer Toggle")
         }
     }
@@ -205,6 +207,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .choosePaneToZoom: return "number.square"
         case .togglePaneZoom: return "arrow.up.left.and.down.right.magnifyingglass"
         case .gitDiff: return GitDiffView.systemImage
+        case .imageGallery: return "photo.on.rectangle"
         case .drawerToggle: return "ellipsis"
         default: return nil
         }
@@ -277,6 +280,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .choosePaneToZoom: return "__choosePaneToZoom__"
         case .togglePaneZoom: return "__togglePaneZoom__"
         case .gitDiff: return "__gitDiff__"
+        case .imageGallery: return "__imageGallery__"
         case .drawerToggle: return "__extraDrawer__"
         }
     }
@@ -329,6 +333,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
             #else
             return false
             #endif
+        case .imageGallery: return context == .terminal
         case .pictureInPicture: return context == .screenSharing && VNCPictureInPicture.isSupported
         case .dictation: return DictationSupport.isEnabled
         case .trackpadCursor:
@@ -365,7 +370,7 @@ nonisolated enum KeyID: String, Codable, CaseIterable, Hashable, Sendable {
         case .dismiss, .tabSwitcher, .compose, .writingAssistance, .toolbarSettings, .paste, .voiceAgent,
              .toggleFullScreen, .toggleTabBar, .newConnection, .appSettings,
              .toggleMouseCapture, .trackpadCursor, .aiAgent, .brightnessBoost, .typePassword, .clipboardManager, .fileManager, .httpCapture, .dictation,
-             .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff: return .action
+             .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff, .imageGallery: return .action
         case .drawerToggle: return .toggle
         default: return .symbol
         }
@@ -676,7 +681,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
 
     // MARK: - Defaults
 
-    static let currentVersion = 23
+    static let currentVersion = 24
 
     static func defaultConfig(for idiom: UIUserInterfaceIdiom) -> ToolbarLayoutConfig {
         switch idiom {
@@ -747,6 +752,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.brightnessBoost),
             .builtIn(.clipboardManager),
             .builtIn(.fileManager),
+            .builtIn(.imageGallery),
             .builtIn(.writingAssistance),
             .builtIn(.httpCapture),
             .builtIn(.appSettings),
@@ -807,6 +813,7 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
             .builtIn(.brightnessBoost),
             .builtIn(.clipboardManager),
             .builtIn(.fileManager),
+            .builtIn(.imageGallery),
             .builtIn(.writingAssistance),
             .builtIn(.httpCapture),
             .builtIn(.appSettings),
@@ -830,6 +837,9 @@ struct ToolbarLayoutConfig: Equatable, Sendable {
         // placement. Compare the complete layout so custom placements stay intact.
         var previousDefaults = defaults
         previousDefaults.version = saved.version
+        for row in previousDefaults.drawerRows.indices {
+            previousDefaults.drawerRows[row].removeAll { $0 == .builtIn(.imageGallery) }
+        }
         if idiom == .pad && saved.version <= 22 {
             previousDefaults.mainRow += iPadMainRowExtras
             previousDefaults.drawerRows[0].removeFirst(iPadMainRowExtras.count)

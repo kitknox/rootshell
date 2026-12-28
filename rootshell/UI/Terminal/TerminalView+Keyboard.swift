@@ -2748,6 +2748,11 @@ extension Ghostty.TerminalView {
         NotificationCenter.default.post(name: .toggleGitDiff, object: self)
     }
 
+    @objc func menuToggleImageGallery(_ sender: Any?) {
+        noteModTapCommand(sender as? UIKeyCommand)
+        toggleImageGallery()
+    }
+
     @objc func menuToggleThemePicker(_ sender: Any?) {
         noteModTapCommand(sender as? UIKeyCommand)
         NotificationCenter.default.post(name: .toggleThemePicker, object: self)

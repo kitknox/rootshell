@@ -354,6 +354,9 @@ extension Ghostty {
             : true
         super.layoutSubviews()
         if layer.mask === cardMask { applyCardClip() }
+        placeImageStack()
+        // A new view for the pane, such as after a split, takes over what is showing.
+        if imageStackHostView == nil, terminalView.imagePreviews?.announced != nil { updateImageStack() }
         syncDocumentGeometryForLayout(
             priorOffset: priorOffset,
             hadPriorLayout: hadPriorLayout,
@@ -401,6 +404,10 @@ extension Ghostty {
 
     /// Attachment upload banner host view
     private var uploadBannerHostView: AttachmentUploadBannerHostView?
+
+    /// The newest image a program showed, in the corner for a few seconds.
+    private var imageStackHostView: PaneImageStackHostView?
+    private var imageStackTopConstraint: NSLayoutConstraint?
 
     /// SSH auth-banner card host view (shows SSH_MSG_USERAUTH_BANNER live
     /// during authentication)
@@ -569,7 +576,8 @@ extension Ghostty {
                 return hitView
             }
 
-            if let hitView = authBannerCardHitTest(point, with: event) ?? roamBannerHitTest(point, with: event) {
+            if let hitView = authBannerCardHitTest(point, with: event) ?? roamBannerHitTest(point, with: event)
+                ?? imageStackHitTest(point, with: event) {
                 return hitView
             }
 
@@ -627,7 +635,8 @@ extension Ghostty {
         // Same carve-out for the auth-banner card: it must stay tappable on
         // Catalyst where the in-bounds check below would otherwise return
         // terminalView for every click.
-        if let hitView = authBannerCardHitTest(point, with: event) ?? roamBannerHitTest(point, with: event) {
+        if let hitView = authBannerCardHitTest(point, with: event) ?? roamBannerHitTest(point, with: event)
+                ?? imageStackHitTest(point, with: event) {
             return hitView
         }
 
@@ -695,6 +704,12 @@ extension Ghostty {
         }
         let cardPoint = convert(point, to: cardView)
         return cardView.hitTest(cardPoint, with: event)
+    }
+
+    /// Same for the image stack. Scrolling over it still scrolls the terminal.
+    private func imageStackHitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard event?.type != .scroll, let stack = imageStackHostView else { return nil }
+        return stack.hitTest(convert(point, to: stack), with: event)
     }
 
     /// Same for the banner, which takes touches only while it has a button.
@@ -1781,6 +1796,74 @@ extension Ghostty {
         }
     }
 
+    // MARK: - Image Previews
+
+    /// Shows or removes the pane's newest image. A hidden pane keeps it for
+    /// when it is next on screen.
+    func updateImageStack() {
+        guard let previews = terminalView.imagePreviews, let announced = previews.announced,
+              let entry = previews.entry(announced.id) else {
+            imageStackHostView?.dismiss()
+            return
+        }
+        guard window != nil, terminalView.isTabVisible, bounds.width >= 200, bounds.height >= 160 else { return }
+        // A pointer holding it open was over a view that may be gone.
+        let longest = Date.now.addingTimeInterval(PaneImageStackHostView.lifetime)
+        let end = min(previews.announcementEnd ?? longest, longest)
+        guard end > .now else {
+            previews.dismissAnnouncement()
+            imageStackHostView?.dismiss()
+            return
+        }
+        previews.announcementEnd = end
+        let side: CGFloat = bounds.width < 500 ? 56 : 72
+        presentInImageStack(
+            .image(announced.thumbnail, id: announced.id, name: entry.name, count: previews.entries.count), side: side, until: end)
+    }
+
+    func showImageNote(_ text: String) {
+        presentInImageStack(.note(text), side: 0, until: .now.addingTimeInterval(PaneImageStackHostView.noteLifetime))
+    }
+
+    private func presentInImageStack(_ content: PaneImageStackView.Content, side: CGFloat, until end: Date) {
+        let hostView = imageStackHostView ?? makeImageStackHostView()
+        placeImageStack()
+        hostView.present(content, side: side, until: end)
+    }
+
+    private func makeImageStackHostView() -> PaneImageStackHostView {
+        let hostView = PaneImageStackHostView()
+        hostView.translatesAutoresizingMaskIntoConstraints = false
+        hostView.onOpen = { [weak self] in
+            guard let self, let previews = self.terminalView.imagePreviews, let id = previews.announced?.id else { return }
+            PaneImageGallery.present(previews, at: id, for: self.terminalView)
+        }
+        hostView.onExpired = { [weak self] in
+            self?.terminalView.imagePreviews?.dismissAnnouncement()
+            self?.imageStackHostView?.dismiss()
+        }
+        hostView.onExtended = { [weak self] in self?.terminalView.imagePreviews?.announcementEnd = $0 }
+        addSubview(hostView)
+        let top = hostView.topAnchor.constraint(equalTo: topAnchor)
+        NSLayoutConstraint.activate([
+            top,
+            // Clear of the scrollbar.
+            hostView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            hostView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 4),
+        ])
+        imageStackTopConstraint = top
+        imageStackHostView = hostView
+        return hostView
+    }
+
+    /// Below the search bar, or a banner that reaches the corner.
+    func placeImageStack() {
+        let hasBanner = roamBannerHostView?.currentState != nil || uploadBannerHostView?.currentState != nil
+        let top: CGFloat = terminalView.searchState != nil ? 64 : hasBanner && bounds.width < 600 ? 44 : 2
+        guard let constraint = imageStackTopConstraint, constraint.constant != top else { return }
+        constraint.constant = top
+    }
+
     // MARK: - SSH Auth Banner Card Handling
 
     /// Re-homes every banner's hosting controller under a new parent view
@@ -1840,6 +1923,7 @@ extension Ghostty {
     /// constraint to a banner that has since disappeared (which would leave
     /// its vertical position ambiguous) or overlaps one that appeared later.
     private func refreshAuthBannerCardTopConstraint() {
+        placeImageStack()
         guard let hostView = authBannerCardHostView, hostView.superview === self else { return }
 
         let topAnchor: NSLayoutYAxisAnchor

@@ -3101,6 +3101,15 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
             NotificationCenter.default.post(name: .toggleGitDiff, object: self)
         })
 
+        if PaneImageCenter.isEnabled {
+            menuItems.append(UIAction(
+                title: String(localized: "Image Gallery"),
+                image: UIImage(systemName: "photo.on.rectangle")
+            ) { [weak self] _ in
+                self?.toggleImageGallery()
+            })
+        }
+
         // Split actions menu
         let splitRight = UIAction(
             title: String(localized: "Split Right"),

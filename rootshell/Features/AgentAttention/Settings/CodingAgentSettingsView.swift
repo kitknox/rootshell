@@ -73,6 +73,15 @@ struct CodingAgentSettingsView: View {
             }
 
             Section {
+                SettingToggle(Settings.CodingAgents.imagePreviews, title: "Show Image Previews", icon: "photo.on.rectangle")
+                    .themedRow()
+            } header: {
+                SettingGroupHeader("Image Previews", group: .codingAgents)
+            } footer: {
+                Text("When Claude Code, Codex, pi, Oh My Pi or Antigravity views or creates an image, a preview appears in the corner of its pane. Tap it, or use the Images toolbar key, to look through the session's images. To find them, rootshell runs a short read-only script on the agent's computer, over the connection the pane already has. It reads the agent's session log when the agent opens an image or finishes a turn, and when you open the gallery. Images are deleted from this device when the pane closes. In Low Data Mode, those on other computers wait until you open them. When off, nothing is run.")
+            }
+
+            Section {
                 SettingToggle(Settings.CodingAgents.usageTracking, title: "Show Subscription Usage", icon: "gauge.with.needle") { enabled in
                     AgentUsageCenter.shared.setEnabled(enabled)
                 }

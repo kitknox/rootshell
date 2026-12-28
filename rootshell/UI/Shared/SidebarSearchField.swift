@@ -294,12 +294,15 @@ struct SidebarSearchExtraCommand {
     let modifiers: UIKeyModifierFlags
     /// Listed in the iPad hold-⌘ shortcut overlay when non-empty.
     var title: String = ""
+    /// The image gallery's menu item may stand in for it; see `menuToggleImageGallery`.
+    let isQuickLook: Bool
     let handler: () -> Void
 
-    init(input: String, modifiers: UIKeyModifierFlags, title: String = "", handler: @escaping () -> Void) {
+    init(input: String, modifiers: UIKeyModifierFlags, title: String = "", isQuickLook: Bool = false, handler: @escaping () -> Void) {
         self.input = input
         self.modifiers = modifiers
         self.title = title
+        self.isQuickLook = isQuickLook
         self.handler = handler
     }
 }
@@ -458,6 +461,16 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
         handlers?.onScroll?(scroll, KeyboardTracker.shared.hardwareModifierFlags.contains(.shift))
     }
 
+    /// The file list's Quick Look has the image gallery's default chord. Taken
+    /// here for the same reason, and only while the two chords are the same.
+    @objc func menuToggleImageGallery(_ sender: Any?) { imageGalleryChordCommand?.handler() }
+
+    private var imageGalleryChordCommand: SidebarSearchExtraCommand? {
+        guard let sequence = KeybindManager.shared.sequence(for: .toggle_image_gallery), !sequence.isSequence,
+              let chord = sequence.first else { return nil }
+        return handlers?.extraCommands.first { $0.isQuickLook && $0.input == chord.uiKeyInput && $0.modifiers == chord.uiModifierFlags }
+    }
+
     private static let scrollActions: Set<Selector> = [
         #selector(menuScrollPageUp(_:)), #selector(menuScrollPageDown(_:)),
         #selector(menuScrollToTop(_:)), #selector(menuScrollToBottom(_:)),
@@ -465,6 +478,7 @@ final class SidebarSearchTextField: UITextField, PanelKeyboardClaiming {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if Self.scrollActions.contains(action) { return handlers?.onScroll != nil }
+        if action == #selector(menuToggleImageGallery(_:)) { return imageGalleryChordCommand != nil }
         if action == #selector(selectAll(_:)), handlers?.onSelectAll != nil, text?.isEmpty ?? true {
             return true
         }

@@ -678,6 +678,12 @@ extension MainView {
             self.toggleAgentInbox()
         }
 
+        observerBag.observeOnMainActor(.toggleImageGallery) { [self] notification in
+            // A pane named in the notification is `PaneImageCenter`'s to handle.
+            guard !(notification.object is Ghostty.TerminalView), self.shouldHandleNotification(notification) else { return }
+            self.tabsModel.selectedTab?.focusedTerminal?.toggleImageGallery()
+        }
+
         observerBag.observeOnMainActor(.toggleGitDiff) { [self] notification in
             guard self.shouldHandleNotification(notification) else { return }
             // Another sheet owns the screen; closing the panel is always allowed.

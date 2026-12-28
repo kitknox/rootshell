@@ -153,6 +153,7 @@ extension MainView {
 
         // Subscription usage rides on agent presence from the center above.
         AgentUsageCenter.shared.ensureStarted()
+        PaneImageCenter.shared.ensureStarted()
 
         // Background effects with Text Avoidance resolve the focused terminal
         // through this closure; re-installed on focus gain so the last-focused

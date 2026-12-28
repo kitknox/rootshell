@@ -435,6 +435,7 @@ enum QuickSettingsCatalog {
                 AgentAttentionCenter.shared.setDetectionEnabled($0)
             }),
             toggle(Settings.CodingAgents.attentionBadges),
+            toggle(Settings.CodingAgents.imagePreviews),
             toggle(Settings.Notifications.taskDetection, set: {
                 SettingsStore.shared.set(Settings.Notifications.taskDetection, $0)
                 AgentAttentionCenter.shared.setTaskDetectionEnabled($0)

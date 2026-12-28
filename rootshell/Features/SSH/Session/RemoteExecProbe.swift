@@ -115,7 +115,7 @@ enum RemoteExecProbe {
     #if canImport(Citadel)
     /// The connected client behind a session, including an ssh or mosh that
     /// the iOS local shell launched and now hosts.
-    private static func liveClient(for session: TerminalSession?) -> SSHClient? {
+    static func liveClient(for session: TerminalSession?) -> SSHClient? {
         // Mosh carries no exec channel, but the SSH connection that spawned
         // mosh-server is retained for exactly this probe.
         if let mosh = session as? MoshSession { return mosh.controlClient }

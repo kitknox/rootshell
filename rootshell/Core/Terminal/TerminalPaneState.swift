@@ -214,6 +214,9 @@ final class TerminalPaneState {
     /// Listening TCP ports discovered on the host behind this pane.
     var remotePorts: [RemotePort] = []
 
+    /// Images the pane's agent has seen; made when one is first found here.
+    @ObservationIgnored var imagePreviews: PaneImagePreviews?
+
     /// Current restoration state (for restored sessions).
     var restorationState: RestorationState = .none {
         didSet {

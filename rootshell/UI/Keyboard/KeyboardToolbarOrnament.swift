@@ -143,6 +143,10 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
             NotificationCenter.default.post(name: .toggleGitDiff, object: toolbar)
         }
 
+        toolbar.onImageGalleryRequested = { [weak coordinator] in
+            coordinator?.focusedTerminal?.toggleImageGallery()
+        }
+
         toolbar.onModifiersChanged = { [weak coordinator] modifiers in
             coordinator?.focusedTerminal?.activeKeyboardModifiers = modifiers
         }

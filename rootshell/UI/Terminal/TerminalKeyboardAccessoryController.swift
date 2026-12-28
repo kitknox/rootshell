@@ -2221,6 +2221,10 @@ final class TerminalKeyboardAccessoryController: NSObject {
             NotificationCenter.default.post(name: .toggleGitDiff, object: host.keyboardHostView)
         }
 
+        keyboardAccessory?.onImageGalleryRequested = { [weak host] in
+            (host?.keyboardHostView as? Ghostty.TerminalView)?.toggleImageGallery()
+        }
+
         keyboardAccessory?.onLayoutInvalidated = { [weak self] in
             self?.refreshKeyboardLayoutAfterAccessoryChange()
         }

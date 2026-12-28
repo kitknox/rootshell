@@ -1068,6 +1068,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["project", "folder", "git", "details"]),
             row("agent-subscription-usage", String(localized: "Show Subscription Usage"), in: .codingAgents, icon: "gauge.with.needle",
                 keywords: ["subscription", "usage", "quota", "claude", "gauge"]),
+            row("agent-image-previews", String(localized: "Show Image Previews"), in: .codingAgents, icon: "photo.on.rectangle",
+                keywords: ["image", "picture", "screenshot", "thumbnail", "gallery", "quick look"]),
             row("agent-include-question", String(localized: "Include the Question"), in: .codingAgents, icon: "text.bubble",
                 keywords: ["notification detail", "question", "agent notifications"]),
 

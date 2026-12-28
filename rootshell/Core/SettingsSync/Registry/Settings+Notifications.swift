@@ -93,6 +93,9 @@ nonisolated extension Settings {
         static let usageTracking = SettingKey(
             "agentUsageTrackingEnabled", default: true, group: .codingAgents, configKey: "agent-usage-tracking-enabled",
             title: String(localized: "Show Subscription Usage", comment: "Setting title"))
+        static let imagePreviews = SettingKey(
+            "agentImagePreviewsEnabled", default: false, group: .codingAgents, configKey: "agent-image-previews-enabled",
+            title: String(localized: "Show Image Previews", comment: "Setting title"))
         static let inboxSort = SettingKey(
             "agentInboxSort", default: "static", group: .codingAgents, policy: .localByDefault, configKey: "agent-inbox-sort",
             title: String(localized: "Agent Sort", comment: "Setting title"))
@@ -102,7 +105,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             detectionEnabled.erased, attentionBadges.erased, projectProbes.erased, usageTracking.erased,
-            inboxSort.erased, usageAccountStates.erased,
+            imagePreviews.erased, inboxSort.erased, usageAccountStates.erased,
         ]
     }
 

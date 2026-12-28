@@ -1354,6 +1354,11 @@ class CatalystAppDelegate: AppDelegate {
             action: #selector(UIApplication.menuToggleGitDiff(_:)),
             keybind: .toggle_git_diff
         ))
+        sceneItems.append(keybindMenuCommand(
+            title: String(localized: "Image Gallery"),
+            action: #selector(UIApplication.menuToggleImageGallery(_:)),
+            keybind: .toggle_image_gallery
+        ))
         builder.replaceChildren(ofMenu: .newScene) { _ in releasingPaneKeyEquivalents(sceneItems) }
     }
 

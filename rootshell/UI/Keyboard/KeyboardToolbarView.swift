@@ -647,6 +647,9 @@ class KeyboardToolbarView: UIView {
     /// Callback when the git diff button is tapped
     var onGitDiffRequested: (() -> Void)?
 
+    /// Callback when the image gallery button is tapped
+    var onImageGalleryRequested: (() -> Void)?
+
     /// Callback when drawer opens/closes (for height updates)
     var onDrawerStateChanged: (() -> Void)?
 
@@ -1645,7 +1648,7 @@ class KeyboardToolbarView: UIView {
             button.accessibilityLabel = keyID.displayName
             button.delegate = self
             return button
-        case .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff:
+        case .pictureInPicture, .remoteDisplays, .choosePaneToZoom, .togglePaneZoom, .gitDiff, .imageGallery:
             let button = KeyboardSymbolButton(key: keyID.keyValue, display: .icon(keyID.iconName ?? ""), sizes: sizes)
             button.accessibilityLabel = keyID.displayName
             button.delegate = self
@@ -2665,6 +2668,10 @@ extension KeyboardToolbarView: KeyboardButtonDelegate {
         }
         if key == KeyID.gitDiff.keyValue {
             onGitDiffRequested?()
+            return
+        }
+        if key == KeyID.imageGallery.keyValue {
+            onImageGalleryRequested?()
             return
         }
         if key == KeyID.choosePaneToZoom.keyValue {

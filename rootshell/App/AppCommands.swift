@@ -575,6 +575,14 @@ struct FileCommands: Commands {
                 )
             }
             .modifier(DynamicShortcut(action: .toggle_git_diff, shortcuts: shortcutState.shortcuts))
+
+            Button("Image Gallery") {
+                UIApplication.shared.sendMenuAction(
+                    #selector(Ghostty.TerminalView.menuToggleImageGallery(_:)),
+                    from: nil
+                )
+            }
+            .modifier(DynamicShortcut(action: .toggle_image_gallery, shortcuts: shortcutState.shortcuts))
         }
     }
 }

@@ -2181,6 +2181,7 @@ final class AgentAttentionCenter {
             let input = AgentDetectionInput(lines: (text ?? "").components(separatedBy: "\n"))
             noteFleet(monitor, input: input, now: now)
             releaseProgramStatusLeftBehind(monitor, terminal: terminal, surface: surface, lines: input.lines)
+            if let agent = monitor.agent { terminal.noteAgentRows(input.lines, agentID: agent.id) }
             return true
         }
 
@@ -2256,6 +2257,9 @@ final class AgentAttentionCenter {
             monitor.adoptAgent(taking, source: .screen, now: now)
             resetProjectForNewAgent(monitor)
             requestProjectIfNeeded(for: monitor)
+        }
+        if let agent = monitor.agent {
+            terminal.noteAgentRows(lines, agentID: agent.id)
         }
         guard let agent = monitor.agent, !monitor.inStartupGrace else { return true }
 
@@ -2713,6 +2717,7 @@ final class AgentAttentionCenter {
                         statuses.append(status)
                     }
                     let agentRow = terminal.presentation.agentRow
+                    terminal.noteAgentStatus(agentRow)
                     if terminal === titlePane {
                         focusedAgentID = agentRow?.agentID
                     }

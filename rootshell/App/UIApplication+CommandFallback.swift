@@ -147,6 +147,10 @@ extension UIApplication {
         ghostty_postNotification(.toggleGitDiff)
     }
 
+    @objc func menuToggleImageGallery(_ sender: Any?) {
+        ghostty_postNotification(.toggleImageGallery)
+    }
+
     @objc func menuToggleThemePicker(_ sender: Any?) {
         ghostty_postNotification(.toggleThemePicker)
     }

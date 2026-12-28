@@ -242,7 +242,9 @@ struct FileManagerShortcut {
         all.filter { !$0.isFieldHandled && $0.group != .queue || $0.command == .focusQueue }
             .flatMap { shortcut in
                 shortcut.chords.map { chord in
-                    SidebarSearchExtraCommand(input: chord.input, modifiers: chord.modifiers, title: shortcut.title) {
+                    SidebarSearchExtraCommand(
+                        input: chord.input, modifiers: chord.modifiers, title: shortcut.title, isQuickLook: shortcut.command == .quickLook
+                    ) {
                         handler(shortcut.command, chord)
                     }
                 }
