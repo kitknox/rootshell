@@ -196,9 +196,15 @@ final class LocalSSHAgentServer: @unchecked Sendable {
 
         while let frame = SSHAgentWireCodec.readFrame(fd: fd) {
             let request = SSHAgentWireCodec.parse(frame: frame)
+            if case .invalidSessionBind = request {
+                logger.warning("Refused session-bind: malformed")
+                sessionBinds.markFailed()
+                SSHAgentWireCodec.writeFrame(fd: fd, frame: SSHAgentWireCodec.failureFrame)
+                continue
+            }
             if case .sessionBind(let hostKeyBlob, let sessionID, let signature, let forwarding) = request {
                 guard sessionBinds.record(hostKeyBlob: hostKeyBlob, sessionID: sessionID, signature: signature, isForwarding: forwarding) else {
-                    logger.warning("Refused session-bind: bad signature, rebind after authentication, or too many binds")
+                    logger.warning("Refused session-bind: bad signature, rebind after authentication or a failed bind, or too many binds")
                     SSHAgentWireCodec.writeFrame(fd: fd, frame: SSHAgentWireCodec.failureFrame)
                     continue
                 }
@@ -220,7 +226,8 @@ final class LocalSSHAgentServer: @unchecked Sendable {
             let sem = DispatchSemaphore(value: 0)
             nonisolated(unsafe) var response = SSHAgentWireCodec.failureFrame
             nonisolated(unsafe) var updatedGate: LocalAgentClientGateDecision?
-            let destinationForRequest = boundDestination
+            // No destination after a failed bind: rules that pin hosts or require a bind then refuse.
+            let destinationForRequest = sessionBinds.failed ? nil : boundDestination
             let cachedGateForRequest = cachedGate
             Task { @MainActor in
                 let result = await self.manager.handle(

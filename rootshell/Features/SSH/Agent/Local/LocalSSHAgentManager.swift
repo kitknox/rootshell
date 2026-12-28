@@ -21,14 +21,28 @@ nonisolated struct LocalAgentSessionBinds: Sendable {
 
     private var binds: [Bind] = []
 
+    /// A failed bind is final, as in OpenSSH: the hop it described is missing, so a later bind
+    /// (which a hostile hop can replay from another host) can't be trusted to name the first one.
+    private(set) var failed = false
+
     /// The first hop: the host the connecting client itself reached. Later hops, sent through a
     /// forwarded agent, can't replace it.
     var first: (hostKeyBlob: Data, isForwarding: Bool)? {
-        binds.first.map { ($0.hostKeyBlob, $0.isForwarding) }
+        failed ? nil : binds.first.map { ($0.hostKeyBlob, $0.isForwarding) }
+    }
+
+    mutating func markFailed() {
+        failed = true
     }
 
     mutating func record(hostKeyBlob: Data, sessionID: Data, signature: Data, isForwarding: Bool) -> Bool {
-        guard Self.signatureIsValid(hostKeyBlob: hostKeyBlob, sessionID: sessionID, signature: signature) else {
+        let recorded = append(hostKeyBlob: hostKeyBlob, sessionID: sessionID, signature: signature, isForwarding: isForwarding)
+        if !recorded { markFailed() }
+        return recorded
+    }
+
+    private mutating func append(hostKeyBlob: Data, sessionID: Data, signature: Data, isForwarding: Bool) -> Bool {
+        guard !failed, Self.signatureIsValid(hostKeyBlob: hostKeyBlob, sessionID: sessionID, signature: signature) else {
             return false
         }
         for bind in binds {
@@ -271,7 +285,7 @@ final class LocalSSHAgentManager {
             audit(peer: peer, action: .unlock, outcome: .allowed)
             return LocalAgentHandleResult(frame: SSHAgentWireCodec.successFrame, clientGate: gate)
 
-        case .unsupported:
+        case .invalidSessionBind, .unsupported:
             return LocalAgentHandleResult(frame: SSHAgentWireCodec.failureFrame, clientGate: gate)
 
         case .sessionBind:
@@ -584,6 +598,12 @@ final class LocalSSHAgentManager {
     ) async -> Data {
         guard lockDigest == nil else { return SSHAgentWireCodec.failureFrame }
 
+        // Refuse what we can't enforce (ssh-add -h), or the key would be added without its limits.
+        guard SSHAgentWireCodec.canEnforce(constraints) else {
+            audit(peer: peer, action: .add, keyName: identity.comment, outcome: .failed, detail: "unsupported constraint")
+            return SSHAgentWireCodec.failureFrame
+        }
+
         let decision = await requestApproval(
             subject: .addIdentity(comment: identity.comment),
             peer: peer,
@@ -832,7 +852,7 @@ final class LocalSSHAgentManager {
         case .removeIdentity, .removeAll: return .remove
         case .lock: return .lock
         case .unlock: return .unlock
-        case .sessionBind: return .sessionBind
+        case .sessionBind, .invalidSessionBind: return .sessionBind
         case .unsupported: return .deny
         }
     }

@@ -53,8 +53,8 @@ nonisolated enum SSHBanner {
     /// Sanitizes a server auth banner for native (non-terminal) display, such
     /// as the auth-banner card. Unlike `renderAuthBanner`, ALL escape
     /// sequences are stripped — including SGR — because native views render
-    /// plain text. Keeps printable Unicode and TAB, drops C0/C1 controls and
-    /// DEL, normalizes line endings to `\n`, and trims surrounding whitespace.
+    /// plain text. Keeps printable Unicode and TAB, drops C0/C1 controls, DEL
+    /// and bidi controls, normalizes line endings to `\n`, and trims surrounding whitespace.
     /// `trimsIndentation: false` trims only surrounding newlines, keeping the
     /// first line's leading spaces (text-art such as QR codes).
     static func plainText(_ raw: String, trimsIndentation: Bool = true) -> String {
@@ -75,6 +75,8 @@ nonisolated enum SSHBanner {
                     out.append(scalars[i]); i += 1
                 } else if v < 0x20 || (v >= 0x7f && v <= 0x9f) {
                     i += 1  // C0 controls, DEL, C1 range
+                } else if isBidiControl(v) {
+                    i += 1
                 } else {
                     out.append(scalars[i]); i += 1
                 }
@@ -83,6 +85,12 @@ nonisolated enum SSHBanner {
         }
         return lines.joined(separator: "\n")
             .trimmingCharacters(in: trimsIndentation ? .whitespacesAndNewlines : .newlines)
+    }
+
+    /// Bidi embeddings, overrides and isolates, which show text in another order than it is
+    /// stored (the set OpenSSH 6da2e3695 escapes). LRM and RLM only affect neighbors and stay.
+    private static func isBidiControl(_ value: UInt32) -> Bool {
+        (0x202a...0x202e).contains(value) || (0x2066...0x2069).contains(value)
     }
 
     /// A server-supplied name or message interpolated into terminal output (error text, remote
@@ -149,8 +157,8 @@ nonisolated enum SSHBanner {
     /// status (`ESC[…n`), OSC (window title, hyperlinks, `OSC 52` clipboard),
     /// DCS / PM / APC, etc. The banner is server-controlled and shown pre-auth,
     /// so it must not be able to move the cursor, query the terminal, touch the
-    /// clipboard, or rewrite the screen. TAB is kept; other C0 controls and DEL
-    /// are dropped.
+    /// clipboard, or rewrite the screen. TAB is kept; other C0 controls, DEL and
+    /// bidi controls are dropped.
     private static func sanitizeBannerLine(_ line: String) -> String {
         let scalars = Array(line.unicodeScalars)
         var out = String.UnicodeScalarView()
@@ -167,6 +175,8 @@ nonisolated enum SSHBanner {
                 // Strip other C0 controls, DEL, and the C1 range (U+0080–U+009F):
                 // C1 contains 8-bit CSI/OSC/DCS/ST (U+009B/9D/90/9C) which some
                 // terminals act on, which would bypass the ESC-sequence filter.
+                i += 1
+            } else if isBidiControl(v) {
                 i += 1
             } else {
                 out.append(scalars[i]); i += 1
