@@ -600,6 +600,17 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         return (leading + margin, trailing + margin)
     }
 
+    private var frontWidth = SettingsStore.shared.value(Settings.Keyboard.touchWidthDuoFront)
+
+    /// The Duo's front display takes a key width in portrait, docked.
+    private var offersFrontWidth: Bool {
+        guard !isFloating, DuoHingeEvents.isFrontDisplay, let window else { return false }
+        return window.bounds.width < window.bounds.height
+    }
+
+    /// Extra margin beside the typing rows alone; the toolbar and tool pages keep the full width.
+    private var typingMargin: CGFloat { offersFrontWidth && !splitActive ? frontWidth.margin : 0 }
+
     /// Thumb-sized keys (phone, detached card, iPad split) take phone touch rules.
     private var usesPhoneTouchRules: Bool {
         traitCollection.userInterfaceIdiom != .pad || isFloating || splitActive
@@ -1496,6 +1507,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             cancelInteraction(preservingModifiers: true)
             splitsWithoutFold = splits
         }
+        let frontWidth = SettingsStore.shared.value(Settings.Keyboard.touchWidthDuoFront)
+        if self.frontWidth != frontWidth {
+            cancelInteraction(preservingModifiers: true)
+            self.frontWidth = frontWidth
+        }
         let height = Self.resolvedHeightSetting()
         let glyphs = SettingsStore.shared.value(Settings.Keyboard.touchGlyphs)
         let toolbarSize = KeyboardToolbarSize.current
@@ -2249,19 +2265,22 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         rows.flatMap { $0 }.forEach { $0.isHidden = isToolbarOnly || drawerOpen }
         let columns = Model.columns(rows.map { $0.map(\.key) })
+        let typingMargin = typingMargin
+        let rowLeading = leading + typingMargin
+        let rowWidth = max(0, width - typingMargin * 2)
         for (index, row) in rows.enumerated() {
             let rowWeight = row.reduce(0) { $0 + $1.key.weight }
-            var inset: CGFloat = index < 3 ? Model.rowInset(weight: rowWeight, columns: columns, width: width) : 2
+            var inset: CGFloat = index < 3 ? Model.rowInset(weight: rowWeight, columns: columns, width: rowWidth) : 2
             if index == 3, extendsIntoBottomSafeArea, !isFloating, traitCollection.userInterfaceIdiom == .phone {
                 // Keep the entire bottom row at its normal height while fitting
                 // its end keys inside the rounded screen corners.
-                inset = max(2, min(width / 10, deviceBottomInset - min(leading, trailing)))
+                inset = max(2, min(rowWidth / 10, deviceBottomInset - min(leading, trailing) - typingMargin))
             }
             let frames = split.map {
-                Model.splitFrames($0.rows[index], metrics: $0.metrics, width: width, y: y, height: rowHeight,
+                Model.splitFrames($0.rows[index], metrics: $0.metrics, width: rowWidth, y: y, height: rowHeight,
                                   towardFold: index == 1, outerInset: index == 3 ? inset - 2 : 0)
-            } ?? Model.frames(keys: row.map(\.key), width: width, y: y, height: rowHeight, inset: inset)
-            for (cap, rect) in zip(row, frames) { cap.frame = rect.offsetBy(dx: leading, dy: 0) }
+            } ?? Model.frames(keys: row.map(\.key), width: rowWidth, y: y, height: rowHeight, inset: inset)
+            for (cap, rect) in zip(row, frames) { cap.frame = rect.offsetBy(dx: rowLeading, dy: 0) }
             y += rowHeight
         }
         if preview.isHidden, let key = rows.first?.first(where: \.key.isText) {
@@ -2287,7 +2306,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             layoutMenuButton.isHidden = false
         } else { layoutMenuButton.isHidden = true }
         // Only overhang the toolbar; suggestion buttons keep their full height.
-        let geometry = Model.typingGeometry(keys: rows.map { $0.map(\.key) }, frames: rows.map { $0.map(\.frame) },
+        let typingKeys = rows.map { $0.map(\.key) }
+        let geometry = Model.typingGeometry(keys: typingKeys,
+            frames: Model.extendingOuterActions(keys: typingKeys, frames: rows.map { $0.map(\.frame) }, by: typingMargin),
             minX: leading, width: width, overhang: suggestionsEnabled ? 0 : Model.topRowOverhang,
             touchCorrection: usesPhoneTouchRules)
         if typingGeometry.bounds != geometry.bounds || typingGeometry.targets.map(\.frame) != geometry.targets.map(\.frame)
@@ -3764,7 +3785,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
 
-    /// Placement (when this host can move the keyboard), Style, and Layout submenus.
+    /// Placement (when this host can move the keyboard), Width (Duo's front display), Style, and Layout submenus.
     private func keyboardMenuItems() -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
         // UIKit places the system container; only the in-app card can be requested,
@@ -3798,6 +3819,18 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             menus.append(UIMenu(title: String(localized: "Placement"),
                                 subtitle: choices.first { $0.0 == current }?.1,
                                 image: UIImage(systemName: "keyboard.badge.ellipsis"), children: placements))
+        }
+        if offersFrontWidth {
+            let currentWidth = frontWidth
+            let widths = Model.FrontWidth.allCases.map { width in
+                UIAction(title: width.displayName, state: width == currentWidth ? .on : .off) { _ in
+                    guard SettingsStore.shared.value(Settings.Keyboard.touchWidthDuoFront) != width else { return }
+                    SettingsStore.shared.set(Settings.Keyboard.touchWidthDuoFront, width)
+                }
+            }
+            menus.append(UIMenu(title: String(localized: "Width", comment: "Terminal keyboard menu"),
+                                subtitle: currentWidth.displayName,
+                                image: UIImage(systemName: "arrow.left.and.right"), children: widths))
         }
         let currentStyle = keyboardStyle
         let styles = Model.Style.allCases.map { style in

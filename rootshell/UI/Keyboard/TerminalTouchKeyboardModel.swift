@@ -264,6 +264,22 @@ nonisolated enum TerminalTouchKeyboardModel {
         }
     }
 
+    /// Width of the typing rows on iPhone Duo's front display, in portrait.
+    enum FrontWidth: String, CaseIterable, Sendable {
+        case full, narrow
+
+        var displayName: String {
+            switch self {
+            case .full: String(localized: "Full Width", comment: "Terminal keyboard width")
+            case .narrow: String(localized: "Narrow", comment: "Terminal keyboard width")
+            }
+        }
+
+        /// Space left on each side of the typing rows. Narrow puts the letters
+        /// where the system keyboard has them: 43.5pt apart on the 466pt display.
+        var margin: CGFloat { self == .narrow ? 13.5 : 0 }
+    }
+
     enum FloatingGlassStyle: String, CaseIterable, Sendable {
         case regular, clear, solid
 
@@ -1068,6 +1084,22 @@ nonisolated enum TerminalTouchKeyboardModel {
                 let bottom = shift(below: index) * frame.height
                 return CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: frame.height - top + bottom)
             }
+        }
+    }
+
+    /// Reaches Shift, Delete and the other outer action keys across the margin
+    /// beside them. Letters recover their margin in `TypingGeometry.hit`.
+    static func extendingOuterActions(keys: [[Key]], frames: [[CGRect]], by margin: CGFloat) -> [[CGRect]] {
+        guard margin > 0 else { return frames }
+        return zip(keys, frames).map { keys, frames in
+            var frames = frames
+            if let key = keys.first, !key.isText, let frame = frames.first {
+                frames[0] = CGRect(x: frame.minX - margin, y: frame.minY, width: frame.width + margin, height: frame.height)
+            }
+            if let key = keys.last, !key.isText, let last = frames.indices.last {
+                frames[last].size.width += margin
+            }
+            return frames
         }
     }
 

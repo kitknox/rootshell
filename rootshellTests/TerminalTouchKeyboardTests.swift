@@ -2493,6 +2493,36 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.dockedMargin(width: 644), 0)
     }
 
+    func testNarrowFrontDisplayRowsMatchTheSystemKeyboard() {
+        // Measured on iOS 27.3: Q starts 16pt in on the 466pt display, letters 43.5pt apart.
+        let margin = Model.FrontWidth.narrow.margin
+        let row = Model.frames(keys: Model.rows(page: .letters)[0], width: 466 - margin * 2, y: 0, height: 54, inset: 2)
+        XCTAssertEqual(row[1].minX - row[0].minX, 43.5, accuracy: 0.001)
+        XCTAssertEqual(row[0].minX + margin, 15.5, accuracy: 0.001)
+        XCTAssertEqual(row[9].maxX + margin, 450.5, accuracy: 0.001)
+        XCTAssertEqual(Model.FrontWidth.full.margin, 0)
+    }
+
+    func testNarrowRowsKeepShiftAndDeleteReachableFromTheDisplayEdge() throws {
+        let margin = Model.FrontWidth.narrow.margin
+        let keys = Model.rows(page: .letters)
+        let frames = keys.enumerated().map { index, row in
+            Model.frames(keys: row, width: 466 - margin * 2, y: Double(index) * 54, height: 54, inset: 2)
+                .map { $0.offsetBy(dx: margin, dy: 0) }
+        }
+        let geometry = Model.typingGeometry(
+            keys: keys, frames: Model.extendingOuterActions(keys: keys, frames: frames, by: margin),
+            minX: 0, width: 466, overhang: 0, touchCorrection: true)
+        func key(x: Double, row: Double) throws -> Model.Key {
+            geometry.targets[try XCTUnwrap(geometry.hit(at: CGPoint(x: x, y: row * 54 + 27)))].key
+        }
+        XCTAssertEqual(try key(x: 3, row: 2), keys[2].first)
+        XCTAssertEqual(try key(x: 463, row: 2), keys[2].last)
+        XCTAssertEqual(try key(x: 3, row: 0).title, "q")
+        XCTAssertEqual(try key(x: 463, row: 0).title, "p")
+        XCTAssertEqual(Model.extendingOuterActions(keys: keys, frames: frames, by: 0), frames)
+    }
+
     func testPreviewIsWiderThanItsKeyOnEveryDisplay() {
         // Portrait phone keys keep the original preview.
         XCTAssertEqual(Model.previewSize(key: CGSize(width: 39.8, height: 54)), Model.phonePreviewSize)

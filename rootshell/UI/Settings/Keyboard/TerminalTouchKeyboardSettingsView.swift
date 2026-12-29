@@ -11,6 +11,7 @@ struct TerminalTouchKeyboardSettingsView: View {
     @Setting(Settings.Keyboard.touchNeonBrightness) private var neonBrightness
     @Setting(Settings.Keyboard.touchHeight) private var keyboardHeight
     @Setting(Settings.Keyboard.touchHeightDuoFront) private var frontKeyboardHeight
+    @Setting(Settings.Keyboard.touchWidthDuoFront) private var frontKeyboardWidth
     @Environment(\.duoLayout) private var duoLayout
     @Setting(Settings.Keyboard.touchFloatingGlassStyle) private var floatingGlassStyle
     @Setting(Settings.Keyboard.touchFloatingGlassTintOpacity) private var floatingGlassTintOpacity
@@ -264,6 +265,7 @@ struct TerminalTouchKeyboardSettingsView: View {
             if showsDuoHeights {
                 heightPicker("Inner Display Height", key: Settings.Keyboard.touchHeight, selection: $keyboardHeight)
                 heightPicker("Front Display Height", key: Settings.Keyboard.touchHeightDuoFront, selection: frontHeight)
+                frontWidthPicker
             } else {
                 heightPicker("Keyboard Height", key: Settings.Keyboard.touchHeight, selection: $keyboardHeight)
             }
@@ -293,13 +295,26 @@ struct TerminalTouchKeyboardSettingsView: View {
     private func heightPicker<V: SettingValue>(
         _ title: LocalizedStringKey, key: SettingKey<V>, selection: Binding<Model.Height>
     ) -> some View {
+        sizePicker(title, key: key, selection: selection, choices: Model.Height.allCases,
+                   name: \.displayName, summary: selection.wrappedValue.summary)
+    }
+
+    private var frontWidthPicker: some View {
+        sizePicker("Front Display Width", key: Settings.Keyboard.touchWidthDuoFront, selection: $frontKeyboardWidth,
+                   choices: Model.FrontWidth.allCases, name: \.displayName, summary: frontKeyboardWidth.summary)
+    }
+
+    private func sizePicker<V: SettingValue, Choice: Hashable>(
+        _ title: LocalizedStringKey, key: SettingKey<V>, selection: Binding<Choice>,
+        choices: [Choice], name: KeyPath<Choice, String>, summary: String
+    ) -> some View {
         // The caption sits outside the picker's label: inside it, a narrow row
         // drops the value onto a line of its own.
         VStack(alignment: .leading, spacing: 0) {
             LabeledContent {
                 Picker(title, selection: selection) {
-                    ForEach(Model.Height.allCases, id: \.self) { height in
-                        Text(height.displayName).tag(height)
+                    ForEach(choices, id: \.self) { choice in
+                        Text(choice[keyPath: name]).tag(choice)
                     }
                 }
                 .pickerStyle(.menu)
@@ -308,7 +323,7 @@ struct TerminalTouchKeyboardSettingsView: View {
                 Text(title)
                     .settingRow(key)
             }
-            Text(selection.wrappedValue.summary)
+            Text(summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -553,6 +568,19 @@ private extension TerminalTouchKeyboardModel.Height {
         case .medium, .small, .extraSmall:
             String(localized: "Shorter keys and toolbar, leaving more room for the terminal.",
                    comment: "Terminal keyboard height description")
+        }
+    }
+}
+
+private extension TerminalTouchKeyboardModel.FrontWidth {
+    var summary: String {
+        switch self {
+        case .full:
+            String(localized: "Wider keys that reach the sides of the display.",
+                   comment: "Terminal keyboard width description")
+        case .narrow:
+            String(localized: "Keys keep clear of the sides, as on Apple’s keyboard. Applies in portrait.",
+                   comment: "Terminal keyboard width description")
         }
     }
 }

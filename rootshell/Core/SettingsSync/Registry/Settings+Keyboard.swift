@@ -16,6 +16,7 @@ extension TerminalWritingAssistanceMode: SettingValue {}
 extension KeyboardArrowJoystickButton.Mode: SettingValue {}
 extension TerminalTouchKeyboardModel.FloatingGlassStyle: SettingValue {}
 extension TerminalTouchKeyboardModel.Height: SettingValue {}
+extension TerminalTouchKeyboardModel.FrontWidth: SettingValue {}
 extension TerminalTouchKeyboardModel.Style: SettingValue {}
 extension TerminalTouchKeyboardModel.Layout: SettingValue {}
 extension TerminalTouchKeyboardModel.PhosphorColor: SettingValue {}
@@ -75,6 +76,10 @@ nonisolated extension Settings {
         static let touchHeightDuoFront = SettingKey<TerminalTouchKeyboardModel.Height?>(
             "terminalTouchKeyboardHeightDuoFront", default: nil, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-height-duo-front", title: String(localized: "Front Display Keyboard Height"))
+        static let touchWidthDuoFront = SettingKey(
+            "terminalTouchKeyboardWidthDuoFront", default: TerminalTouchKeyboardModel.FrontWidth.full,
+            group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-width-duo-front", title: String(localized: "Front Display Keyboard Width"))
         /// Splits the docked keys on iPad and on iPhone Duo's flat inner display, as a bent fold does.
         static let touchSplit = SettingKey(
             "terminalTouchKeyboardSplit", default: false, group: .keyboard, policy: .localByDefault,
@@ -180,7 +185,7 @@ nonisolated extension Settings {
             swapCommandOption.erased, optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
             writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchLayouts.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
             touchFlicks.erased, touchHoldSymbols.erased, touchCornerLabels.erased,
-            touchHeight.erased, touchHeightDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
+            touchHeight.erased, touchHeightDuoFront.erased, touchWidthDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchNeonBrightness.erased, touchClickSound.erased,
             spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
             touchChooserPresented.erased,
