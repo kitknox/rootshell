@@ -300,6 +300,8 @@ nonisolated enum TerminalTouchKeyboardModel {
 
         var rawValue: Int { oneShot.union(locked).union(held).reduce(0) { $0 | $1.rawValue } }
         func isActive(_ modifier: Modifier) -> Bool { rawValue & modifier.rawValue != 0 }
+        /// Whether a held modifier has gone into a chord.
+        func isChorded(_ modifier: Modifier) -> Bool { used.contains(modifier) }
         /// A finger is down on a modifier.
         var isHolding: Bool { !held.isEmpty }
 
@@ -477,6 +479,113 @@ nonisolated enum TerminalTouchKeyboardModel {
     }
 
     enum Page: CaseIterable { case letters, numbers, symbols }
+
+    /// A letter key by its place, so a second character stays put across layouts.
+    struct LetterPosition: Hashable, Sendable {
+        let row: Int, column: Int
+        /// The persisted name.
+        var id: String { "\(row)-\(column)" }
+
+        init(row: Int, column: Int) { self.row = row; self.column = column }
+        init?(id: String) {
+            let parts = id.split(separator: "-").compactMap { Int($0) }
+            guard parts.count == 2 else { return nil }
+            self.init(row: parts[0], column: parts[1])
+        }
+
+        /// The digits, every US punctuation key, and the shifted symbols commands
+        /// use most. With Shift these reach all of printable ASCII.
+        private static let defaults = ["1234567890", "~/-_=|:;'", "`\\@,.[]"].map(Array.init)
+
+        /// Nil past the US columns, where national layouts add letters.
+        var defaultCharacter: String? {
+            guard Self.defaults.indices.contains(row), Self.defaults[row].indices.contains(column) else { return nil }
+            return String(Self.defaults[row][column])
+        }
+    }
+
+    /// A typing key by what stays the same about it, to hold what the user put on it.
+    enum KeyPlace: Hashable, Sendable {
+        case letter(LetterPosition)
+        /// A key on the number or symbol page, which keeps its character on both.
+        case character(String)
+        case shift, delete, space, `return`
+        /// 123, #+= or ABC, whichever the page shows.
+        case page
+        /// The key for Apple's keyboard, and the one for the next layout.
+        case keyboard, globe
+
+        static let actions: [KeyPlace] = [.shift, .delete, .space, .return, .page, .keyboard, .globe]
+
+        /// Nil for a key no typing row has.
+        init?(_ key: Key, page: Page, layout: Layout) {
+            switch key.action {
+            case .text(" "): self = .space
+            case .text(let text) where page == .letters:
+                guard let position = layout.position(of: text) else { return nil }
+                self = .letter(position)
+            case .text(let text): self = .character(text)
+            case .modifier(.shift): self = .shift
+            case .key("\u{7f}"): self = .delete
+            case .key("\r"): self = .return
+            case .page: self = .page
+            case .switchKeyboard: self = .keyboard
+            case .nextLayout: self = .globe
+            default: return nil
+            }
+        }
+
+        /// The persisted name.
+        var id: String {
+            switch self {
+            case .letter(let position): position.id
+            case .character(let text): "character \(text)"
+            case .shift: "shift"
+            case .delete: "delete"
+            case .space: "space"
+            case .return: "return"
+            case .page: "page"
+            case .keyboard: "keyboard"
+            case .globe: "globe"
+            }
+        }
+
+        /// Only letters start out with a second character.
+        var defaultCharacter: String? {
+            if case .letter(let position) = self { return position.defaultCharacter }
+            return nil
+        }
+
+        /// A hold on Shift chords, on Delete repeats, on Space moves the cursor,
+        /// and on the last two opens a menu.
+        var takesHold: Bool {
+            switch self {
+            case .shift, .delete, .space, .keyboard, .globe: false
+            default: true
+            }
+        }
+    }
+
+    /// What Shift makes of a symbol on a US keyboard; nil where it has no pair.
+    static func usShifted(_ text: String) -> String? {
+        guard text.count == 1, let character = text.first else { return nil }
+        return usShiftPairs[character].map { String($0) }
+    }
+    private static let usShiftPairs = Dictionary(uniqueKeysWithValues:
+        zip("1234567890-=[]\\;',./`", "!@#$%^&*()_+{}|:\"<>?~"))
+
+    /// Which letter keys show their second character in the corner.
+    enum CornerLabels: String, CaseIterable, Sendable {
+        case all, numbers, off
+
+        var displayName: String {
+            switch self {
+            case .all: String(localized: "All", comment: "Terminal keyboard corner labels")
+            case .numbers: String(localized: "Numbers Only", comment: "Terminal keyboard corner labels")
+            case .off: String(localized: "Off", comment: "Terminal keyboard corner labels")
+            }
+        }
+    }
     enum Action: Hashable {
         case text(String), key(String), modifier(Modifier)
         case page, switchKeyboard, nextLayout, drawer, dismiss, joystick, compose, paste, tabs
@@ -494,6 +603,8 @@ nonisolated enum TerminalTouchKeyboardModel {
         var glyphColor: String? = nil
 
         var isText: Bool { if case .text = action { return true }; return false }
+        /// The title where there is room for a character or two.
+        var shortTitle: String { String(title.prefix(2)) }
         var returnsToLetters: Bool {
             switch action {
             case .text(" "), .text("'"), .key("\r"): true
@@ -594,6 +705,43 @@ nonisolated enum TerminalTouchKeyboardModel {
         }
     }
 
+    /// A quick upward stroke off a letter key, which types the key's second character.
+    struct Flick {
+        /// The key under the finger; Letter Prediction never moves a flick.
+        let key: Int
+        let origin: CGPoint
+        let began: TimeInterval
+        /// The upward travel that turns the letter into its second character.
+        let reach: CGFloat
+        /// Keys above that a slow drag could be correcting to. The top row has none, so there any stroke up flicks.
+        let slidesUp: Bool
+        private(set) var active = false
+        /// Set by the first flick, so pulling back and flicking again needs no new touch.
+        private var armed = false
+
+        /// A stroke that takes longer to leave its key is a slide to another one.
+        static let window: TimeInterval = 0.3
+        static func reach(keyHeight: CGFloat) -> CGFloat { max(16, keyHeight * 0.4) }
+
+        init(key: Int, origin: CGPoint, began: TimeInterval, keyHeight: CGFloat, slidesUp: Bool = true) {
+            self.key = key; self.origin = origin; self.began = began; self.slidesUp = slidesUp
+            reach = Self.reach(keyHeight: keyHeight)
+        }
+
+        /// Returns whether the stroke owns this movement, which then slides to no other key.
+        mutating func move(to point: CGPoint, at time: TimeInterval) -> Bool {
+            let up = origin.y - point.y, across = abs(point.x - origin.x)
+            if active {
+                // Back down on the key takes the letter again.
+                if up < reach * 0.5 { active = false }
+                return true
+            }
+            guard armed || !slidesUp || time - began <= Self.window, up > 0, across <= up else { return false }
+            if up >= reach { active = true; armed = true }
+            return true
+        }
+    }
+
     /// A contact keeps its selection until movement indicates a deliberate slide.
     struct TouchSelection {
         let initialPoint: CGPoint
@@ -604,11 +752,30 @@ nonisolated enum TerminalTouchKeyboardModel {
         private(set) var selected: Int?
         private(set) var dragged = false
         private(set) var consumed = false
+        /// Nil on a key that has no second character.
+        private var flick: Flick?
+        private var latestTime: TimeInterval
 
-        init(point: CGPoint, selected: Int, modifiers: Int, prior: LetterPrior? = nil) {
+        init(point: CGPoint, selected: Int, modifiers: Int, prior: LetterPrior? = nil, flick: Flick? = nil) {
             initialPoint = point; anchor = point; latestPoint = point
             self.selected = selected; self.modifiers = modifiers
             self.prior = prior
+            self.flick = flick
+            latestTime = flick?.began ?? 0
+        }
+
+        var flicked: Bool { flick?.active == true }
+        /// The key this touch types from.
+        var target: Int? { flicked ? flick?.key : selected }
+
+        /// Whether an upward stroke owns this movement. A touch that has slid to
+        /// another key no longer flicks.
+        mutating func trackFlick(to point: CGPoint, at time: TimeInterval) -> Bool {
+            guard !consumed, !dragged, flick != nil else { return false }
+            latestTime = time
+            guard flick?.move(to: point, at: time) == true else { return false }
+            latestPoint = point
+            return true
         }
 
         @discardableResult
@@ -647,12 +814,15 @@ nonisolated enum TerminalTouchKeyboardModel {
         mutating func takeSelection() -> Int? {
             guard !consumed else { return nil }
             consumed = true
-            return selected
+            return target
         }
 
-        mutating func finish(at point: CGPoint, in geometry: TypingGeometry, dockedPad: Bool,
+        /// `time` is the lift's; nil finishes at the last movement.
+        mutating func finish(at point: CGPoint, time: TimeInterval? = nil, in geometry: TypingGeometry, dockedPad: Bool,
                              cancelled: Bool = false) -> Int? {
             guard !cancelled else { cancel(); return nil }
+            // Before the bounds: a flick off the top row ends above the keys.
+            if trackFlick(to: point, at: time ?? latestTime) { return takeSelection() }
             if geometry.bounds.contains(point) {
                 // Releasing on an action key still cancels the letter.
                 guard geometry.textHit(at: point) != nil else { cancel(); return nil }
@@ -792,9 +962,14 @@ nonisolated enum TerminalTouchKeyboardModel {
     }
 
     /// The vertical counterpart of `pageSwipe`: down shrinks (+1), up grows (-1).
-    static func heightSwipe(translation: CGPoint, duration: TimeInterval) -> Int? {
-        pageSwipe(translation: CGPoint(x: translation.y, y: translation.x), duration: duration).map { -$0 }
+    /// `growTravel` is how far up a stroke goes before it grows the keyboard.
+    static func heightSwipe(translation: CGPoint, duration: TimeInterval, growTravel: CGFloat = 0) -> Int? {
+        guard translation.y >= 0 || -translation.y >= growTravel else { return nil }
+        return pageSwipe(translation: CGPoint(x: translation.y, y: translation.x), duration: duration).map { -$0 }
     }
+
+    /// Off a key that flicks, growing the keyboard takes a stroke well past a flick.
+    static func flickGrowTravel(rowHeight: CGFloat) -> CGFloat { max(110, rowHeight * 2) }
 
     /// The arrow a joystick drag points at; nil inside the dead zone.
     static func joystickArrow(dx: Double, dy: Double) -> String? {

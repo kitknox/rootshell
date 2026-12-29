@@ -334,6 +334,7 @@ final class TerminalTouchSculptedKeycap: TerminalTouchKeycap {
         label.font = .systemFont(ofSize: min(preferred, max(12, height - 6)),
                                  weight: toolbarKey || drawerKey || key.title.count > 1 ? .medium : legendWeight(.regular))
         label.frame = CGRect(x: 3, y: 0, width: max(0, plate.bounds.width - 6), height: max(0, height - (locked ? 4 : 0)))
+        layoutCorner()
         if drawerKey {
             label.numberOfLines = subtitleLabel.isHidden ? 2 : 1
             if !subtitleLabel.isHidden {

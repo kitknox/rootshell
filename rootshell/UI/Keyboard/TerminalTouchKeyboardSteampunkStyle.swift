@@ -118,6 +118,11 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// These caps are nearly round: their symbols sit above the letter, as on a typewriter.
+    override var centersCorner: Bool { true }
+    override var cornerInset: CGSize { CGSize(width: 7, height: max(4, plate.bounds.height * 0.11)) }
+    override var legendBottomInset: CGFloat { 4 }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -139,6 +144,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
         } else { label.font = font }
         let labelInset: CGFloat = small || drawer ? 5 : 4
         label.frame = CGRect(x: labelInset, y: 1, width: max(0, size.width - labelInset * 2), height: max(0, size.height - 3))
+        layoutCorner()
         if !subtitleLabel.isHidden {
             let subtitleHeight = min(14, size.height * 0.38)
             label.frame.size.height = max(0, size.height - subtitleHeight - 4)

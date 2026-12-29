@@ -274,6 +274,13 @@ struct TerminalTouchKeyboardSettingsView: View {
                 )
             }
             .themedRow()
+            NavigationLink(value: SettingsSearchDestination.touchKeys) {
+                DescribedLabel(
+                    title: "Keyboard Keys",
+                    description: "Choose what a flick up or a hold types, and which keys show it in the corner."
+                )
+            }
+            .themedRow()
         } header: {
             Text("Layout")
         } footer: {
@@ -451,8 +458,13 @@ struct TerminalTouchKeyboardSettingsView: View {
             )
             .themedRow()
             KeyboardTipRow(
+                symbol: "arrow.up", title: "Type symbols",
+                detail: "Flick up on a letter, or hold it, for the symbol in its corner. Shift gives the shifted symbol."
+            )
+            .themedRow()
+            KeyboardTipRow(
                 symbol: "arrow.up.and.down", title: "Change height",
-                detail: "Swipe up or down across the keys."
+                detail: "Swipe down across the keys to shrink them. A long swipe up, past two rows, makes them larger."
             )
             .themedRow()
             KeyboardTipRow(

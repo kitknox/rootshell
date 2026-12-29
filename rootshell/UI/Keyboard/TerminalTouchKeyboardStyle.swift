@@ -136,6 +136,100 @@ class TerminalTouchKeycap: UIView {
         badge.frame.origin = CGPoint(x: plate.bounds.width - badge.frame.width - badgeInset.width,
                                      y: plate.bounds.height - badge.frame.height - badgeInset.height)
     }
+
+    private var corner: UILabel?
+    private var cornerContent: (text: String?, symbol: String?)
+    /// The space from the plate's right and top edges to the corner label's ink.
+    var cornerInset: CGSize { CGSize(width: 4, height: max(3, plate.bounds.height * 0.1)) }
+    /// The space the letter's descender keeps from the plate's bottom edge.
+    var legendBottomInset: CGFloat { 2.5 }
+    /// Above the letter instead of in the corner, for caps with no corners.
+    var centersCorner: Bool { false }
+    /// A wide cap has room for both side by side.
+    private var stacksCorner: Bool { isCharacter && (centersCorner || plate.bounds.width < 56) }
+    private var isCharacter: Bool { key.isText && key.title.count == 1 }
+    /// Shorter caps cannot stack two characters anyone could read.
+    private var showsCorner: Bool { corner != nil && plate.bounds.height >= (stacksCorner ? 30 : 20) }
+
+    /// What a flick types, small in the plate's top-right corner: text, or a
+    /// symbol's name. Callers refresh it after `updateColor()`.
+    func setCorner(_ text: String?, symbol: String?) {
+        guard text != nil || symbol != nil else {
+            guard corner != nil else { return }
+            corner?.removeFromSuperview()
+            corner = nil
+            cornerContent = (nil, nil)
+            setNeedsLayout()
+            return
+        }
+        let corner = self.corner ?? {
+            let corner = UILabel()
+            corner.isAccessibilityElement = false
+            plate.addSubview(corner)
+            self.corner = corner
+            setNeedsLayout()
+            return corner
+        }()
+        if cornerContent != (text, symbol) {
+            cornerContent = (text, symbol)
+            corner.font = cornerFont(for: text)
+            corner.showKey(text ?? "", symbol: symbol, pointSize: 8.5, weight: .semibold)
+            setNeedsLayout()
+        }
+        // Quieter than the letter, and still readable where contrast is asked for.
+        let contrast = PaletteManager.shared.improveTextContrast || UIAccessibility.isDarkerSystemColorsEnabled
+        corner.textColor = label.textColor.withAlphaComponent(contrast ? 0.85 : 0.6)
+    }
+
+    private var cornerSize: CGFloat { plate.bounds.height < 36 ? 9 : 11 }
+    private func cornerFont(for text: String?) -> UIFont {
+        // Marks this small vanish at the size that suits a digit.
+        let isMark = text.map { $0.count == 1 && ".,`':;".contains($0) } ?? false
+        return .systemFont(ofSize: cornerSize + (isMark ? 2 : 0), weight: isMark ? .bold : .medium)
+    }
+
+    /// Places the corner label, and fits the letter into what is left below it.
+    /// Styles call this once the plate and the letter have their usual layout.
+    func layoutCorner() {
+        guard let corner else { return }
+        corner.isHidden = !showsCorner
+        guard showsCorner else { return }
+        let size = plate.bounds.size, inset = cornerInset
+        if cornerContent.symbol == nil { corner.font = cornerFont(for: cornerContent.text) }
+        corner.sizeToFit()
+        // Every label shares one band as tall as a digit, so a comma stays low in it and a quote high.
+        let band = UIFont.systemFont(ofSize: cornerSize, weight: .medium).capHeight
+        let baseline = inset.height + band
+        corner.frame.origin = CGPoint(
+            x: centersCorner && isCharacter ? (size.width - corner.frame.width) / 2 : size.width - corner.frame.width - inset.width,
+            y: cornerContent.symbol == nil ? baseline - corner.font.ascender
+                : inset.height + (band - corner.frame.height) / 2)
+        guard stacksCorner else { return }
+        let top = baseline + 2, room = size.height - legendBottomInset - top
+        // Descenders reach about a fifth of the size below the baseline.
+        let descent: CGFloat = 0.21
+        let need = label.font.capHeight + label.font.pointSize * descent
+        if need > room {
+            label.font = label.font.withSize((label.font.pointSize * max(0, room) / need * 2).rounded(.down) / 2)
+        }
+        let font = label.font!
+        let slack = max(0, room - font.capHeight - font.pointSize * descent)
+        let letterBaseline = top + slack / 2 + font.capHeight
+        // The label centers its line; the ink sits where the baseline puts it.
+        label.frame.origin.y = letterBaseline - font.ascender + font.lineHeight / 2 - label.frame.height / 2
+    }
+
+    /// What a flick or a hold offers, for VoiceOver. Read when it asks: Shift changes
+    /// it, and the keyboard switch and globe keys set actions of their own.
+    var typingActions: (() -> [UIAccessibilityCustomAction])?
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            guard let actions = typingActions?(), !actions.isEmpty else { return super.accessibilityCustomActions }
+            return actions + (super.accessibilityCustomActions ?? [])
+        }
+        set { super.accessibilityCustomActions = newValue }
+    }
+
     func updateColor() {}
     func finishVisualTransition() {}
     override func accessibilityActivate() -> Bool { activate?(); return true }
@@ -154,6 +248,25 @@ class TerminalTouchKeyPreview: UIView {
             let grown = bounds.height / TerminalTouchKeyboardModel.phonePreviewSize.height
             label.font = legendFont(size: legend.size * grown * TerminalTouchLegend.scale(newValue),
                                     weight: TerminalTouchLegend.weight(legend.weight, for: newValue))
+        }
+    }
+    /// Shows a key that types something other than a letter: its symbol, or its title.
+    func show(_ title: String, symbol: String?) {
+        text = title
+        label.showKey(title, symbol: symbol, pointSize: legend.size * 0.75)
+    }
+}
+
+extension UILabel {
+    /// A key's symbol in the label's color, or its title.
+    func showKey(_ title: String, symbol: String?, pointSize: CGFloat, weight: UIImage.SymbolWeight = .regular) {
+        let image = symbol.flatMap {
+            UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight))
+        }
+        if let image {
+            attributedText = NSAttributedString(attachment: NSTextAttachment(image: image.withRenderingMode(.alwaysTemplate)))
+        } else {
+            text = title
         }
     }
 }

@@ -65,6 +65,7 @@ final class TerminalTouchFlatKeycap: TerminalTouchKeycap {
             let size = 25 * legendScale, weight = legendWeight(.regular)
             if label.font.pointSize != size { label.font = .systemFont(ofSize: size, weight: weight) }
         }
+        layoutCorner()
     }
     override func updateColor() {
         let selected = self.selected, pressed = self.pressed, toolbarKey = self.toolbarKey

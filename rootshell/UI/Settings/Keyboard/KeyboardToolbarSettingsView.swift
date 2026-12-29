@@ -30,7 +30,7 @@ extension ToolbarContext {
 
 /// Ends the toolbar's undo history with the screen that made it, so an undo
 /// somewhere else in the window cannot reach back into it.
-private final class ToolbarHistoryScope {
+final class ToolbarHistoryScope {
     weak var undoManager: UndoManager?
 
     deinit {
@@ -143,6 +143,7 @@ struct KeyboardToolbarSettingsView: View {
             toolbarPickerSection
             previewSection
             optionsSection
+            touchKeysSection
             if !hasOwnLayout {
                 sharedLayoutSection
             }
@@ -258,7 +259,7 @@ struct KeyboardToolbarSettingsView: View {
                 sharedEditsAllowed.removeAll()
             }
         } message: {
-            Text("This will restore the default Terminal toolbar, remove the Screen Sharing and KVM toolbars' own layouts, and delete all custom keys. Saved layouts are kept.")
+            Text("This will restore the default Terminal toolbar, remove the Screen Sharing and KVM toolbars' own layouts, and delete all custom keys, on keyboard keys too. Saved layouts are kept.")
         }
     }
 
@@ -328,6 +329,37 @@ struct KeyboardToolbarSettingsView: View {
     private func nextPulse(_ slot: KeySlot) -> ToolbarKeyPulse {
         pulseToken += 1
         return ToolbarKeyPulse(slot: slot, token: pulseToken)
+    }
+
+    /// The other place these keys go: a flick or a hold on the terminal keyboard's own keys.
+    @ViewBuilder
+    private var touchKeysSection: some View {
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        Section {
+            NavigationLink {
+                TouchKeysSettingsView(sharesHistory: true)
+                    .settingsCloseItem()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.up.square")
+                        .foregroundStyle(.tint)
+                        .frame(width: 24)
+                    Text("Keyboard Keys")
+                    SettingPinTag(Settings.KeyboardToolbar.touchKeys.erased)
+                    Spacer()
+                    if !manager.touchKeys.isEmpty {
+                        Text("Customized")
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                    }
+                }
+            }
+            .themedRow()
+            .settingContextMenu(Settings.KeyboardToolbar.touchKeys)
+        } footer: {
+            Text("Put symbols, toolbar keys and custom keys on the terminal keyboard's own keys, for a flick up or a hold.")
+        }
+        #endif
     }
 
     // MARK: - Edits

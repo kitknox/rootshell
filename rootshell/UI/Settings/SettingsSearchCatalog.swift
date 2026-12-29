@@ -33,6 +33,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case battery
     case visor
     case toolbarKeys
+    case touchKeys
     case touchKeyboard
     case dictation
     case dictationModels
@@ -239,6 +240,10 @@ extension SettingsSearchDestination {
         case .toolbarKeys:
             Meta(section: .terminal, title: String(localized: "Toolbar Keys"), systemImage: "keyboard",
                  keywords: ["toolbar", "custom keys"])
+        case .touchKeys:
+            Meta(section: .terminal, title: String(localized: "Keyboard Keys"), systemImage: "arrow.up.square",
+                 keywords: ["flick", "swipe up", "hold", "long press", "symbols", "numbers", "secondary", "accents",
+                            "terminal keyboard", "custom keys", "remap", "letter keys", "shift key", "return key"])
         case .dictation:
             Meta(section: .terminal, title: String(localized: "Dictation"), systemImage: "mic",
                  keywords: ["dictation", "speech", "voice", "microphone", "speech to text", "transcribe", "parakeet",
@@ -485,7 +490,7 @@ extension SettingsSearchDestination {
         switch self {
         case .appIcon:
             return AppIconManager.isSupported
-        case .touchKeyboard:
+        case .touchKeyboard, .touchKeys:
             return !SearchBuild.isCatalyst && !SearchBuild.isVisionOS
         case .dictation, .dictationModels, .dictationVocabulary:
             return DictationSupport.isCompiled
@@ -1009,6 +1014,14 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("toolbar-saved-layouts", String(localized: "Saved Toolbar Layouts"), in: .toolbarKeys,
                 keywords: ["save", "backup", "restore", "copy", "duplicate", "layout"]),
 
+            // MARK: Keyboard Keys (touch)
+            row("touch-keys-flick", String(localized: "Flick Up for Symbols"), in: .touchKeys, icon: "arrow.up",
+                keywords: ["flick", "swipe up", "numbers", "symbols", "terminal keyboard"], available: isTouch),
+            row("touch-keys-hold", String(localized: "Hold for Symbols"), in: .touchKeys, icon: "hand.tap",
+                keywords: ["long press", "hold", "accents", "symbols", "terminal keyboard"], available: isTouch),
+            row("touch-keys-corner-labels", String(localized: "Corner Labels"), in: .touchKeys, icon: "textformat.superscript",
+                keywords: ["hint", "corner", "secondary", "keycap", "terminal keyboard"], available: isTouch),
+
             // MARK: Keyboard Shortcuts
             row("keybinds-ghostty-import", String(localized: "Import Keybinds from Ghostty Config"), in: .keyboardShortcuts, icon: "doc.badge.plus",
                 keywords: ["ghostty config", "keybind", "import", "reload"]),
@@ -1432,6 +1445,12 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         #endif
     case .toolbarKeys:
         KeyboardToolbarSettingsView()
+    case .touchKeys:
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        TouchKeysSettingsView()
+        #else
+        EmptyView()
+        #endif
     case .dictation:
         #if canImport(FluidAudio) && !CHINA_BUILD
         DictationSettingsView()

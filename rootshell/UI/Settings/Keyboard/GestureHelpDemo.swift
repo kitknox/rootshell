@@ -5,7 +5,7 @@ import SwiftUI
 struct GestureHelpDemo: View {
     enum Kind {
         case pinKeyboard, collapseToolbar, moveRestore, lockModifier
-        case joystickMode, joystickMove, spaceCursor, keyboardPages, floatKeyboard, moveKeyboard
+        case joystickMode, joystickMove, spaceCursor, letterFlick, keyboardPages, floatKeyboard, moveKeyboard
         case menuTwoFinger, menuDoubleTap, newConnection, fontSize, tabSwipe, selection, selectionMode, loupeRightClick
         case exposeReveal, exposePages, exposeResize, hoverPreview, sidebarReveal
         case equalizeSplits, rearrangePanes, sidebarReset, remoteTabs, pencil
@@ -19,6 +19,7 @@ struct GestureHelpDemo: View {
             case .joystickMode: "Hold for 1.5 seconds to switch modes."
             case .joystickMove: "Drag and hold to repeat arrow keys."
             case .spaceCursor: "Hold Space, then slide to move the cursor."
+            case .letterFlick: "Flick up on a letter, or hold it, for its symbol."
             case .keyboardPages: "Swipe sideways across the keys to change pages, or up and down to resize."
             case .floatKeyboard: "Pinch in to float. Spread to dock."
             case .moveKeyboard: "Drag the handle. Double-tap to dock."
@@ -55,7 +56,7 @@ struct GestureHelpDemo: View {
                 #else
                 "Scroll Mode"
                 #endif
-            case .spaceCursor, .keyboardPages, .floatKeyboard, .moveKeyboard: "Terminal Keyboard"
+            case .spaceCursor, .letterFlick, .keyboardPages, .floatKeyboard, .moveKeyboard: "Terminal Keyboard"
             case .remoteTabs: "Screen Sharing"
             case .pencil: "Apple Pencil"
             default: nil
@@ -164,6 +165,17 @@ private struct GestureDemoDrawing {
             rect(CGRect(x: 35 + 35 * progress, y: 31, width: 3, height: 10), accent)
             trail(40, 66, 80, 66)
             touch(40 + 40 * progress, 66, hold: phase < 0.23)
+        case .letterFlick:
+            terminal()
+            for (index, letter) in ["A", "S", "D"].enumerated() {
+                let x = 21 + CGFloat(index) * 27
+                box(CGRect(x: x, y: 46, width: 24, height: 28), active: index == 1)
+                text(letter, x + 11, 63, 13)
+                text(["~", "/", "-"][index], x + 19, 52, 8)
+            }
+            trail(60, 66, 60, 38)
+            touch(60, 66 - 28 * progress)
+            if progress > 0.5 { text("/", 86, 36, 18) }
         case .keyboardPages:
             terminal()
             keyboard(CGRect(x: 15, y: 40, width: 90, height: 33))

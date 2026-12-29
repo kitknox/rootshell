@@ -25,6 +25,8 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
 
     var touchKeyboardHeldModifiers: KeyModifiers { keyboardAccessoryController?.glassBarHeldModifiers ?? [] }
 
+    func touchKeyboardConsumeHeldModifiers() { keyboardAccessoryController?.consumeGlassBarModifiers() }
+
     /// Force ASCII Keyboard asks Apple's keyboard for ASCII; this one answers with a Latin layout.
     var touchKeyboardTakesLatinOnly: Bool { SettingsStore.shared.value(Settings.Keyboard.forceASCIIKeyboard) }
 
@@ -53,8 +55,12 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
     func touchKeyboardSend(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
         guard touchKeyboardCanSend else { return }
         let held = touchKeyboardHeldModifiers
-        let modifiers = modifiers.union(held)
         defer { if !held.isEmpty { keyboardAccessoryController?.consumeGlassBarModifiers() } }
+        touchKeyboardSendExactly(key, modifiers: modifiers.union(held), shifted: shifted)
+    }
+
+    func touchKeyboardSendExactly(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
+        guard touchKeyboardCanSend else { return }
         // Special keys bypass insertText, but still interrupt consecutive spaces.
         resetDoubleSpaceTracking()
         // A shortcut wins before the named keys below reach the encoder.

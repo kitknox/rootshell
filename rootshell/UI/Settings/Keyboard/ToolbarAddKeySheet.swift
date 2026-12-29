@@ -24,43 +24,10 @@ struct ToolbarAddKeySheet: View {
 
     private var drawerRows: Int { manager.layout(for: context).drawerRows.count }
 
-    private struct Group: Identifiable {
-        let title: String
-        let slots: [KeySlot]
-        /// Ends in a row that makes a new custom key.
-        var offersNew = false
-        var id: String { title }
-    }
-
-    private var groups: [Group] {
-        let builtIn = KeyID.allCases.filter { $0.isAvailable(in: context) }
-        func keys(_ categories: KeyID.KeyCategory...) -> [KeySlot] {
-            builtIn.filter { categories.contains($0.category) }.map(KeySlot.builtIn)
-        }
-        let all = [
-            Group(title: String(localized: "Custom Keys"), slots: manager.customKeys.map { .custom($0.id) },
-                  offersNew: true),
-            Group(title: String(localized: "Modifiers"), slots: keys(.modifier)),
-            Group(title: String(localized: "Navigation"), slots: keys(.special, .navigation)),
-            Group(title: String(localized: "Actions"), slots: keys(.action, .toggle)),
-            Group(title: String(localized: "Symbols"), slots: keys(.symbol)),
-        ]
-        let query = search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return all }
-        return all.map { group in
-            Group(title: group.title, slots: group.slots.filter { matches($0, query) })
-        }.filter { !$0.slots.isEmpty }
-    }
-
-    private func matches(_ slot: KeySlot, _ query: String) -> Bool {
-        if ToolbarKeyChip.label(for: slot, manager: manager).localizedCaseInsensitiveContains(query) { return true }
-        return slot.keyID?.keyValue.localizedCaseInsensitiveContains(query) ?? false
-    }
-
     var body: some View {
         NavigationStack {
             List {
-                ForEach(groups) { group in
+                ForEach(ToolbarKeyGroup.all(for: context, manager: manager, matching: search)) { group in
                     Section(group.title) {
                         ForEach(group.slots, id: \.self) { keyRow($0) }
                         if group.offersNew {

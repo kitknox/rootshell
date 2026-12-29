@@ -53,6 +53,7 @@ class KeyboardToolbarManager {
         Settings.KeyboardToolbar.glassBarWithTerminalKeyboard.name,
         Settings.KeyboardToolbar.glyphColoring.name,
         Settings.KeyboardToolbar.keyColors.name,
+        Settings.KeyboardToolbar.touchKeys.name,
         Settings.KeyboardToolbar.minKeyWidthPhone.name,
         Settings.KeyboardToolbar.minKeyWidthPad.name,
         Settings.KeyboardToolbar.minKeyWidthDuoInner.name,
@@ -112,6 +113,15 @@ class KeyboardToolbarManager {
         didSet {
             guard !isReloading, keyColors != oldValue else { return }
             save(keyColors.isEmpty ? nil : keyColors, to: Settings.KeyboardToolbar.keyColors)
+        }
+    }
+
+    /// What the terminal keyboard's letter keys type on a flick or a hold.
+    /// They use the same custom keys as the toolbars, so they are edited here.
+    private(set) var touchKeys: TouchKeyMap {
+        didSet {
+            guard !isReloading, touchKeys != oldValue else { return }
+            save(touchKeys.isEmpty ? nil : touchKeys, to: Settings.KeyboardToolbar.touchKeys)
         }
     }
 
@@ -390,6 +400,7 @@ class KeyboardToolbarManager {
         customKeys = Self.loadCustomKeys()
         savedLayouts = Self.loadSavedLayouts()
         keyColors = Self.loadKeyColors()
+        touchKeys = Self.loadTouchKeys()
         drawerOpenByDefault = SettingsStore.shared.get(Settings.KeyboardToolbar.drawerOpenByDefault)
         drawerToggleMode = SettingsStore.shared.get(Settings.KeyboardToolbar.drawerToggleMode)
         showsKeycaps = SettingsStore.shared.get(Settings.KeyboardToolbar.keycaps)
@@ -447,6 +458,9 @@ class KeyboardToolbarManager {
         }
         if keys.contains(Settings.KeyboardToolbar.keyColors.name) {
             keyColors = Self.loadKeyColors()
+        }
+        if keys.contains(Settings.KeyboardToolbar.touchKeys.name) {
+            touchKeys = Self.loadTouchKeys()
         }
         if keys.contains(Settings.KeyboardToolbar.drawerOpenByDefault.name) {
             drawerOpenByDefault = SettingsStore.shared.get(Settings.KeyboardToolbar.drawerOpenByDefault)
@@ -665,11 +679,13 @@ class KeyboardToolbarManager {
     }
 
     /// Back to a fresh install: default terminal layout, no layouts of their
-    /// own for the other contexts, and no custom keys.
+    /// own for the other contexts, and no custom keys. Letter keys that used
+    /// one go back to their defaults; their other changes stay.
     func resetToDefaults() {
         config = ToolbarLayoutConfig.defaultConfig(for: currentIdiom)
         customLayouts = [:]
         customKeys = []
+        touchKeys.removeSlots { $0.customID != nil }
         notifyChange()
     }
 
@@ -681,6 +697,7 @@ class KeyboardToolbarManager {
         var customLayouts: [ToolbarContext: ToolbarLayoutConfig]
         var customKeys: [CustomKey]
         var keyColors: [String: String]
+        var touchKeys: TouchKeyMap
     }
 
     /// The parts of that state one edit changed, as they were before it. Undo
@@ -691,14 +708,16 @@ class KeyboardToolbarManager {
         var customLayouts: [ToolbarContext: ToolbarLayoutConfig?] = [:]
         var customKeys: [CustomKey]?
         var keyColors: [String: String]?
+        var touchKeys: TouchKeyMap?
 
         var isEmpty: Bool {
-            config == nil && customLayouts.isEmpty && customKeys == nil && keyColors == nil
+            config == nil && customLayouts.isEmpty && customKeys == nil && keyColors == nil && touchKeys == nil
         }
     }
 
     private var editSnapshot: EditSnapshot {
-        EditSnapshot(config: config, customLayouts: customLayouts, customKeys: customKeys, keyColors: keyColors)
+        EditSnapshot(config: config, customLayouts: customLayouts, customKeys: customKeys, keyColors: keyColors,
+                     touchKeys: touchKeys)
     }
 
     /// What turns the state now back into `before`.
@@ -710,6 +729,7 @@ class KeyboardToolbarManager {
         }
         if customKeys != before.customKeys { patch.customKeys = before.customKeys }
         if keyColors != before.keyColors { patch.keyColors = before.keyColors }
+        if touchKeys != before.touchKeys { patch.touchKeys = before.touchKeys }
         return patch
     }
 
@@ -721,6 +741,7 @@ class KeyboardToolbarManager {
         for (context, layout) in patch.customLayouts { customLayouts[context] = layout }
         if let customKeys = patch.customKeys { self.customKeys = customKeys }
         if let keyColors = patch.keyColors { self.keyColors = keyColors }
+        if let touchKeys = patch.touchKeys { self.touchKeys = touchKeys }
         notifyChange()
         isRecordingEdit = false
         return self.patch(restoring: before)
@@ -768,7 +789,24 @@ class KeyboardToolbarManager {
         historyRevision += 1
     }
 
+    // MARK: - Keyboard Keys
+
+    /// One change to the letter keys, saved and announced once.
+    func updateTouchKeys(_ change: (inout TouchKeyMap) -> Void) {
+        var updated = touchKeys
+        change(&updated)
+        guard updated != touchKeys else { return }
+        touchKeys = updated
+        notifyChange()
+    }
+
     // MARK: - Custom Key CRUD
+
+    /// Adds a key that no toolbar places, for a letter key to use.
+    func addCustomKey(_ key: CustomKey) {
+        customKeys.append(key)
+        notifyChange()
+    }
 
     /// Custom keys are one shared set; each layout places them itself. A new
     /// key starts in the first drawer row of the layout it was made for.
@@ -787,6 +825,7 @@ class KeyboardToolbarManager {
 
     func deleteCustomKey(id: UUID) {
         customKeys.removeAll { $0.id == id }
+        touchKeys.removeSlots { $0 == .custom(id) }
         for context in ToolbarContext.allCases {
             update(context) { $0.remove(.custom(id)) }
         }
@@ -903,6 +942,10 @@ class KeyboardToolbarManager {
 
     private static func loadKeyColors() -> [String: String] {
         load([String: String].self, from: Settings.KeyboardToolbar.keyColors) ?? [:]
+    }
+
+    private static func loadTouchKeys() -> TouchKeyMap {
+        load(TouchKeyMap.self, from: Settings.KeyboardToolbar.touchKeys) ?? TouchKeyMap()
     }
 
     private static func loadLayout(for context: ToolbarContext, idiom: UIUserInterfaceIdiom) -> ToolbarLayoutConfig? {

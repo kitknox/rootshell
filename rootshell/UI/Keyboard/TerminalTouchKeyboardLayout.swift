@@ -64,6 +64,16 @@ nonisolated extension TerminalTouchKeyboardModel {
             }
         }
 
+        /// Where a letter key sits; nil for text no letter row has.
+        func position(of text: String) -> LetterPosition? {
+            for (row, letters) in letterRows.enumerated() {
+                if let index = letters.firstIndex(where: { String($0) == text }) {
+                    return LetterPosition(row: row, column: letters.distance(from: letters.startIndex, to: index))
+                }
+            }
+            return nil
+        }
+
         /// Whether the letter rows carry the ASCII alphabet.
         var isLatin: Bool { Self.asciiLetters.isSubset(of: letterRows.joined()) }
 

@@ -137,6 +137,17 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         return CGSize(width: shape.side + 5, height: shape.front + 1)
     }
 
+    override var cornerInset: CGSize {
+        guard design == .beigeBox else { return super.cornerInset }
+        // On the cap's face, inside its skirt.
+        let shape = Art.BeigeShape(size: plate.bounds.size, role: role)
+        return CGSize(width: shape.side + 2.5 - lean, height: shape.back + 2.5)
+    }
+    override var legendBottomInset: CGFloat {
+        guard design == .beigeBox else { return super.legendBottomInset }
+        return Art.BeigeShape(size: plate.bounds.size, role: role).front + 0.5
+    }
+
     init(_ key: TerminalTouchKeyboardModel.Key, design: TerminalTouchRetroArtwork.Design, small: Bool = false,
          drawer: Bool = false, subtitle: String? = nil) {
         self.design = design; self.small = small; self.drawer = drawer
@@ -196,6 +207,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         let shape = design == .beigeBox ? Art.BeigeShape(size: size, role: role) : nil
         let margin = shape.map { $0.side + 1.5 } ?? 4
         label.frame = CGRect(x: margin + lean, y: lift, width: max(0, size.width - margin * 2), height: max(0, size.height - bottom))
+        layoutCorner()
         if !subtitleLabel.isHidden {
             let subtitleHeight = min(14, size.height * 0.38)
             label.frame.size.height = max(0, size.height - subtitleHeight - 4)

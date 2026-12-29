@@ -2060,6 +2060,9 @@ final class TerminalKeyboardAccessoryController: NSObject {
         keyboardAccessory?.onModifiersChanged = { [weak self] modifiers in
             self?.activeKeyboardModifiers = modifiers
             self?.onActiveKeyboardModifiersChanged?(modifiers)
+            #if !os(visionOS) && !targetEnvironment(macCatalyst)
+            if self?.glassBarCarriesTouchToolbar == true { self?.touchKeyboard?.heldModifiersDidChange() }
+            #endif
             Ghostty.logger.debug("TerminalView: Toolbar modifiers changed to rawValue: \(modifiers.rawValue)")
         }
 

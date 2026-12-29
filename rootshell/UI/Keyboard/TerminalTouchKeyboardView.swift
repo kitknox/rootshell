@@ -33,6 +33,8 @@ protocol TerminalTouchKeyboardHost: AnyObject {
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { get }
     /// Modifiers held outside the keyboard, on a toolbar above it, that join its next key.
     var touchKeyboardHeldModifiers: KeyModifiers { get }
+    /// Ends the ones latched for a single key, for a key that already has them in it.
+    func touchKeyboardConsumeHeldModifiers()
     /// Whether the host takes Latin letters only: an address or ASCII field,
     /// or a terminal with Force ASCII Keyboard on.
     var touchKeyboardTakesLatinOnly: Bool { get }
@@ -41,7 +43,10 @@ protocol TerminalTouchKeyboardHost: AnyObject {
     /// the keyboard's own modifiers. True when the host consumed it.
     func touchKeyboardConsumeShortcut(_ key: String, modifiers: KeyModifiers) -> Bool
     /// `shifted` is the layout's Shift output for a letter key; nil keeps US casing.
+    /// The host adds the modifiers it holds.
     func touchKeyboardSend(_ key: String, modifiers: KeyModifiers, shifted: Character?)
+    /// The same with `modifiers` and no others.
+    func touchKeyboardSendExactly(_ key: String, modifiers: KeyModifiers, shifted: Character?)
     func touchKeyboardAccept(_ text: String, context: TerminalTouchKeyboardModel.SuggestionContext)
     func touchKeyboardInvalidateSuggestions()
     #if canImport(FluidAudio) && !CHINA_BUILD
@@ -58,6 +63,10 @@ extension TerminalTouchKeyboardHost {
     func touchKeyboardAppearanceDidChange() {}
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { nil }
     var touchKeyboardHeldModifiers: KeyModifiers { [] }
+    func touchKeyboardConsumeHeldModifiers() {}
+    func touchKeyboardSendExactly(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
+        touchKeyboardSend(key, modifiers: modifiers, shifted: shifted)
+    }
     var touchKeyboardTakesLatinOnly: Bool { false }
     func touchKeyboardConsumeShortcut(_ key: String, modifiers: KeyModifiers) -> Bool { false }
     func touchKeyboardSend(_ key: String, modifiers: KeyModifiers) {
@@ -71,10 +80,58 @@ extension TerminalTouchKeyboardHost {
 /// would also tap the key.
 private final class TerminalTouchMenuKeyButton: UIButton {
     private(set) var showedMenu = false
+    /// Starts a flick off this key, when it has one to make.
+    var makeFlick: ((CGPoint, TimeInterval) -> TerminalTouchKeyboardModel.Flick?)?
+    var onFlickChanged: ((_ active: Bool) -> Void)?
+    /// An active flick is over, made or not.
+    var onFlickEnded: (() -> Void)?
+    var onFlick: (() -> Void)?
+    private var flick: TerminalTouchKeyboardModel.Flick?
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         showedMenu = false
+        flick = touches.first.flatMap { makeFlick?($0.location(in: window), $0.timestamp) }
         super.touchesBegan(touches, with: event)
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        trackFlick(touches, with: event)
+        super.touchesMoved(touches, with: event)
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        trackFlick(touches, with: event)
+        guard flick?.active == true, !showedMenu else {
+            endFlick()
+            return super.touchesEnded(touches, with: event)
+        }
+        // A button takes a lift well above it for a tap; this one was a flick.
+        super.touchesCancelled(touches, with: event)
+        endFlick()
+        onFlick?()
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        endFlick()
+        super.touchesCancelled(touches, with: event)
+    }
+    /// Also the keyboard's own way to drop the touch, as when it moves to another
+    /// terminal: the lift that still comes must not flick there.
+    override func cancelTracking(with event: UIEvent?) {
+        endFlick()
+        super.cancelTracking(with: event)
+    }
+
+    private func endFlick() {
+        let wasActive = flick?.active == true
+        flick = nil
+        if wasActive { onFlickEnded?() }
+    }
+
+    private func trackFlick(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard flick != nil, !showedMenu, let touch = touches.first else { return }
+        let wasActive = flick?.active
+        for sample in event?.coalescedTouches(for: touch) ?? [touch] {
+            _ = flick?.move(to: sample.location(in: window), at: sample.timestamp)
+        }
+        if let active = flick?.active, active != wasActive { onFlickChanged?(active) }
     }
 
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
@@ -272,6 +329,8 @@ private final class TerminalKeyboardPageSwipe: UIGestureRecognizer {
     private var origin = CGPoint.zero
     private var originTime: TimeInterval = 0
     var allowsVertical = false
+    /// How far up a stroke travels before it grows the keyboard, where a shorter one flicks.
+    var growTravel: CGFloat = 0
     var offset = 0
     var heightOffset = 0
 
@@ -295,7 +354,8 @@ private final class TerminalKeyboardPageSwipe: UIGestureRecognizer {
         if let offset = TerminalTouchKeyboardModel.pageSwipe(translation: delta, duration: duration) {
             self.offset = offset
             state = .recognized
-        } else if allowsVertical, let offset = TerminalTouchKeyboardModel.heightSwipe(translation: delta, duration: duration) {
+        } else if allowsVertical, let offset = TerminalTouchKeyboardModel.heightSwipe(
+            translation: delta, duration: duration, growTravel: growTravel) {
             heightOffset = offset
             state = .recognized
         } else if !allowsVertical, abs(delta.y) > 35 {
@@ -728,6 +788,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         return keys
     }
 
+    /// The typing key at a point, for a settings preview to hit-test.
+    func typingKey(at point: CGPoint) -> Model.Key? {
+        cap(at: point).flatMap { isTypingKey($0) ? $0.key : nil }
+    }
+
     /// Main-row keys this width sends to the drawer.
     var overflowedToolbarSlots: Set<KeySlot> {
         let shown = Set(controls.map(\.key) + toolbarMiddleKeys)
@@ -792,7 +857,12 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var keyboardStyle = SettingsStore.shared.value(Settings.Keyboard.touchStyle)
     private var preview = SettingsStore.shared.value(Settings.Keyboard.touchStyle).makePreview()
     private let accents = UIStackView()
-    private var accentChoices: [String] = []
+    private struct HoldChoice {
+        let key: Model.Key
+        /// The key's second character, not an accent of its letter.
+        var isSymbol = false
+    }
+    private var accentChoices: [HoldChoice] = []
     private var accentIndex = 0
     private let checker = UITextChecker()
     private var suggestionTask: Task<Void, Never>?
@@ -831,6 +901,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var hapticsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHaptics)
     private var clickSoundEnabled = SettingsStore.shared.value(Settings.Keyboard.touchClickSound)
     private var characterPreviewEnabled = SettingsStore.shared.value(Settings.Keyboard.touchCharacterPreview)
+    /// The cap showing its second character in place of a preview.
+    private weak var flickedCap: TerminalTouchKeycap?
+    private var flicksEnabled = SettingsStore.shared.value(Settings.Keyboard.touchFlicks)
+    private var holdSymbolsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHoldSymbols)
+    private var cornerLabels = SettingsStore.shared.value(Settings.Keyboard.touchCornerLabels)
     private var heightSetting = TerminalTouchKeyboardView.resolvedHeightSetting()
     /// The detached keyboard sizes itself, so it keeps the default metrics.
     private var keyboardHeight: Model.Height { isFloating || fillUsesDefaultMetrics ? .large : heightSetting }
@@ -847,6 +922,18 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private lazy var haptic = UIImpactFeedbackGenerator(style: .light, view: self)
     #endif
 
+    /// The modifiers one press acts with, as they were when it began: this
+    /// keyboard's own, and the host's, such as the Glass Bar's.
+    private struct CapturedModifiers {
+        var own = 0
+        var held: KeyModifiers = []
+        var all: KeyModifiers { KeyModifiers(rawValue: own).union(held) }
+        var isShifted: Bool { all.contains(.shift) }
+    }
+    private var modifiersNow: CapturedModifiers {
+        CapturedModifiers(own: modifierState.rawValue, held: host?.touchKeyboardHeldModifiers ?? [])
+    }
+
     private final class Contact {
         let initial: TerminalTouchKeycap
         var current: TerminalTouchKeycap?
@@ -860,10 +947,23 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         var consumed = false
         var trackpad = false
         var accent = false
+        /// Set once the finger moves off the choice its hold opened on.
+        var slidesAccents = false
         var direction: String?
         var began: TimeInterval = 0
         /// Began during fast typing, when merged touches are likely.
         var fastTyping = false
+        /// The key under the finger, where Letter Prediction made `initial` another.
+        var touched: TerminalTouchKeycap
+        /// Modifiers on at touch-down, without the one this touch is on.
+        var modifiers = 0
+        /// The host's own at touch-down, such as the Glass Bar's.
+        var held: KeyModifiers = []
+        /// A flick off a key that types no character, such as Shift. Text keys keep theirs in `selection`.
+        var actionFlick: Model.Flick?
+        var startModifiers: Int { selection?.modifiers ?? modifiers }
+        var captured: CapturedModifiers { CapturedModifiers(own: startModifiers, held: held) }
+        var isFlicked: Bool { selection?.flicked ?? (actionFlick?.active == true) }
         /// Movement held back while the contact may still be two merged taps.
         var deferredPoint: CGPoint?
         let order: UInt64
@@ -876,7 +976,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         /// Set once the touch slid off a page key: the page to return to after typing.
         var pageSlide: Model.Page?
         init(key: TerminalTouchKeycap, point: CGPoint, order: UInt64, selection: Model.TouchSelection?) {
-            initial = key; current = key; origin = point; latest = point
+            initial = key; current = key; touched = key; origin = point; latest = point
             self.order = order; self.selection = selection
         }
     }
@@ -1119,6 +1219,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             self.selectLayout(self.pendingLayout.next(after: self.layout, in: self.enabledLayouts))
         }, for: .primaryActionTriggered)
         addSubview(layoutMenuButton)
+        installMenuKeyFlick(on: styleMenuButton) { [weak self] in self?.keyboardSwitchCap }
+        installMenuKeyFlick(on: layoutMenuButton) { [weak self] in self?.layoutKeyCap }
         grabber.setImage(UIImage(systemName: "ellipsis"), for: .normal)
         grabber.accessibilityLabel = String(localized: "Move keyboard")
         grabber.accessibilityHint = String(localized: "Drag to move. Double-tap to dock.")
@@ -1386,6 +1488,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         hapticsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHaptics)
         clickSoundEnabled = SettingsStore.shared.value(Settings.Keyboard.touchClickSound)
         characterPreviewEnabled = SettingsStore.shared.value(Settings.Keyboard.touchCharacterPreview)
+        flicksEnabled = SettingsStore.shared.value(Settings.Keyboard.touchFlicks)
+        holdSymbolsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHoldSymbols)
+        cornerLabels = SettingsStore.shared.value(Settings.Keyboard.touchCornerLabels)
         let splits = SettingsStore.shared.value(Settings.Keyboard.touchSplit)
         if splitsWithoutFold != splits {
             cancelInteraction(preservingModifiers: true)
@@ -1696,7 +1801,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         flat.toolbarSurface = style.floating ? nil : style.toolbar
     }
 
-    private func makeCap(_ key: Model.Key, small: Bool = false, style: Model.Style? = nil) -> TerminalTouchKeycap {
+    /// `typing` for a key of the typing rows, which the detached footer draws small too.
+    private func makeCap(_ key: Model.Key, small: Bool = false, typing: Bool = false, style: Model.Style? = nil) -> TerminalTouchKeycap {
         let cap = (style ?? keyboardStyle).makeKeycap(key, small: small)
         if small { configureToolbarSurface(for: cap) }
         cap.palette = keycapPalette
@@ -1712,17 +1818,62 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 self.perform(cap)
             }
         }
-        if case .text(let text) = key.action, let variants = layout.variants(for: text, shifted: false) {
-            cap.accessibilityCustomActions = variants.filter { $0 != text }.map { variant in
-                UIAccessibilityCustomAction(name: layout.variantAccessibilityName(variant) ?? variant) { [weak self] _ in
-                    guard let self, self.canSend else { return false }
-                    self.perform(Model.Key(title: variant, action: .text(variant)))
-                    return true
-                }
-            }
-        }
+        cap.typingActions = { [weak self] in self?.typingAccessibilityActions(for: key, isTyping: typing) ?? [] }
         addSubview(cap)
         return cap
+    }
+
+    private func accessibilityName(of key: Model.Key) -> String {
+        key.accessibility ?? layout.variantAccessibilityName(key.title) ?? key.title
+    }
+
+    /// What a flick or a hold on the key offers, for the Shift that is on when VoiceOver asks.
+    private func typingAccessibilityActions(for key: Model.Key, isTyping: Bool) -> [UIAccessibilityCustomAction] {
+        var text: String?
+        if case .text(let typed) = key.action, typed != " " { text = typed }
+        let symbol = isTyping && offersSymbol(on: key) ? currentFlickKey(for: key) : nil
+        let own = text.map(legend)
+        let others = holdChoices(for: text, on: key, isTyping: isTyping, shifted: isShiftOn).map(\.key)
+            .filter { $0.action != symbol?.action && $0.action != own.map { .text($0) } }
+        return ([symbol].compactMap { $0 } + others).map { output in
+            UIAccessibilityCustomAction(name: accessibilityName(of: output)) { [weak self] _ in
+                guard let self, self.canSend else { return false }
+                self.performSymbol(output, from: key, with: self.modifiersNow)
+                return true
+            }
+        }
+    }
+
+    /// The key a toolbar slot stands for; nil where it is gone or has nothing to do.
+    private static func key(for slot: KeySlot, in context: ToolbarContext) -> Model.Key? {
+        switch slot {
+        case .custom(let id):
+            guard let custom = KeyboardToolbarManager.shared.customKey(for: id) else { return nil }
+            return Model.Key(title: custom.label, action: .custom(id), symbol: custom.availableIconName, accessibility: custom.label)
+        case .builtIn(let id):
+            guard id.isAvailable(in: context) else { return nil }
+            let action: Model.Action
+            let title: String
+            switch id {
+            case .esc: action = .key("\u{1b}"); title = "Esc"
+            case .ctrl: action = .modifier(.control); title = "Ctrl"
+            case .alt: action = .modifier(.alt); title = "Alt"
+            case .shift: action = .modifier(.shift); title = "Shift"
+            case .cmd: action = .modifier(.command); title = "Cmd"
+            case .tab: action = .key("\t"); title = "Tab"
+            case .arrowDrawerToggle: action = .joystick; title = id.displayName
+            case .drawerToggle: action = .drawer; title = "…"
+            case .dismiss: action = .dismiss; title = id.displayName
+            case .tabSwitcher: action = .tabs; title = id.displayName
+            case .compose: action = .compose; title = id.displayName
+            case .paste: action = .paste; title = id.displayName
+            default:
+                title = id.category == .symbol ? id.keyValue : id.displayName
+                action = id.category == .symbol ? .text(id.keyValue)
+                    : (id.category == .navigation ? .key(id.keyValue) : .toolbar(id.keyValue))
+            }
+            return Model.Key(title: title, action: action, symbol: id.iconName, accessibility: id.displayName)
+        }
     }
 
     private func loadToolbarConfiguration() {
@@ -1742,43 +1893,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         let manager = KeyboardToolbarManager.shared
         let toolbarLayout = manager.layout(for: toolbarContext)
-        func makeKey(for slot: KeySlot) -> Model.Key? {
-            let glyphColor = manager.glyphColorHex(for: slot)
-            switch slot {
-            case .custom(let id):
-                guard let custom = manager.customKey(for: id) else { return nil }
-                return Model.Key(title: custom.label, action: .custom(id), symbol: custom.availableIconName, accessibility: custom.label,
-                                 glyphColor: glyphColor)
-            case .builtIn(let id):
-                guard !toolbarLayout.hiddenKeys.contains(id) else { return nil }
-                guard id.isAvailable(in: toolbarContext) else { return nil }
-                let action: Model.Action
-                let title: String
-                switch id {
-                case .esc: action = .key("\u{1b}"); title = "Esc"
-                case .ctrl: action = .modifier(.control); title = "Ctrl"
-                case .alt: action = .modifier(.alt); title = "Alt"
-                case .shift: action = .modifier(.shift); title = "Shift"
-                case .cmd: action = .modifier(.command); title = "Cmd"
-                case .tab: action = .key("\t"); title = "Tab"
-                case .arrowDrawerToggle: action = .joystick; title = id.displayName
-                case .drawerToggle: action = .drawer; title = "…"
-                case .dismiss: action = .dismiss; title = id.displayName
-                case .tabSwitcher: action = .tabs; title = id.displayName
-                case .compose: action = .compose; title = id.displayName
-                case .paste: action = .paste; title = id.displayName
-                default:
-                    title = id.category == .symbol ? id.keyValue : id.displayName
-                    action = id.category == .symbol ? .text(id.keyValue)
-                        : (id.category == .navigation ? .key(id.keyValue) : .toolbar(id.keyValue))
-                }
-                return Model.Key(title: title, action: action, symbol: id.iconName, accessibility: id.displayName,
-                                 glyphColor: glyphColor)
-            }
-        }
         slotsByToolbarKey.removeAll()
         func key(for slot: KeySlot) -> Model.Key? {
-            let key = makeKey(for: slot)
+            if let id = slot.keyID, toolbarLayout.hiddenKeys.contains(id) { return nil }
+            var key = Self.key(for: slot, in: toolbarContext)
+            key?.glyphColor = manager.glyphColorHex(for: slot)
             if let key { slotsByToolbarKey[key] = slot }
             return key
         }
@@ -1901,7 +2020,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             : Model.rows(page: page, floating: isFloating, layout: layout, layoutKey: showsLayoutKey)
         // In the detached footer the switch and layout keys draw plain, like Apple's globe.
         rows = typingRows.map { $0.map {
-            makeCap($0, small: isFloating && ($0.action == .switchKeyboard || $0.action == .nextLayout))
+            makeCap($0, small: isFloating && ($0.action == .switchKeyboard || $0.action == .nextLayout), typing: true)
         } }
         refreshLayoutKeyActions()
         // VoiceOver reads another script's letters in their language.
@@ -2246,10 +2365,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if let index = typingIndex(at: point) { return rows.flatMap { $0 }[index] }
         return controls.first { $0.frame.contains(point) }
     }
-    private func feedback() {
+    private func feedback(intensity: CGFloat = 0.8) {
         #if !os(visionOS)
         guard hapticsEnabled else { return }
-        haptic.impactOccurred(intensity: 0.8)
+        haptic.impactOccurred(intensity: intensity)
         // Keep the engine warm for the next key.
         haptic.prepare()
         #endif
@@ -2288,7 +2407,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             let prior = allowsPrediction ? snapshot.flatMap { layout.predictionPrefix($0.token) }.flatMap(predictionPrior) : nil
             if let index = typingGeometry.predictedHit(at: point, prior: prior) {
                 key = rows.flatMap { $0 }[index]
-                selection = Model.TouchSelection(point: point, selected: index, modifiers: modifierState.rawValue, prior: prior)
+                selection = Model.TouchSelection(point: point, selected: index, modifiers: modifierState.rawValue, prior: prior,
+                                                 flick: flick(at: point, time: touch.timestamp))
             }
         }
         let id = ObjectIdentifier(touch)
@@ -2297,9 +2417,20 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         contact.windowOrigin = touch.location(in: window)
         contact.began = touch.timestamp
         contact.fastTyping = midWord
+        contact.modifiers = modifierState.rawValue
+        contact.held = host?.touchKeyboardHeldModifiers ?? []
+        if selection != nil, let index = typingGeometry.hit(at: point) { contact.touched = rows.flatMap { $0 }[index] }
+        // A prediction is about the letter a tap meant. What a hold does belongs to the key it is on.
+        let heldAction = contact.touched.key.action
+        if selection == nil, isTypingKey(key) { contact.actionFlick = flick(from: key, at: point, time: touch.timestamp) }
+        // Fingers down together are a chord, whichever lifts first: its modifiers flick no more.
+        for other in contacts.values {
+            if case .modifier = other.initial.key.action { other.actionFlick = nil }
+            if case .modifier = key.key.action { contact.actionFlick = nil }
+        }
         if key.key.isText { lastTextDown = touch.timestamp }
         // Mid-word, Space waits longer before becoming the cursor trackpad.
-        let holdDelay = key.key.action == .text(" ") && midWord ? 630 : 420
+        let holdDelay = heldAction == .text(" ") && midWord ? 630 : 420
         contact.interactionMode = controls.contains(where: { $0 === key }) ? toolbarInteractionMode : .accessory
         contacts[id] = contact
         key.pressed = true
@@ -2339,8 +2470,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 guard !Task.isCancelled, let self, let contact, self.contacts[id] === contact else { return }
                 // A slide held back during the merge window still disarms the hold.
                 if self.resolveDeferredMove(contact) { self.refreshContactFeedback() }
-                guard !Task.isCancelled, self.canSend, !contact.consumed, contact.current === contact.initial else { return }
-                switch key.key.action {
+                guard !Task.isCancelled, self.canSend, !contact.consumed, contact.current === contact.initial,
+                      !contact.isFlicked else { return }
+                switch heldAction {
                 case .key("\u{7f}"):
                     // With repeat off, the lift sends the one delete.
                     guard let deleteRepeat, deleteRepeat.isEnabled else { break }
@@ -2360,6 +2492,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                     self.feedback()
                 case .text(let text) where !self.isToolbarOnly:
                     self.showAccents(for: text, contact: contact)
+                case .key("\r") where self.isTypingKey(key), .page:
+                    self.showAccents(for: nil, contact: contact)
                 case .dismiss:
                     contact.consumed = true
                     self.cancelInteraction()
@@ -2420,9 +2554,14 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 continue
             }
             if contact.selection != nil && contact.consumed && !contact.accent && !contact.trackpad { continue }
+            if !contact.consumed, trackFlick(contact, touch: touch, with: event) { continue }
             if contact.accent {
-                accentIndex = min(accentChoices.count - 1, max(0, Int((point.x - accents.frame.minX) / (accents.bounds.width / CGFloat(accentChoices.count)))))
-                updateAccentSelection()
+                // A resting finger drifts; near a cell's edge that must not pick the next one.
+                if abs(point.x - contact.origin.x) > 8 { contact.slidesAccents = true }
+                if contact.slidesAccents {
+                    accentIndex = choiceIndex(at: point)
+                    updateAccentSelection()
+                }
                 continue
             }
             if contact.trackpad {
@@ -2555,12 +2694,52 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         return true
     }
 
-    private func commit(_ contact: Contact, at point: CGPoint? = nil) {
+    private func isTypingKey(_ cap: TerminalTouchKeycap) -> Bool {
+        !isToolbarOnly && !controls.contains { $0 === cap }
+    }
+
+    /// The start of a possible flick, from the text key under the finger.
+    private func flick(at point: CGPoint, time: TimeInterval) -> Model.Flick? {
+        guard let index = typingGeometry.hit(at: point) else { return nil }
+        return flick(from: rows.flatMap { $0 }[index], index: index, at: point, time: time)
+    }
+
+    private func flick(from cap: TerminalTouchKeycap, index: Int = 0, at point: CGPoint, time: TimeInterval) -> Model.Flick? {
+        guard flicksEnabled, currentFlickKey(for: cap.key) != nil else { return nil }
+        // No key above the first row to slide to.
+        let isTopRow = rows.first?.contains { $0 === cap } == true
+        return Model.Flick(key: index, origin: point, began: time, keyHeight: cap.frame.height, slidesUp: !isTopRow)
+    }
+
+    /// Reads every sample since the last event, each at its own time: a stroke
+    /// handled late, while the keys draw, is as quick as the finger made it.
+    @discardableResult
+    private func trackFlick(_ contact: Contact, touch: UITouch, with event: UIEvent?) -> Bool {
+        // A key of the toolbar's scrolling row is a button of its own, and chords without a contact here.
+        if case .modifier(let modifier) = contact.initial.key.action, modifierState.isChorded(modifier) { contact.actionFlick = nil }
+        let wasFlicked = contact.isFlicked
+        var owned = false
+        for sample in event?.coalescedTouches(for: touch) ?? [touch] {
+            let point = sample.location(in: self)
+            owned = contact.selection != nil
+                ? contact.selection?.trackFlick(to: point, at: sample.timestamp) == true
+                : contact.actionFlick?.move(to: point, at: sample.timestamp) == true
+        }
+        guard owned else { return false }
+        contact.deferredPoint = nil
+        guard contact.isFlicked != wasFlicked else { return true }
+        contact.task?.cancel()
+        contact.current = contact.selection.map { $0.target.map { rows.flatMap { $0 }[$0] } } ?? contact.initial
+        feedback(intensity: 0.5)
+        return true
+    }
+
+    private func commit(_ contact: Contact, at point: CGPoint? = nil, time: TimeInterval? = nil) {
         guard !contact.consumed else { return }
         resolveDeferredMove(contact)
         let index: Int?
         if let point = point ?? contact.selection?.latestPoint {
-            index = contact.selection?.finish(at: point, in: typingGeometry,
+            index = contact.selection?.finish(at: point, time: time, in: typingGeometry,
                 dockedPad: !usesPhoneTouchRules)
         } else {
             index = contact.selection?.takeSelection()
@@ -2569,6 +2748,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         contact.task?.cancel()
         guard let index else { return }
         let key = typingGeometry.targets[index].key
+        if contact.selection?.flicked == true, let output = flickKey(for: key, shifted: isShifted(contact)) {
+            performSymbol(output, from: key, with: contact.captured)
+            return
+        }
         perform(key, modifiers: KeyModifiers(rawValue: contact.selection!.modifiers))
         returnToLetters(after: key)
     }
@@ -2611,13 +2794,183 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         preview.isHidden = true
         if !active.contains(where: { $0.accent || $0.trackpad }),
            let contact = active.last(where: { !$0.consumed && $0.current != nil }), let cap = contact.current {
-            showPreview(cap, modifiers: contact.selection?.modifiers)
+            showPreview(cap, modifiers: contact.selection?.modifiers, symbol: flickedOutput(contact))
+        }
+        showFlickOnCap(active)
+    }
+
+    /// The key a flick is about to type.
+    private func flickedOutput(_ contact: Contact) -> Model.Key? {
+        guard contact.isFlicked, let cap = contact.current else { return nil }
+        return flickKey(for: cap.key, shifted: isShifted(contact))
+    }
+
+    /// With Character Preview off, the key itself shows what the flick types.
+    private func showFlickOnCap(_ active: [Contact]) {
+        let flicked = characterPreviewEnabled ? nil : active.last { !$0.consumed && $0.selection?.flicked == true }
+        if let cap = flickedCap, cap !== flicked?.current {
+            flickedCap = nil
+            if case .text(let text) = cap.key.action { cap.setLegend(legend(for: text)) }
+        }
+        // Space keeps its name; its flick shows in a preview either way.
+        guard let flicked, let cap = flicked.current, cap.key.action != .text(" "),
+              let output = flickedOutput(flicked) else { return }
+        flickedCap = cap
+        cap.setLegend(output.shortTitle)
+    }
+
+    private func legend(for text: String) -> String { isShiftOn ? layout.shifted(text) : text }
+
+    // MARK: Second characters
+
+    /// What flicking up on a letter key types, as the key that types it.
+    private func flickKey(for key: Model.Key, shifted: Bool = false) -> Model.Key? {
+        guard let place = Model.KeyPlace(key, page: page, layout: layout) else { return nil }
+        let output = KeyboardToolbarManager.shared.touchKeys.flick(at: place, shifted: shifted)
+        if output == .none { return nil }
+        // A key this keyboard cannot press here gives way to the default symbol.
+        let fallback = TouchKeyMap.defaultFlick(at: place)
+        return outputKey(output) ?? outputKey(shifted ? TouchKeyMap.defaultShifted(for: fallback) : fallback)
+    }
+
+    /// Whether a touch can reach a key's symbol: by a flick, or by a hold where the key has none of its own.
+    private func offersSymbol(on key: Model.Key) -> Bool {
+        flicksEnabled || (holdSymbolsEnabled && Model.KeyPlace(key, page: page, layout: layout)?.takesHold == true)
+    }
+
+    /// What a flick would type now. With Shift on, that can be something where
+    /// the plain flick is nothing, and the reverse.
+    private func currentFlickKey(for key: Model.Key) -> Model.Key? {
+        flickKey(for: key, shifted: isShiftOn)
+    }
+
+    /// Shift on this keyboard or on a Glass Bar that carries its toolbar.
+    private var isShiftOn: Bool {
+        modifierState.isActive(.shift) || host?.touchKeyboardHeldModifiers.contains(.shift) == true
+    }
+
+    private func outputKey(_ output: TouchKeyOutput) -> Model.Key? {
+        switch output {
+        case .none: return nil
+        case .text(let text): return Model.Key(title: text, action: .text(text))
+        case .slot(let slot):
+            guard let key = Self.key(for: slot, in: toolbarContext) else { return nil }
+            // An ordinary text field takes characters, and Tab or an arrow; it has no toolbar to act for.
+            if textFieldMode == .keysOnly {
+                if case .custom(let id) = slot {
+                    return KeyboardToolbarManager.shared.customKey(for: id)?.plainCharacter == nil ? nil : key
+                }
+                switch key.action {
+                case .text, .key: return key
+                default: return nil
+                }
+            }
+            return key
         }
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, cancelled: false) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, cancelled: true) }
-    private func finish(_ touches: Set<UITouch>, cancelled: Bool) {
+    private func isShifted(_ contact: Contact) -> Bool { contact.captured.isShifted }
+
+    /// Does what a flick or a hold chose. Text already has Shift in it. Nothing
+    /// here reads the modifiers on now: one pressed since is for the next key.
+    private func performSymbol(_ output: Model.Key, from letter: Model.Key, with captured: CapturedModifiers) {
+        guard canSend else { return }
+        switch output.action {
+        case .text(let text):
+            type(text, named: chord(for: text, from: letter, with: captured.all), with: captured)
+        case .key(let value): send(value, modifiers: captured.all, with: captured)
+        case .custom(let id): performCustom(id, with: captured)
+        case .modifier(let modifier):
+            // A tap on the modifier's own key: one latches it, two lock it.
+            modifierState.begin(modifier)
+            modifierState.end(modifier, at: ProcessInfo.processInfo.systemUptime)
+            publishModifiers()
+        default: perform(output)
+        }
+    }
+
+    /// The key a shortcut knows a character by: Cmd-Shift-[ is the bracket key
+    /// with Shift, not a brace, and Cmd-Shift-T is not Cmd with a capital.
+    private func chord(for text: String, from letter: Model.Key, with modifiers: KeyModifiers) -> (text: String, modifiers: KeyModifiers) {
+        guard modifiers.contains(.shift) else { return (text, modifiers) }
+        if let plain = flickKey(for: letter), case .text(let base) = plain.action,
+           TouchKeyMap.defaultShifted(for: .text(base)) == .text(text) { return (base, modifiers) }
+        let lowercase = text.lowercased()
+        if lowercase != text, lowercase.count == 1 { return (lowercase, modifiers) }
+        // Shift chose this character and is spent, wherever it was pressed.
+        return (text, modifiers.subtracting(.shift))
+    }
+
+    /// Inserts `text`, unless a shortcut is waiting for it or a modifier makes it
+    /// a chord. Those get it as `named`.
+    private func type(_ text: String, named chord: (text: String, modifiers: KeyModifiers), with captured: CapturedModifiers) {
+        guard captured.all.subtracting(.shift).isEmpty else {
+            return send(chord.text, modifiers: chord.modifiers, with: captured)
+        }
+        if host?.touchKeyboardConsumeShortcut(chord.text, modifiers: chord.modifiers) != true { host?.touchKeyboardInsert(text) }
+        spend(captured)
+    }
+
+    private func send(_ key: String, modifiers: KeyModifiers, with captured: CapturedModifiers) {
+        host?.touchKeyboardSendExactly(key, modifiers: modifiers,
+                                       shifted: modifiers.contains(.shift) ? layout.shiftedLetter(key) : nil)
+        spend(captured)
+    }
+
+    /// Ends the captured modifiers that were latched for one key.
+    private func spend(_ captured: CapturedModifiers) {
+        if !captured.held.isEmpty { host?.touchKeyboardConsumeHeldModifiers() }
+        modifierState.consume(captured.own)
+        publishModifiers()
+        updateSuggestions()
+        updatePrediction()
+    }
+
+    private func performCustom(_ id: UUID, with captured: CapturedModifiers) {
+        guard let custom = KeyboardToolbarManager.shared.customKey(for: id) else { return }
+        // A one-shot key opens the keyboard only once its own keys are out.
+        var opensKeyboard: (@MainActor () -> Void)?
+        if custom.showsKeyboardOnce {
+            opensKeyboard = { [weak self] in self?.onOneShotKeyboard?() }
+        }
+        if let character = custom.plainCharacter.map(String.init) {
+            type(captured.isShifted ? layout.shifted(character) : character, named: (character, captured.all), with: captured)
+            opensKeyboard?()
+        } else if let input = custom.plainSpecialKeyInput, !captured.all.isEmpty {
+            send(input, modifiers: captured.all, with: captured)
+            opensKeyboard?()
+        } else { sendCustomSequence(custom.sequence, with: captured, completion: opensKeyboard) }
+    }
+
+    /// What a hold on a key offers, with its symbol first when it has one.
+    /// `text` is what the key types, nil for one like Return.
+    private func holdChoices(for text: String?, on key: Model.Key, isTyping: Bool, shifted: Bool) -> [HoldChoice] {
+        // A toolbar key can hold the same character as a typing key; only the typing key has more.
+        let place = isTyping ? Model.KeyPlace(key, page: page, layout: layout) : nil
+        let symbol = holdSymbolsEnabled && place?.takesHold == true ? flickKey(for: key, shifted: shifted) : nil
+        var choices: [HoldChoice]
+        if let place, let custom = KeyboardToolbarManager.shared.touchKeys.customHold(at: place, text: text, layout: layout) {
+            choices = custom.compactMap { output in
+                if case .text(let value) = output {
+                    let value = shifted ? layout.shifted(value) : value
+                    return HoldChoice(key: Model.Key(title: value, action: .text(value)))
+                }
+                return outputKey(output).map { HoldChoice(key: $0) }
+            }
+        } else if let text, let variants = layout.variants(for: text, shifted: shifted) {
+            choices = variants.map { HoldChoice(key: Model.Key(title: $0, action: .text($0))) }
+        } else {
+            guard symbol != nil else { return [] }
+            choices = text.map { shifted ? layout.shifted($0) : $0 }.map { value in [HoldChoice(key: Model.Key(title: value, action: .text(value)))] } ?? []
+        }
+        guard let symbol else { return choices }
+        choices.removeAll { $0.key.action == symbol.action }
+        return [HoldChoice(key: symbol, isSymbol: true)] + choices
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, with: event, cancelled: false) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, with: event, cancelled: true) }
+    private func finish(_ touches: Set<UITouch>, with event: UIEvent?, cancelled: Bool) {
         // Resolve letters before released modifiers when UIKit batches the chord.
         let ordered = touches.sorted {
             let a = contacts[ObjectIdentifier($0)]?.initial.key.action
@@ -2636,6 +2989,18 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             contact.task?.cancel()
             contact.current?.pressed = false
             contact.initial.pressed = false
+            if !cancelled, canSend, !contact.consumed, contact.actionFlick != nil {
+                trackFlick(contact, touch: touch, with: event)
+                if let output = flickedOutput(contact) {
+                    // Flicked, a modifier was never pressed.
+                    if case .modifier(let modifier) = contact.initial.key.action {
+                        modifierState.end(modifier, at: touch.timestamp, cancelled: true)
+                        publishModifiers()
+                    }
+                    performSymbol(output, from: contact.initial.key, with: contact.captured)
+                    continue
+                }
+            }
             if contact.drawerDrag != nil {
                 // Row sizes hold through the release hit test; the drag's relayout settles them after.
                 releasingDrawerDrag = true
@@ -2663,10 +3028,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 if let doublePress { onModifierDoublePress?(KeyModifiers(rawValue: doublePress.rawValue)) }
             } else if !cancelled, canSend {
                 if contact.accent, accents.frame.insetBy(dx: -20, dy: -70).contains(touch.location(in: self)) {
-                    perform(Model.Key(title: accentChoices[accentIndex], action: .text(accentChoices[accentIndex])),
-                            modifiers: contact.selection.map { KeyModifiers(rawValue: $0.modifiers) })
+                    performSymbol(accentChoices[accentIndex].key, from: contact.touched.key, with: contact.captured)
                 } else if !contact.consumed, contact.selection != nil {
-                    commit(contact, at: touch.location(in: self))
+                    trackFlick(contact, touch: touch, with: event)
+                    commit(contact, at: touch.location(in: self), time: touch.timestamp)
                 } else if let origin = contact.pageSlide {
                     // The lift point decides: the last move event can lag behind it.
                     if let landed = cap(at: touch.location(in: self)), landed.key.isText {
@@ -2795,6 +3160,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         predictionTask?.cancel(); predictionTask = nil; pendingPrediction = nil
     }
 
+    /// The Glass Bar latched or let go of one of its modifiers.
+    func heldModifiersDidChange() { updateModifierAppearance() }
+
     func clearOneShotModifiers() {
         modifierState.consume()
         publishModifiers()
@@ -2855,13 +3223,23 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                     cap.setBadge(layout.spaceBadge)
                     cap.accessibilityValue = layout == .us ? nil : layout.displayName
                 } else {
-                    cap.setLegend(modifierState.isActive(.shift) ? layout.shifted(text) : text)
+                    cap.setLegend(legend(for: text))
                 }
             }
         }
+        for cap in rows.joined() { showCorner(on: cap) }
         for button in allToolbarRowButtons {
             button.refreshAppearance()
         }
+    }
+
+    /// The second character in a key's corner, following Shift as a flick does.
+    private func showCorner(on cap: TerminalTouchKeycap) {
+        // Numbers Only keeps the number keys labeled while Shift shows their symbols.
+        guard cornerLabels != .off, offersSymbol(on: cap.key), let key = currentFlickKey(for: cap.key),
+              cornerLabels == .all || flickKey(for: cap.key)?.title.first?.isNumber == true
+        else { return cap.setCorner(nil, symbol: nil) }
+        cap.setCorner(key.shortTitle, symbol: key.symbol)
     }
 
     private func perform(_ key: Model.Key, modifiers: KeyModifiers? = nil) {
@@ -2891,7 +3269,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         case .switchKeyboard: cancelInteraction(); onSwitchKeyboard?()
         case .nextLayout: selectLayout(pendingLayout.next(after: layout, in: enabledLayouts))
         case .drawer:
-            toggleToolbarDrawer()
+            // The Glass Bar has the drawers while it carries the toolbar.
+            if textFieldMode == .toolbarCarried { onToolbarAction?(KeyID.drawerToggle.keyValue) } else { toggleToolbarDrawer() }
         case .dismiss: cancelInteraction(); onDismiss?()
         case .compose: cancelInteraction(); onCompose?()
         case .paste: cancelInteraction(); onPaste?()
@@ -2902,19 +3281,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             if action == KeyID.dictation.keyValue { beginDictationFromToolbar(); return }
             onToolbarAction?(action)
         case .custom(let id):
-            guard let custom = KeyboardToolbarManager.shared.customKey(for: id) else { return }
-            // A one-shot key opens the keyboard only once its own keys are out.
-            var opensKeyboard: (@MainActor () -> Void)?
-            if custom.showsKeyboardOnce {
-                opensKeyboard = { [weak self] in self?.onOneShotKeyboard?() }
-            }
-            if let character = custom.plainCharacter {
-                perform(Model.Key(title: String(character), action: .text(String(character))))
-                opensKeyboard?()
-            } else if let input = custom.plainSpecialKeyInput, modifierState.rawValue != 0 {
-                keyPressed(input, modifiers: [])
-                opensKeyboard?()
-            } else { sendCustomSequence(custom.sequence, completion: opensKeyboard) }
+            performCustom(id, with: modifiersNow)
         case .joystick:
             if isToolbarOnly { toggleToolbarDrawer() } else { showPage(.navigation) }
         case .modifier: break
@@ -2962,6 +3329,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         perform(contact.initial.key)
         guard page != origin else { return }
         contact.pageSlide = origin
+        // From here the finger picks a key of the page it opened.
+        contact.actionFlick = nil
         contact.current = nil
         contacts[ObjectIdentifier(touch)] = contact
     }
@@ -2979,46 +3348,84 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         return sequenceDelegate?.sendKeyCombo(combo) ?? false
     }
 
-    private func showPreview(_ cap: TerminalTouchKeycap, modifiers: Int? = nil) {
+    private func showPreview(_ cap: TerminalTouchKeycap, modifiers: Int? = nil, symbol: Model.Key? = nil) {
         // Show above-finger feedback in both full-size and detached layouts.
         let showsPreview = traitCollection.userInterfaceIdiom == .phone
             || traitCollection.userInterfaceIdiom == .pad
-        guard !isToolbarOnly, showsPreview, characterPreviewEnabled, case .text(let text) = cap.key.action, text != " ", !UIAccessibility.isVoiceOverRunning else { return }
-        let shifted = (modifiers ?? modifierState.rawValue) & Model.Modifier.shift.rawValue != 0
+        guard !isToolbarOnly, showsPreview, !UIAccessibility.isVoiceOverRunning else { return }
+        var text = " "
+        if case .text(let typed) = cap.key.action { text = typed }
+        // Space, Shift and the like preview only a flick, even with Character Preview off: their caps cannot show it.
+        guard text == " " ? symbol != nil : characterPreviewEnabled else { return }
+        let shifted = KeyModifiers(rawValue: modifiers ?? modifierState.rawValue).contains(.shift)
+            || host?.touchKeyboardHeldModifiers.contains(.shift) == true
         let size = Model.previewSize(key: cap.frame.size)
         preview.frame = CGRect(origin: CGPoint(x: min(max(2, cap.frame.midX - size.width / 2), bounds.width - size.width - 2),
                                                y: max(0, cap.frame.minY + 6 - size.height)), size: size)
         // The legend scales with the frame, so it comes second.
-        preview.text = shifted ? layout.shifted(text) : text
+        if let symbol {
+            preview.show(symbol.shortTitle, symbol: symbol.symbol)
+        } else {
+            preview.text = shifted ? layout.shifted(text) : text
+        }
         // Artwork that could not draw in the background gets another try.
         preview.setNeedsLayout()
         preview.isHidden = false
         bringSubviewToFront(preview)
     }
-    private func showAccents(for text: String, contact: Contact) {
-        let shifted = (contact.selection?.modifiers ?? modifierState.rawValue) & Model.Modifier.shift.rawValue != 0
-        guard let choices = layout.variants(for: text, shifted: shifted) else { return }
+    private func showAccents(for text: String?, contact: Contact) {
+        // One popup at a time: its choices are the ones on screen. Another held key types when it lifts.
+        guard !contacts.values.contains(where: { $0.accent }) else { return }
+        let key = contact.touched
+        var choices = holdChoices(for: text, on: key.key, isTyping: isTypingKey(key), shifted: isShifted(contact))
+        guard !choices.isEmpty else { return }
         contact.accent = true; contact.consumed = true
+        contact.current?.pressed = false
+        contact.current = contact.touched
+        contact.touched.pressed = true
         preview.isHidden = true
+        let width = min(bounds.width - 8, CGFloat(choices.count) * 38)
+        // A key wider than its choices has them over the finger, which may be far from its middle.
+        let center = key.frame.width > width ? contact.origin.x : key.frame.midX
+        accents.frame = CGRect(x: min(max(4, center - width / 2), bounds.width - width - 4),
+                              y: max(0, key.frame.minY - 49), width: width, height: 48)
         accentChoices = choices
+        accentIndex = choiceIndex(at: contact.origin)
+        // The symbol goes over the finger, where lifting types it, with the rest around it in order.
+        if choices[0].isSymbol {
+            choices.insert(choices.removeFirst(), at: accentIndex)
+            accentChoices = choices
+            let cell = width / CGFloat(choices.count)
+            accents.frame.origin.x = min(max(4, contact.origin.x - (CGFloat(accentIndex) + 0.5) * cell), bounds.width - width - 4)
+        }
         accents.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for value in accentChoices {
-            let label = UILabel(); label.text = value; label.textAlignment = .center
-            label.font = .systemFont(ofSize: 24 * TerminalTouchLegend.scale(value), weight: TerminalTouchLegend.weight(.regular, for: value))
+        for choice in accentChoices {
+            let label = UILabel(); label.textAlignment = .center
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.5
+            let title = choice.key.shortTitle
+            label.font = .systemFont(ofSize: 24 * TerminalTouchLegend.scale(title), weight: TerminalTouchLegend.weight(.regular, for: title))
+            label.showKey(title, symbol: choice.key.symbol, pointSize: 18)
             accents.addArrangedSubview(label)
         }
-        let width = min(bounds.width - 8, CGFloat(accentChoices.count) * 38)
-        accents.frame = CGRect(x: min(max(4, contact.initial.frame.midX - width / 2), bounds.width - width - 4),
-                              y: max(0, contact.initial.frame.minY - 49), width: width, height: 48)
-        accentIndex = min(accentChoices.count - 1, max(0, Int((contact.origin.x - accents.frame.minX) / (width / CGFloat(accentChoices.count)))))
         updateAccentSelection()
         accents.isHidden = false
         bringSubviewToFront(accents)
         feedback()
     }
+    private func choiceIndex(at point: CGPoint) -> Int {
+        let count = accentChoices.count
+        return min(count - 1, max(0, Int((point.x - accents.frame.minX) / (accents.frame.width / CGFloat(count)))))
+    }
     private func updateAccentSelection() {
+        // Inverted like a latched key: a hold types this one without looking for it first.
+        let ink = keycapPalette?.ink ?? .label, surface = keycapPalette?.key ?? .secondarySystemBackground
         for (index, view) in accents.arrangedSubviews.enumerated() {
-            view.backgroundColor = index == accentIndex ? .tertiarySystemFill : .clear
+            guard let label = view as? UILabel else { continue }
+            label.backgroundColor = index == accentIndex ? ink : .clear
+            label.textColor = index == accentIndex ? surface : ink
+            label.layer.cornerRadius = 9
+            label.clipsToBounds = true
         }
     }
 
@@ -3139,6 +3546,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         // Below the Duo's fold UIKit fixes the height, so a resize has nothing to change.
         swipe.allowsVertical = !isFloating && !fillsHostHeight && toolPage == .typing
         let point = touch.location(in: self)
+        swipe.growTravel = flicksEnabled && toolPage == .typing && cap(at: point).flatMap({ currentFlickKey(for: $0.key) }) != nil
+            ? Model.flickGrowTravel(rowHeight: rowHeight) : 0
         // Toolbar joysticks, presets, and the floating handle
         // keep their own gestures. Only the key surface changes pages.
         guard point.y >= contentTop + toolbarHeight, point.y < bounds.height - bottomInset,
@@ -3239,6 +3648,31 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     /// The switch and layout keys take their touches through a menu button over the cap.
+    /// A flick on a key whose tap and menu belong to a button over its cap.
+    private func installMenuKeyFlick(on button: TerminalTouchMenuKeyButton, cap: @escaping () -> TerminalTouchKeycap?) {
+        var captured = CapturedModifiers()
+        button.makeFlick = { [weak self] point, time in
+            guard let self, let cap = cap(), self.canSendReclaimingFocus else { return nil }
+            captured = self.modifiersNow
+            return self.flick(from: cap, at: point, time: time)
+        }
+        button.onFlickChanged = { [weak self] active in
+            guard let self, let cap = cap() else { return }
+            self.feedback(intensity: 0.5)
+            if active, let output = self.flickKey(for: cap.key, shifted: captured.isShifted) {
+                self.showPreview(cap, symbol: output)
+            } else {
+                self.preview.isHidden = true
+            }
+        }
+        button.onFlickEnded = { [weak self] in self?.preview.isHidden = true }
+        button.onFlick = { [weak self] in
+            guard let self, self.canSend, let cap = cap(),
+                  let output = self.flickKey(for: cap.key, shifted: captured.isShifted) else { return }
+            self.performSymbol(output, from: cap.key, with: captured)
+        }
+    }
+
     private func pressMenuKey(_ cap: TerminalTouchKeycap?, _ pressed: Bool) {
         cap?.pressed = pressed
         guard pressed else { return }
@@ -3836,8 +4270,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     /// `completion` runs once every step is out; a cancelled send skips it.
-    private func sendCustomSequence(_ steps: [SequenceStep], completion: (@MainActor () -> Void)? = nil) {
-        modifierState.consume()
+    private func sendCustomSequence(_ steps: [SequenceStep], with captured: CapturedModifiers,
+                                    completion: (@MainActor () -> Void)? = nil) {
+        spend(captured)
         cancelInteraction(preservingModifiers: true)
         host?.touchKeyboardInvalidateSuggestions()
         // A lone combo goes out now, before another touch can cancel it.
