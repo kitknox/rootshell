@@ -111,9 +111,9 @@ final class ClipboardReadConsent {
     private func prompt(for source: ClipboardReadSource, canRemember: Bool, id: ObjectIdentifier) -> UIAlertController {
         let message: String
         switch source {
-        case .host(let key):
-            message = String(localized: "A program on \(key) is asking to read your clipboard.",
-                             comment: "Clipboard read prompt; the argument is user@host:port")
+        case .host(let key, let name):
+            message = String(localized: "A program on \(name ?? key) is asking to read your clipboard.",
+                             comment: "Clipboard read prompt; the argument is user@host:port or a server's name")
         case .local:
             message = String(localized: "A program in this local shell is asking to read your clipboard. It may be connected to another machine.",
                              comment: "Clipboard read prompt for the local shell")
@@ -125,8 +125,8 @@ final class ClipboardReadConsent {
             title: String(localized: "Allow Clipboard Access?", comment: "Clipboard read prompt title"),
             message: message,
             preferredStyle: .alert)
-        let answer: (ClipboardReadChoice) -> (UIAlertAction) -> Void = { choice in
-            { [weak self] _ in self?.resolve(id: id, source: source, choice: choice) }
+        let answer: (ClipboardReadChoice) -> (UIAlertAction) -> Void = { [weak self] choice in
+            { _ in self?.resolve(id: id, source: source, choice: choice) }
         }
         alert.addAction(UIAlertAction(
             title: String(localized: "Allow Once", comment: "Clipboard read prompt button"),
@@ -180,16 +180,33 @@ final class ClipboardReadConsent {
     }
 
     /// The session's destination: an SSH, tssh or mosh session launched from
-    /// the local shell counts as its target host, as tab grouping does.
+    /// the local shell counts as its target host, as tab grouping does. A
+    /// multiplexer pane's own config is always local, so it takes its gateway's.
     static func source(for view: Ghostty.TerminalView) -> ClipboardReadSource {
-        var config = view.connectionConfig
-        if let provider = view.session as? EmbeddedConnectionConfigProviding,
+        // A machine added to a herdr core is not the gateway's host.
+        if view.isHerdrCoreMachinePane { return .unidentified }
+        if let rex = view.rexPaneBinding {
+            // Nor is another host a Rex server placed the block on.
+            guard rex.host == nil, let controller = RexController.controller(forGateway: rex.gatewayUUID) else {
+                return .unidentified
+            }
+            if controller.gatewayTerminal == nil {
+                let endpoint = controller.endpoint
+                switch endpoint {
+                case .localSocket: return .local
+                // No pane in between, so the server itself is what is approved.
+                case .paired, .tailnet: return .host(endpoint.storeKey, name: endpoint.displayName)
+                case .gateway: return .unidentified
+                }
+            }
+        }
+        guard let owner = TerminalConnectionOwner.resolve(for: view) else { return .unidentified }
+        var config = owner.connectionConfig
+        if let provider = owner.session as? EmbeddedConnectionConfigProviding,
            let embedded = provider.activeEmbeddedConnectionConfig {
             config = embedded
         }
-        if let ssh = config.underlyingSSHConfig {
-            return .host(TerminalTargetKey.remote(username: ssh.username, host: ssh.host, port: ssh.port))
-        }
+        if config.underlyingSSHConfig != nil { return .host(TerminalConnectionOwner.targetKey(for: config)) }
         if case .local = config { return .local }
         return .unidentified
     }

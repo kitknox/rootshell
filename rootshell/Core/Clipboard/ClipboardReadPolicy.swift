@@ -10,8 +10,9 @@ import Foundation
 
 /// Where a clipboard read request comes from.
 nonisolated enum ClipboardReadSource: Equatable, Sendable {
-    /// An SSH-based session, keyed by its target (`user@host:port`), not a jump host.
-    case host(String)
+    /// An SSH-based session, keyed by its target (`user@host:port`), not a jump
+    /// host, or a server reached directly, keyed by its endpoint and shown by `name`.
+    case host(String, name: String? = nil)
     /// The local shell with no session the app can attribute. A program here
     /// may itself be talking to a remote machine, so approvals are never remembered.
     case local
@@ -20,7 +21,7 @@ nonisolated enum ClipboardReadSource: Equatable, Sendable {
 
     /// The key approvals are stored under, when they can be remembered.
     var rememberKey: String? {
-        if case .host(let key) = self { return key }
+        if case .host(let key, _) = self { return key }
         return nil
     }
 }

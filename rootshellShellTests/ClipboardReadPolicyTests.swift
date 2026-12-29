@@ -31,6 +31,15 @@ final class ClipboardReadPolicyTests: XCTestCase {
         XCTAssertEqual(policy.decision(for: .programRead, from: .local), .ask(canRemember: false))
     }
 
+    /// A server's display name can change or repeat; only its key is approved.
+    func testApprovalIgnoresDisplayName() {
+        var policy = none
+        XCTAssertTrue(policy.apply(.alwaysAllowThisHost, for: .host("tailnet:a", name: "box")))
+        XCTAssertEqual(policy.approvedHosts, ["tailnet:a"])
+        XCTAssertEqual(policy.decision(for: .programRead, from: .host("tailnet:a", name: "renamed")), .allow)
+        XCTAssertEqual(policy.decision(for: .programRead, from: .host("tailnet:b", name: "box")), .ask(canRemember: true))
+    }
+
     func testAllowAllHosts() {
         var policy = none
         XCTAssertTrue(policy.apply(.alwaysAllowAllHosts, for: host))
