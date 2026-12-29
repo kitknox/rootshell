@@ -12,6 +12,8 @@ struct ClipboardManagerSettingsView: View {
     var manager = ClipboardHistoryManager.shared
 
     @State private var showClearConfirmation = false
+    @State private var showResetReadApprovals = false
+    @State private var readApprovalSummary = ClipboardReadApprovalSummary.current()
 
     private var biometricTypeName: String { SSHKeyAuthManager.shared.biometricTypeName }
 
@@ -30,6 +32,33 @@ struct ClipboardManagerSettingsView: View {
                 .themedRow()
             } footer: {
                 Text("Keeps an encrypted history of copies, pastes, and remote clipboard writes made inside the app. Turning this off deletes all history.")
+                    .font(.caption)
+                    .themedDetail()
+            }
+
+            Section {
+                HStack(spacing: 12) {
+                    SettingsIcon(systemName: "doc.on.clipboard")
+                    Text("Programs Reading the Clipboard")
+                    Spacer()
+                    Text(readApprovalSummary.text)
+                        .themedDetail()
+                }
+                .themedRow()
+
+                if readApprovalSummary.hasApprovals {
+                    Button(role: .destructive) {
+                        showResetReadApprovals = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsIcon(systemName: "arrow.counterclockwise")
+                            Text("Reset Clipboard Read Approvals")
+                        }
+                    }
+                    .themedRow()
+                }
+            } footer: {
+                Text("Programs in a session, including on remote hosts, can ask to read the clipboard (OSC 52). You are asked first unless you chose to always allow the host. Copying to the clipboard is not affected.")
                     .font(.caption)
                     .themedDetail()
             }
@@ -110,5 +139,39 @@ struct ClipboardManagerSettingsView: View {
         } message: {
             Text("This deletes every entry, including pinned ones.")
         }
+        .confirmationDialog(
+            "Reset clipboard read approvals?",
+            isPresented: $showResetReadApprovals,
+            titleVisibility: .visible
+        ) {
+            Button("Reset Approvals", role: .destructive) {
+                ClipboardReadConsent.resetApprovals()
+                readApprovalSummary = .current()
+            }
+        } message: {
+            Text("Programs will ask again before reading the clipboard.")
+        }
+        .onAppear { readApprovalSummary = .current() }
+    }
+}
+
+/// What the clipboard read approvals currently allow, for the settings row.
+private struct ClipboardReadApprovalSummary {
+    let allowAllHosts: Bool
+    let hostCount: Int
+
+    var hasApprovals: Bool { allowAllHosts || hostCount > 0 }
+
+    var text: String {
+        if allowAllHosts { return String(localized: "All Hosts Allowed") }
+        if hostCount == 0 { return String(localized: "Ask") }
+        if hostCount == 1 { return String(localized: "1 Host Allowed") }
+        return String(localized: "\(hostCount) Hosts Allowed")
+    }
+
+    @MainActor
+    static func current() -> ClipboardReadApprovalSummary {
+        let policy = ClipboardReadConsent.loadPolicy()
+        return ClipboardReadApprovalSummary(allowAllHosts: policy.allowAllHosts, hostCount: policy.approvedHosts.count)
     }
 }

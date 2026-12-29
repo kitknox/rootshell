@@ -316,9 +316,10 @@ extension Ghostty {
             // Always include clipboard paste safety setting
             configLines.append("clipboard-paste-bracketed-safe-newline = true")
 
-            // Enable OSC 52 clipboard access for terminal applications (e.g., neovim, tmux)
-            // This allows programs to read/write the system clipboard via escape sequences
-            configLines.append("clipboard-read = allow")
+            // OSC 52 clipboard access for terminal applications (e.g., neovim, tmux).
+            // Writes are allowed; reads go through ClipboardReadConsent, which asks
+            // the user unless they have approved the session's host.
+            configLines.append("clipboard-read = ask")
             configLines.append("clipboard-write = allow")
 
             // Auto-copy selected text to clipboard (default on, matches macOS Ghostty)
@@ -488,8 +489,8 @@ extension Ghostty {
             // Standard settings
             configLines.append("clipboard-paste-bracketed-safe-newline = true")
 
-            // Enable OSC 52 clipboard access for terminal applications (e.g., neovim, tmux)
-            configLines.append("clipboard-read = allow")
+            // OSC 52 clipboard access: writes allowed, reads asked (ClipboardReadConsent).
+            configLines.append("clipboard-read = ask")
             configLines.append("clipboard-write = allow")
 
             // Auto-copy selected text to clipboard (default on, matches macOS Ghostty)
