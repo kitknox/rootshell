@@ -966,7 +966,9 @@ nonisolated final class CrocClient: @unchecked Sendable {
                 }
             }
 
-            try CrocReceiver.prepareFile(at: destPath, size: file.size, mode: file.mode)
+            // Owner access until the transfer is done, or a read-only file could not be opened below.
+            let isNewFile = !FileManager.default.fileExists(atPath: destPath)
+            try CrocReceiver.prepareFile(at: destPath, size: file.size, mode: file.mode | 0o600)
 
             // Calculate missing chunks for resume support
             let chunkRanges = CrocReceiver.missingChunks(at: destPath, fileSize: file.size, chunkSize: CrocConstants.chunkSize)
@@ -974,8 +976,13 @@ nonisolated final class CrocClient: @unchecked Sendable {
 
             // Open file and set up state for long-lived data tasks.
             // Lock protects against concurrent data task access.
-            let handle = FileHandle(forWritingAtPath: destPath)
-            try handle?.truncate(atOffset: UInt64(file.size))
+            let handle: FileHandle
+            do {
+                handle = try FileHandle(forWritingTo: URL(fileURLWithPath: destPath))
+            } catch {
+                throw CrocError.transferFailed(error.localizedDescription)
+            }
+            try handle.truncate(atOffset: UInt64(file.size))
             receiverLock.withLock {
                 currentFile = handle
                 currentFileIsClosed = false
@@ -1050,6 +1057,11 @@ nonisolated final class CrocClient: @unchecked Sendable {
                 } catch {
                     writeDebug("Failed to unzip temporary archive \(file.name): \(error.localizedDescription)")
                 }
+            }
+
+            // Like Go, only a file we created takes the sender's mode.
+            if isNewFile {
+                try? FileManager.default.setAttributes([.posixPermissions: file.mode & 0o777], ofItemAtPath: destPath)
             }
 
             fileIndex += 1

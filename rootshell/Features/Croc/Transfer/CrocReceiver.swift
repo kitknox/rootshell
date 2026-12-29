@@ -185,7 +185,8 @@ nonisolated enum CrocReceiver {
         }
 
         if !fm.fileExists(atPath: path) {
-            fm.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: mode])
+            // Go sends its own FileMode, with setuid at 1<<23. Foundation traps on anything above 65535.
+            fm.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: mode & 0o777])
         }
     }
 }
