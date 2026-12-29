@@ -125,6 +125,7 @@ final class HerdrCoreController {
     @ObservationIgnored private(set) var channel: HerdrCoreChannel?
     @ObservationIgnored private(set) var hello: HerdrCore.HelloResult?
     @ObservationIgnored private var store = HerdrCoreTerminalStore()
+    @ObservationIgnored private var statusChanges = HerdrCoreStatusChanges()
     @ObservationIgnored private var connectTask: Task<Void, Never>?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
@@ -226,6 +227,7 @@ final class HerdrCoreController {
         let closing = channel
         channel = nil
         pendingLaunches.removeAll()
+        statusChanges = HerdrCoreStatusChanges()
         if let closing { Task { await closing.close() } }
         attaching.removeAll()
         for session in sessions.values { _ = session.takePendingInput() }
@@ -449,7 +451,7 @@ final class HerdrCoreController {
         )
         eventTask = Task { [weak self] in
             for await notification in stream {
-                guard let self, self.generation == generation else { return }
+                guard let self, self.generation == generation, self.isActive else { return }
                 self.handle(notification)
             }
         }
@@ -461,6 +463,7 @@ final class HerdrCoreController {
         Self.logger.info("herdr-core connection closed: \(error?.localizedDescription ?? "EOF")")
         channel = nil
         pendingLaunches.removeAll()
+        statusChanges = HerdrCoreStatusChanges()
         eventTask?.cancel()
         for session in sessions.values {
             session.streamChannel = nil
@@ -549,6 +552,7 @@ final class HerdrCoreController {
             }
             return
         case .restarted(let address):
+            statusChanges.discard(address)
             refreshProgram(address)
             if let machine = store.terminals[address]?.machine { discoverMachine(machine) }
             // The old stream closed with the loss; follow the new shell.
@@ -557,11 +561,12 @@ final class HerdrCoreController {
                 attach(session)
             }
         case .removed(let address):
+            statusChanges.discard(address)
             sessions[address]?.endedRemotely()
         case .statusChanged(let address, _):
-            refreshRows()
-            if outline.addresses.contains(address) { noteStatusChange(address: address) }
-            return
+            if let terminal = store.terminals[address] {
+                statusChanges.record(terminal, machines: machines)
+            }
         case .reset:
             refreshPrograms()
             // A snapshot replaces events that may have ended or restarted a
@@ -610,10 +615,9 @@ final class HerdrCoreController {
         }
         refreshRows()
         if let previous {
-            for address in outline.statusChanges(from: previous, to: store) {
-                noteStatusChange(address: address)
-            }
+            statusChanges.recordSnapshot(from: previous, to: store, machines: machines)
         }
+        deliverStatusChanges()
     }
 
     private func refreshPrograms() {
@@ -705,6 +709,7 @@ final class HerdrCoreController {
                 self.machinesStale = false
                 self.refreshMachines()
             }
+            self.deliverStatusChanges()
             self.resumePendingLaunches()
         }
     }
@@ -747,6 +752,7 @@ final class HerdrCoreController {
                 self.refreshOutline()
             }
             if self.staleDocuments.remove(machine) != nil { self.readDocument(on: machine) }
+            self.deliverStatusChanges()
             self.resumePendingLaunches()
         }
     }
@@ -836,6 +842,7 @@ final class HerdrCoreController {
         views[address] = view
         refreshProgram(address)
         openAddresses.insert(address)
+        statusChanges.discard(address)
         tabsModel.tabs.insert(tab, at: insertionIndex(in: tabsModel))
         // A newly listed terminal triggers ordering as part of the outline change.
         let previous = outline
@@ -1254,8 +1261,8 @@ final class HerdrCoreController {
                     return
                 }
                 guard var params = target.parameters(argv: launch.argv, cwd: launch.cwd, coreID: self.coreID,
-                                                      outline: self.outline, terminals: self.store.terminals,
-                                                      machines: self.machines) else {
+                                                      topology: self.topology, store: self.store,
+                                                      machines: self.machines, includeFinished: self.showFinished) else {
                     self.lastActionError = unavailable
                     return
                 }
@@ -1365,6 +1372,13 @@ final class HerdrCoreController {
     var supportsPut: Bool { isActive && (hello?.methods.contains("terminal.put") ?? false) }
 
     // MARK: - Status
+
+    private func deliverStatusChanges() {
+        let ready = statusChanges.takeReady(
+            store: store, outline: outline, machines: machines, readingMachines: readingMachines,
+            readingDocuments: readingDocuments, open: openAddresses)
+        for address in ready { noteStatusChange(address: address) }
+    }
 
     /// Open terminals report through their own surface (OSC 7501 is in the
     /// stream); the rest notify from here, on each change into a state the

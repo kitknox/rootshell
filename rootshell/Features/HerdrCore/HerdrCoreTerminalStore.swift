@@ -197,3 +197,63 @@ nonisolated struct HerdrCoreTerminalStore: Sendable {
         return parent
     }
 }
+
+/// A snapshot can replace both a status event and the event announcing a new
+/// layout. Keep the latest transition per terminal until its placement is known.
+nonisolated struct HerdrCoreStatusChanges {
+    private struct Change {
+        let created: Int64
+        let machineID: String?
+        let state: String
+    }
+
+    private var pending: [String: Change] = [:]
+
+    mutating func record(_ terminal: HerdrCore.Terminal, machines: [String: HerdrCore.Machine]) {
+        pending[terminal.address] = (terminal.status?.state).map {
+            Change(created: terminal.created_ms, machineID: terminal.machine.flatMap { machines[$0]?.id }, state: $0)
+        }
+    }
+
+    mutating func recordSnapshot(
+        from previous: HerdrCoreTerminalStore, to current: HerdrCoreTerminalStore,
+        machines: [String: HerdrCore.Machine]
+    ) {
+        for (address, terminal) in current.terminals {
+            // First sightings and reused addresses aren't status transitions.
+            guard let old = previous.terminals[address], old.created_ms == terminal.created_ms,
+                  old.status?.state != terminal.status?.state else { continue }
+            record(terminal, machines: machines)
+        }
+    }
+
+    mutating func discard(_ address: String) {
+        pending.removeValue(forKey: address)
+    }
+
+    /// Only delay a change if placement can affect visibility. In particular,
+    /// a top-level terminal may finish before an unrelated read completes.
+    mutating func takeReady(
+        store: HerdrCoreTerminalStore, outline: HerdrCoreOutline, machines: [String: HerdrCore.Machine],
+        readingMachines: Bool, readingDocuments: Set<String?>, open: Set<String>
+    ) -> [String] {
+        guard !pending.isEmpty else { return [] }
+        var ready: Set<String> = []
+        for (address, change) in pending {
+            guard let terminal = store.terminals[address], !open.contains(address),
+                  terminal.created_ms == change.created, terminal.status?.state == change.state else {
+                discard(address)
+                continue
+            }
+            let machine = terminal.machine.flatMap { machines[$0] }
+            // Temporary machines never supply an owner document, even on a machine list refresh.
+            if machine?.temporary != true,
+               outline.helperVisibility(of: terminal, readingMachines: readingMachines,
+                                        readingDocuments: readingDocuments) == .pending { continue }
+            discard(address)
+            if let id = change.machineID, machine?.id != id { continue }
+            ready.insert(address)
+        }
+        return ready.isEmpty ? [] : outline.addresses.filter { ready.contains($0) }
+    }
+}

@@ -309,12 +309,16 @@ final class HerdrCoreOutlineTests: XCTestCase {
         return #"{"id":"\#(id)","name":"\#(name)","folder":"/srv","tabs":[\#(tabs.joined(separator: ","))]}"#
     }
 
+    private func snapshot(_ terminals: [HerdrCore.Terminal]) -> HerdrCoreTerminalStore {
+        var store = HerdrCoreTerminalStore()
+        store.reset(seq: 1, terminals: terminals)
+        return store
+    }
+
     private func rows(
         _ terminals: [HerdrCore.Terminal], finished: Bool = false, includeMachines: Bool = true, keeping: Set<String> = []
     ) -> [HerdrCoreTerminalStore.Row] {
-        var store = HerdrCoreTerminalStore()
-        store.reset(seq: 1, terminals: terminals)
-        return store.rows(includeFinished: finished, includeMachines: includeMachines, keeping: keeping)
+        snapshot(terminals).rows(includeFinished: finished, includeMachines: includeMachines, keeping: keeping)
     }
 
     /// `Title[tab: terminals]`, one line per space.
@@ -546,6 +550,23 @@ final class HerdrCoreOutlineTests: XCTestCase {
         XCTAssertEqual(topology.outline(rows: list, includeBackground: false).addresses, ["t1", "t2"])
     }
 
+    func testShowFinishedKeepsDocumentedAndLabeledChildrenOutsideLiveSpaces() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp", tabs: [("a", ["t1"]), ("b", ["box/t2"])]))
+        topology.documents["box"] = try document("")
+        let list = try [
+            terminal("t1"), terminal("box/t1"),
+            terminal("box/t2", parent: "t1", created: 2, state: "finished"),
+            terminal("t3", labels: ["herdr.space": "sp"], parent: "t1", created: 3, state: "finished"),
+            terminal("t4", parent: "t1", created: 4, state: "finished"),
+        ]
+        let shown = topology.outline(rows: rows(list, finished: true), includeBackground: false)
+        XCTAssertEqual(shown.spaces.flatMap(\.addresses), ["t1"])
+        XCTAssertEqual(shown.liveAddresses, ["t1", "box/t1"])
+        XCTAssertEqual(shown.loose.map(\.address), ["box/t1", "box/t2", "t3"])
+        XCTAssertEqual(topology.outline(rows: rows(list), includeBackground: false).addresses, shown.liveAddresses)
+    }
+
     func testSnapshotStatusChangesUseReplacementVisibility() throws {
         var topology = HerdrCoreTopology()
         topology.documents[nil] = try document("")
@@ -560,16 +581,301 @@ final class HerdrCoreOutlineTests: XCTestCase {
         var new = try terminal("t3")
         new.status = .init(state: "done")
         store.apply(.missed(seq: 2, terminals: [helper, new]))
-        let visible = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
-        XCTAssertEqual(visible.statusChanges(from: before, to: store), ["t2"])
+        func changes(from previous: HerdrCoreTerminalStore, includeBackground: Bool = false) -> [String] {
+            var changes = HerdrCoreStatusChanges()
+            changes.recordSnapshot(from: previous, to: store, machines: [:])
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: includeBackground)
+            return changes.takeReady(store: store, outline: outline, machines: [:],
+                                     readingMachines: false, readingDocuments: [], open: [])
+        }
+        XCTAssertEqual(changes(from: before), ["t2"])
 
         // Restoring the parent hides the next change unless helpers are shown.
         let orphaned = store
         helper.status = .init(state: "done")
         store.apply(.missed(seq: 3, terminals: [parent, helper, new]))
-        let list = store.rows(includeFinished: false)
-        XCTAssertEqual(topology.outline(rows: list, includeBackground: false).statusChanges(from: orphaned, to: store), [])
-        XCTAssertEqual(topology.outline(rows: list, includeBackground: true).statusChanges(from: orphaned, to: store), ["t2"])
+        XCTAssertEqual(changes(from: orphaned), [])
+        XCTAssertEqual(changes(from: orphaned, includeBackground: true), ["t2"])
+    }
+
+    func testLiveDoneNotifiesBeforeTerminalFinishesDuringLayoutRefresh() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        var store = snapshot([try terminal("t1")])
+        var changes = HerdrCoreStatusChanges()
+        func take(_ reading: Set<String?>) -> [String] {
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+            return changes.takeReady(store: store, outline: outline, machines: [:],
+                                     readingMachines: true, readingDocuments: reading, open: [])
+        }
+        let status = try event(2, "status", terminal: "t1", data: #"{"status":{"state":"done"}}"#)
+        XCTAssertEqual(store.apply(status), .statusChanged("t1", previous: nil))
+        changes.record(try XCTUnwrap(store.terminals["t1"]), machines: [:])
+        XCTAssertEqual(take([nil]), ["t1"])
+        store.apply(try event(3, "finished", terminal: "t1", data: #"{"reason":"exited","exit_code":0,"finished_ms":99}"#))
+        XCTAssertTrue(store.rows(includeFinished: false).isEmpty)
+        XCTAssertEqual(take([]), [])
+    }
+
+    func testOnlyUnlabeledChildrenOfRunningParentsWaitForLayout() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        var restarting = try terminal("t5")
+        restarting.pid = nil
+        restarting.reason = "lost"
+        let records = try [
+            terminal("t1"), terminal("t2", parent: "t1"),
+            terminal("t3", labels: ["herdr.space": "sp"], parent: "t1"),
+            terminal("t4", parent: "gone"), restarting, terminal("t6", parent: "t5"),
+        ]
+        for showBackground in [false, true] {
+            var changes = HerdrCoreStatusChanges()
+            var store = snapshot(records)
+            for var item in records where item.parent != nil {
+                item.status = .init(state: "blocked")
+                store.upsert(item)
+                changes.record(item, machines: [:])
+            }
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: showBackground)
+            let immediate = changes.takeReady(store: store, outline: outline, machines: [:],
+                                              readingMachines: false, readingDocuments: [nil], open: [])
+            XCTAssertEqual(Set(immediate), showBackground ? ["t2", "t3", "t4", "t6"] : ["t3", "t4", "t6"])
+            XCTAssertEqual(changes.takeReady(store: store, outline: outline, machines: [:],
+                                             readingMachines: false, readingDocuments: [], open: []), [])
+        }
+    }
+
+    func testMissedStatusWaitsForReplacementLayoutInBothDirections() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp", tabs: [("tab", ["t2"])]))
+        let parent = try terminal("t1")
+        var oldTab = try terminal("t2", parent: "t1")
+        var newTab = try terminal("t3", parent: "t1")
+        let before = snapshot([parent, oldTab, newTab])
+        oldTab.status = .init(state: "done")
+        newTab.status = .init(state: "blocked")
+        var store = before
+        store.apply(.missed(seq: 2, terminals: [parent, oldTab, newTab]))
+        var changes = HerdrCoreStatusChanges()
+        changes.recordSnapshot(from: before, to: store, machines: [:])
+        func take(reading: Set<String?>) -> [String] {
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+            return changes.takeReady(store: store, outline: outline, machines: [:],
+                                     readingMachines: true, readingDocuments: reading, open: [])
+        }
+        XCTAssertEqual(take(reading: [nil]), [])
+        topology.received(.init(value: try document(space("sp", tabs: [("tab", ["t3"])]))), on: nil)
+        XCTAssertEqual(take(reading: ["box"]), ["t3"])
+        topology.received(.init(value: nil), on: nil)
+        XCTAssertEqual(take(reading: []), [])
+    }
+
+    func testRemoteStatusWaitsForMachineAndBothDocumentsAndUsesLatestChangeOnce() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        topology.documents["box"] = try document("")
+        let parent = try terminal("box/t1")
+        var child = try terminal("box/t2", parent: "t1")
+        let before = snapshot([parent, child])
+        child.status = .init(state: "blocked")
+        var store = snapshot([parent, child])
+        var changes = HerdrCoreStatusChanges()
+        let machines = ["box": HerdrCore.Machine(id: "A", name: "box", state: "connected", temporary: false)]
+        changes.recordSnapshot(from: before, to: store, machines: machines)
+        func take(_ reading: Set<String?>, listing: Bool = false) -> [String] {
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+            return changes.takeReady(store: store, outline: outline, machines: machines,
+                                     readingMachines: listing, readingDocuments: reading, open: [])
+        }
+        XCTAssertEqual(take([], listing: true), [])
+        XCTAssertEqual(take(["box"]), [])
+        child.status = .init(state: "done")
+        store.upsert(child)
+        changes.record(child, machines: machines)
+        changes.recordSnapshot(from: store, to: store, machines: machines)
+        topology.received(.init(value: nil), on: "box")
+        XCTAssertEqual(take([nil]), [])
+        topology.received(.init(value: try document(space("sp", tabs: [("tab", ["box/t2"])]))), on: nil)
+        XCTAssertEqual(take(["other"]), ["box/t2"])
+        XCTAssertEqual(take([]), [])
+    }
+
+    func testTemporaryMachineHelperNotifiesBeforeFinishingDuringGatewayRefresh() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        let machines = ["box": HerdrCore.Machine(id: "A", name: "box", state: "connected", temporary: true)]
+        var child = try terminal("box/t2", parent: "t1")
+        child.status = .init(state: "done")
+        var store = snapshot([try terminal("box/t1"), child])
+        for listing in [false, true] {
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+            XCTAssertTrue(outline.liveAddresses.contains(child.address))
+            var changes = HerdrCoreStatusChanges()
+            changes.record(child, machines: machines)
+            let ready = changes.takeReady(store: store, outline: outline, machines: machines,
+                                          readingMachines: listing, readingDocuments: [nil], open: [])
+            XCTAssertEqual(ready, [child.address])
+        }
+        store.apply(try event(2, "finished", terminal: child.address, data: #"{"reason":"exited","exit_code":0,"finished_ms":99}"#))
+        XCTAssertEqual(store.rows(includeFinished: false).map(\.id), ["box/t1"])
+    }
+
+    func testUnconfirmedLayoutKeepsHelperVisibleUnlessThatLayoutIsRefreshing() throws {
+        let child = try terminal("box/t2", parent: "t1")
+        let list = rows([try terminal("box/t1"), child])
+        for unavailable: String? in [nil, "box"] {
+            let other: String? = unavailable == nil ? "box" : nil
+            var topology = HerdrCoreTopology()
+            topology.documents[other] = try document("")
+            for cached in [false, true] {
+                if cached {
+                    topology.documents[unavailable] = try document("")
+                    topology.unconfirmed.insert(unavailable)
+                }
+                let outline = topology.outline(rows: list, includeBackground: false)
+                XCTAssertTrue(outline.liveAddresses.contains(child.address))
+                XCTAssertEqual(outline.helperVisibility(of: child, readingDocuments: [other]), .visible)
+                XCTAssertEqual(outline.helperVisibility(of: child, readingDocuments: [unavailable]), .pending)
+                XCTAssertEqual(outline.helperVisibility(of: child, readingDocuments: [nil, "box"]), .pending)
+            }
+            topology.received(.init(value: nil), on: unavailable)
+            let confirmed = topology.outline(rows: list, includeBackground: false)
+            XCTAssertFalse(confirmed.liveAddresses.contains(child.address))
+            XCTAssertEqual(confirmed.helperVisibility(of: child, readingDocuments: [other]), .pending)
+        }
+    }
+
+    /// A pending decision is justified only if the outstanding reads could
+    /// produce both a visible and a hidden row. Compare with settled outlines.
+    func testRemoteHelperDeferralMatchesPossibleLayoutOutcomes() throws {
+        let child = try terminal("box/t2", parent: "t1")
+        let list = rows([try terminal("box/t1"), child])
+        enum Layout: CaseIterable {
+            case missing, empty, placed, staleEmpty, stalePlaced
+        }
+        let empty = try document("")
+        let gatewayTab = try document(space("gateway", tabs: [("a", ["box/t2"])]))
+        let ownerTab = try document(space("owner", tabs: [("b", ["t2"])]))
+        func outline(_ gateway: Layout, _ owner: Layout) -> HerdrCoreOutline {
+            var topology = HerdrCoreTopology()
+            func set(_ layout: Layout, on machine: String?, tab: HerdrCoreLayoutDocument) {
+                if layout == .missing { return }
+                topology.documents[machine] = layout == .placed || layout == .stalePlaced ? tab : empty
+                if layout == .staleEmpty || layout == .stalePlaced { topology.unconfirmed.insert(machine) }
+            }
+            set(gateway, on: nil, tab: gatewayTab)
+            set(owner, on: "box", tab: ownerTab)
+            return topology.outline(rows: list, includeBackground: false)
+        }
+        let replies: [Layout] = [.empty, .placed, .staleEmpty, .stalePlaced]
+        for gateway in Layout.allCases {
+            for owner in Layout.allCases {
+                let current = outline(gateway, owner)
+                for reads: Set<String?> in [[], [nil], ["box"], [nil, "box"]] {
+                    let gateways = reads.contains(nil) ? replies : [gateway]
+                    let owners = reads.contains("box") ? replies : [owner]
+                    let outcomes = Set(gateways.flatMap { g in
+                        owners.map { o in outline(g, o).liveAddresses.contains(child.address) }
+                    })
+                    let expected: HerdrCoreOutline.Visibility = outcomes.count > 1 ? .pending
+                        : (outcomes.contains(true) ? .visible : .hidden)
+                    XCTAssertEqual(current.helperVisibility(of: child, readingDocuments: reads), expected,
+                                   "gateway \(gateway), owner \(owner), reads \(reads)")
+                }
+            }
+        }
+    }
+
+    func testRemoteChildWithStablePlacementNotifiesDuringOtherDocumentRead() throws {
+        for placedOnGateway in [true, false] {
+            var topology = HerdrCoreTopology()
+            topology.documents[nil] = try document(placedOnGateway ? space("s", tabs: [("a", ["box/t2"])]) : "")
+            topology.documents["box"] = try document(placedOnGateway ? "" : space("s", tabs: [("a", ["t2"])]))
+            var child = try terminal("box/t2", parent: "t1")
+            child.status = .init(state: "done")
+            let store = snapshot([try terminal("box/t1"), child])
+            let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+            var changes = HerdrCoreStatusChanges()
+            changes.record(child, machines: [:])
+            let ready = changes.takeReady(store: store, outline: outline, machines: [:], readingMachines: false,
+                                          readingDocuments: placedOnGateway ? ["box"] : [nil], open: [])
+            XCTAssertEqual(ready, ["box/t2"])
+        }
+    }
+
+    func testDuplicatePlacementNotifiesBeforeRemoteHelperFinishesDuringRefresh() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("gateway", tabs: [("a", ["box/t2"])]))
+        topology.documents["box"] = try document(space("remote", tabs: [("b", ["t2"])]))
+        let parent = try terminal("box/t1")
+        var child = try terminal("box/t2", parent: "t1")
+        child.status = .init(state: "done")
+        var store = snapshot([parent, child])
+        let outline = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+        XCTAssertEqual(outline.spaces.map(\.id), ["gateway"])
+        XCTAssertEqual(outline.addresses.filter { $0 == child.address }, [child.address])
+
+        var changes = HerdrCoreStatusChanges()
+        changes.record(child, machines: [:])
+        XCTAssertEqual(changes.takeReady(store: store, outline: outline, machines: [:], readingMachines: false,
+                                         readingDocuments: [nil, "box"], open: []), [])
+        // The remote document has settled. Its tab counts even though the gateway won display order.
+        XCTAssertEqual(changes.takeReady(store: store, outline: outline, machines: [:], readingMachines: false,
+                                         readingDocuments: [nil], open: []), [child.address])
+        store.apply(try event(2, "finished", terminal: child.address, data: #"{"reason":"exited","exit_code":0,"finished_ms":99}"#))
+        let finished = topology.outline(rows: store.rows(includeFinished: false), includeBackground: false)
+        XCTAssertEqual(finished.addresses, [parent.address])
+        XCTAssertEqual(changes.takeReady(store: store, outline: finished, machines: [:], readingMachines: false,
+                                         readingDocuments: [], open: []), [])
+    }
+
+    func testRemovingDuplicatePlacementChangesVisibilityDecisionWithoutMovingRows() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("gateway", tabs: [("a", ["box/t2"])]))
+        topology.documents["box"] = try document(space("remote", tabs: [("b", ["t2"])]))
+        let child = try terminal("box/t2", parent: "t1")
+        let list = rows([try terminal("box/t1"), child])
+        let both = topology.outline(rows: list, includeBackground: false)
+        XCTAssertEqual(both.helperVisibility(of: child, readingDocuments: [nil]), .visible)
+        XCTAssertEqual(both.helperVisibility(of: child, readingDocuments: ["box"]), .visible)
+
+        topology.received(.init(value: nil), on: "box")
+        let gatewayOnly = topology.outline(rows: list, includeBackground: false)
+        XCTAssertEqual(gatewayOnly.spaces, both.spaces)
+        XCTAssertEqual(gatewayOnly.loose, both.loose)
+        // The controller skips assigning an equal outline, so the lost placement must affect equality.
+        XCTAssertNotEqual(gatewayOnly, both)
+        XCTAssertEqual(gatewayOnly.helperVisibility(of: child, readingDocuments: [nil]), .pending)
+        XCTAssertEqual(gatewayOnly.helperVisibility(of: child, readingDocuments: ["box"]), .visible)
+    }
+
+    func testPendingStatusesDropOpenedRemovedReusedAndReassignedTerminals() throws {
+        var changes = HerdrCoreStatusChanges()
+        let machines = ["box": HerdrCore.Machine(id: "A", name: "box", state: "connected", temporary: false)]
+        let parents = try [terminal("t0"), terminal("box/t0")]
+        let records = try ["t1", "t2", "t3", "box/t4", "t5"].map { address in
+            var item = try terminal(address, parent: "t0")
+            item.status = .init(state: "blocked")
+            changes.record(item, machines: machines)
+            return item
+        }
+        var store = snapshot(parents + records)
+        func take(_ reading: Set<String?>, open: Set<String> = []) -> [String] {
+            let outline = HerdrCoreTopology().outline(rows: store.rows(includeFinished: false), includeBackground: false)
+            return changes.takeReady(store: store, outline: outline,
+                machines: ["box": .init(id: "B", name: "box", state: "connected", temporary: false)],
+                readingMachines: false, readingDocuments: reading, open: open)
+        }
+        XCTAssertEqual(take([nil, "box"], open: ["t1"]), [])
+        var reused = records[2]
+        reused.created_ms += 1
+        reused.status = .init(state: "error")
+        var cleared = records[4]
+        cleared.status = nil
+        let before = store
+        store.apply(.missed(seq: 2, terminals: parents + [records[0], reused, records[3], cleared]))
+        changes.recordSnapshot(from: before, to: store, machines: machines)
+        XCTAssertEqual(take([]), [])
     }
 
     func testHelperStaysVisibleWhileParentAwaitsRestart() throws {
@@ -688,8 +994,7 @@ final class HerdrCoreOutlineTests: XCTestCase {
         var topology = HerdrCoreTopology()
         topology.received(.init(value: nil), on: nil)
         XCTAssertEqual(target.placement(readingMachines: false, reading: ["box"], failed: []), .ready)
-        let params = try XCTUnwrap(target.parameters(coreID: "G", outline: topology.outline(rows: rows([local])),
-                                                     terminals: ["t1": local], machines: [:]))
+        let params = try XCTUnwrap(target.parameters(coreID: "G", topology: topology, store: snapshot([local]), machines: [:]))
         XCTAssertEqual(params.cwd, "/project")
         XCTAssertEqual(params.labels?["herdr.space"], "s")
         XCTAssertEqual(params.keep, true)
@@ -700,8 +1005,7 @@ final class HerdrCoreOutlineTests: XCTestCase {
         let target = HerdrCoreLaunchTarget.terminal(try XCTUnwrap(
             HerdrCore.TerminalIdentity(coreID: "gateway", terminal: source, machineID: "original")))
         func params(_ target: HerdrCoreLaunchTarget, _ record: HerdrCore.Terminal?, id: String = "original") -> HerdrCore.RunParams? {
-            target.parameters(coreID: "gateway", outline: .init(),
-                              terminals: record.map { [$0.address: $0] } ?? [:],
+            target.parameters(coreID: "gateway", topology: .init(), store: snapshot([record].compactMap { $0 }),
                               machines: ["box": .init(id: id, name: "box", state: "connected", temporary: false)])
         }
         XCTAssertNil(params(target, nil))
@@ -725,18 +1029,18 @@ final class HerdrCoreOutlineTests: XCTestCase {
         let stale = try XCTUnwrap(HerdrCore.TerminalIdentity(coreID: "gateway", terminal: source, machineID: a.id))
         var topology = HerdrCoreTopology()
         topology.documents["box"] = try document(space("s", tabs: [("tab", ["t1"])]))
-        let outline = topology.outline(rows: rows([source]))
+        let store = snapshot([source])
         let current = try XCTUnwrap(HerdrCore.TerminalIdentity(coreID: "gateway", terminal: source, machineID: b.id))
         for target in [HerdrCoreLaunchTarget.terminal(stale), .space("box/s", owner: stale.route)] {
             let route = try XCTUnwrap(target.route)
             XCTAssertTrue(route.matches(.init(machines: [a, b])))
             XCTAssertFalse(route.matches(renamed))
-            XCTAssertNil(target.parameters(coreID: "gateway", outline: outline, terminals: [source.address: source],
+            XCTAssertNil(target.parameters(coreID: "gateway", topology: topology, store: store,
                                            machines: ["box": renamed.machines[1]]))
         }
         for target in [HerdrCoreLaunchTarget.terminal(current), .space("box/s", owner: current.route)] {
             XCTAssertTrue(try XCTUnwrap(target.route).matches(renamed))
-            let params = target.parameters(coreID: "gateway", outline: outline, terminals: [source.address: source],
+            let params = target.parameters(coreID: "gateway", topology: topology, store: store,
                                            machines: ["box": renamed.machines[1]])
             XCTAssertEqual(params?.on, "B")
         }
@@ -751,10 +1055,9 @@ final class HerdrCoreOutlineTests: XCTestCase {
         topology.documents["box"] = try document(space("s", tabs: [("u", ["t2"])]))
         let foreign = try terminal("box/t1", cwd: "/remote")
         let list = [foreign, try terminal("t1", cwd: "/local"), try terminal("box/t2", cwd: "/remote2")]
-        let outline = topology.outline(rows: rows(list))
+        let store = snapshot(list)
         func params(_ target: HerdrCoreLaunchTarget) throws -> HerdrCore.RunParams {
-            try XCTUnwrap(target.parameters(coreID: "gateway", outline: outline,
-                terminals: Dictionary(uniqueKeysWithValues: list.map { ($0.address, $0) }),
+            try XCTUnwrap(target.parameters(coreID: "gateway", topology: topology, store: store,
                 machines: ["box": .init(id: "original", name: "box", state: "connected", temporary: false)]))
         }
         let header = try params(.space("s"))
@@ -777,12 +1080,51 @@ final class HerdrCoreOutlineTests: XCTestCase {
         var topology = HerdrCoreTopology()
         topology.documents[nil] = try document(space("s", tabs: [("tab", ["box/t1"])]))
         let only = try terminal("box/t1", cwd: "/other-machine")
-        let outline = topology.outline(rows: rows([only]))
         let params = try XCTUnwrap(HerdrCoreLaunchTarget.space("s").parameters(
-            coreID: "gateway", outline: outline, terminals: [only.address: only], machines: [:]))
+            coreID: "gateway", topology: topology, store: snapshot([only]), machines: [:]))
         XCTAssertNil(params.on)
         XCTAssertEqual(params.cwd, "/srv")
         XCTAssertEqual(params.labels?["herdr.space"], "s")
+    }
+
+    func testLaunchFollowsDisplayedSpaceThroughFinishedParent() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document(space("sp", tabs: [("tab", ["t1"])]))
+        let child = try terminal("t3", cwd: "/repo", parent: "t2")
+        let store = snapshot([try terminal("t1"), try terminal("t2", parent: "t1", state: "finished"), child])
+        let target = HerdrCoreLaunchTarget.terminal(try XCTUnwrap(
+            HerdrCore.TerminalIdentity(coreID: "gateway", terminal: child, machineID: nil)))
+        for showFinished in [true, false] {
+            let displayed = topology.outline(rows: store.rows(includeFinished: showFinished), includeBackground: false)
+            XCTAssertEqual(displayed.space(of: child.address)?.id, showFinished ? "sp" : nil)
+            let params = try XCTUnwrap(target.parameters(coreID: "gateway", topology: topology, store: store,
+                                                         machines: [:], includeFinished: showFinished))
+            XCTAssertEqual(params.labels?["herdr.space"], displayed.space(of: child.address)?.id)
+            XCTAssertEqual(params.cwd, showFinished ? "/repo" : nil)
+            XCTAssertEqual(params.keep, showFinished ? true : nil)
+        }
+    }
+
+    func testOpenRemoteHelperLaunchInheritsSpaceFromHiddenAncestor() throws {
+        var topology = HerdrCoreTopology()
+        topology.documents[nil] = try document("")
+        topology.documents["box"] = try document(space("sp", tabs: [("tab", ["t1"])]))
+        let child = try terminal("box/t3", cwd: "/repo", parent: "t2")
+        let store = snapshot([try terminal("box/t1"), try terminal("box/t2", parent: "t1"), child])
+        let open: Set<String> = [child.address]
+        let visible = store.rows(includeFinished: false, includeMachines: false, keeping: open)
+        let displayed = topology.outline(rows: visible, includeBackground: false, keeping: open)
+        XCTAssertEqual(displayed.addresses, [child.address])
+        XCTAssertNil(displayed.space(of: child.address))
+
+        let target = HerdrCoreLaunchTarget.terminal(try XCTUnwrap(
+            HerdrCore.TerminalIdentity(coreID: "gateway", terminal: child, machineID: "A")))
+        let params = try XCTUnwrap(target.parameters(coreID: "gateway", topology: topology, store: store,
+            machines: ["box": .init(id: "A", name: "box", state: "connected", temporary: false)]))
+        XCTAssertEqual(params.on, "A")
+        XCTAssertEqual(params.cwd, "/repo")
+        XCTAssertEqual(params.labels?["herdr.space"], "sp")
+        XCTAssertEqual(params.keep, true)
     }
 
     func testANewTerminalJoinsItsSpaceOnItsMachine() throws {

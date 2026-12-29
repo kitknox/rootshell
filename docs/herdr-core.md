@@ -10,9 +10,11 @@ Choose **herdr-core** as the auto-start option in a profile or connection. When 
 
 The gateway tab keeps your shell. Its connection card shows how long you’ve been connected, how many terminals are open here and how many spaces the host has.
 
+In **Settings → Multiplexers → herdr-core**, **Show Other Machines** is on by default. **Show Background Terminals** is off by default. Turn it on to see helpers started by a running terminal that have no tab of their own in Herdr. Open tabs stay listed either way. Turning off **Show Other Machines** preserves the space and working directory for New Tab from an open remote helper.
+
 - Tap a terminal to open it as a tab, or to switch to its tab if it is already open.
 - **New Terminal** starts the host's shell in a new terminal. When the host has templates, its menu lists them too.
-- **Show Finished** under **Options** includes terminals whose program ended. Choose **Remove** from their menu to clear them.
+- **Show Finished** under **Options** includes terminals whose program ended. A finished child with its own Herdr tab or space label stays available here even when background terminals are hidden. Choose **Remove** from its menu to clear it.
 - **New herdr-core Terminal** on a space header starts a terminal on the machine that owns the space. From a terminal's menu, it follows that terminal's machine and joins the space if the same machine owns it. A terminal displayed in another machine's space starts a sibling in its own working directory outside that space.
 - The sidebar header shows the host, transport and open tab count. Select the header or choose **herdr-core Terminals…** from a tab to return to the gateway.
 - The refresh button beside **New Terminal** reloads the space layout and templates. A request to start a terminal in a space waits for the layout and retries a failed read once. If the layout is still unavailable, the request stops.
@@ -39,7 +41,7 @@ The connection starts with `hello {framed: true}` and then uses herdr-core's fra
 
 ## Agent status
 
-Programs that report through OSC 7501 send that status in their terminal output, so an opened terminal's agent status works exactly as it does in any other tab. For terminals that are not open, herdr-core's status events update the badges in the list, and a change to blocked, done or error posts a notification under your coding-agent notification policy. Tapping it opens the gateway.
+Programs that report through OSC 7501 send that status in their terminal output, so an opened terminal's agent status works exactly as it does in any other tab. For other listed terminals, herdr-core's status events update the badges in the list, and a change to blocked, done or error posts a notification under your coding-agent notification policy. Hidden terminals don’t send notifications. If a layout refresh could change whether a helper is visible, rootshell checks its latest status when the refresh completes. Other terminals can notify immediately. Tapping a notification opens the gateway.
 
 ## Pasting files
 
