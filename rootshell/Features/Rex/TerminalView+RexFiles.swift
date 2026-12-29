@@ -50,14 +50,16 @@ extension Ghostty.TerminalView {
         }
         let folders = incoming.folders
         let regular = incoming.files.filter { !$0.source.isDirectory }
-        func typePaths() {
-            guard !folders.isEmpty else { return }
-            let paths = folders.map { Ghostty.Shell.escape($0.path) }.joined(separator: " ")
-            _ = insertPastedText(regular.isEmpty ? paths : paths + " ")
+        func folderText() -> String? {
+            guard let paths = escapedShellPaths(folders.map(\.path)) else { return nil }
+            return regular.isEmpty ? paths : paths + " "
         }
         guard let context = rexFileContext, let transfer = try? context.controller.fileTransfer() else {
-            typePaths()
             Self.removeTemporary(incoming.temporary)
+            if !folders.isEmpty {
+                guard let text = folderText() else { return }
+                insertPastedText(text)
+            }
             guard !regular.isEmpty else { return }
             rexAlert(
                 title: String(localized: "Upload Unavailable"),
@@ -79,7 +81,19 @@ extension Ghostty.TerminalView {
             return
         }
         let sendFolders = !local && kinds.contains("directory") && (regular.isEmpty || kinds.contains("file"))
-        if !sendFolders && !local { typePaths() }
+        // The server types uploaded names itself. Check the whole batch
+        // before sending it or inserting a folder prefix locally.
+        if target.supportsTerminalFiles && !incoming.files.allSatisfy({ CompletionQuoting.isInsertable($0.source.name) }) {
+            Self.removeTemporary(incoming.temporary)
+            rejectShellInsertion()
+            return
+        }
+        if !sendFolders && !local && !folders.isEmpty {
+            guard let text = folderText(), insertPastedText(text) else {
+                Self.removeTemporary(incoming.temporary)
+                return
+            }
+        }
         let files = (sendFolders || local ? incoming.files : regular).map(\.source)
         guard !files.isEmpty else {
             Self.removeTemporary(incoming.temporary)
@@ -155,7 +169,10 @@ extension Ghostty.TerminalView {
             let removable = (incoming.temporary + made).filter { !typedPaths.contains($0.path) }
             let rest = local.filter { !typedPaths.contains($0.path) }
             if !typed.isEmpty {
-                let text = typed.map { Ghostty.Shell.escape($0.path) }.joined(separator: " ")
+                guard let text = self.escapedShellPaths(typed.map(\.path)) else {
+                    Self.removeTemporary(incoming.temporary + made)
+                    return
+                }
                 _ = self.insertPastedText(rest.isEmpty ? text : text + " ", recordHistory: false)
             }
             if rest.isEmpty {
@@ -256,9 +273,12 @@ extension Ghostty.TerminalView {
         let view = RexInsertPathView(
             controller: context.controller, sessionID: context.sessionID, blockID: context.blockID,
             onPick: { [weak self] path in
-                presenter.dismiss(animated: true)
-                self?.becomeFirstResponder()
-                _ = self?.insertPastedText(Ghostty.Shell.escape(path), recordHistory: false)
+                presenter.dismiss(animated: true) {
+                    guard let self else { return }
+                    self.becomeFirstResponder()
+                    guard let text = self.escapedShellPaths([path]) else { return }
+                    _ = self.insertPastedText(text, recordHistory: false)
+                }
             },
             onCancel: { [weak self] in
                 presenter.dismiss(animated: true)

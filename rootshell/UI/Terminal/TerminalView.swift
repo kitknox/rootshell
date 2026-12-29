@@ -1673,7 +1673,7 @@ extension Ghostty {
         /// The sequence prefix a one-shot keyboard is waiting out, by the
         /// tracker's generation, so its expiry finishes only that keyboard.
         var oneShotKeyboardPrefixGeneration: UInt64?
-        /// The last custom-key combo pasted something that has not been sent yet.
+        /// The last combo’s paste is pending or was rejected. Stop subsequent steps.
         var pasteIsLate = false
         /// A custom-key combo is running, so what its shortcut types joins the sequence's queue.
         var isSendingKeyCombo = false

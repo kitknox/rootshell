@@ -203,39 +203,30 @@ extension UUID {
 }
 */
 
-/// Shell escaping utilities (matches macOS Ghostty.Shell)
 extension Ghostty {
-    // nonisolated: pure string helpers, also called from off-main clipboard transforms.
-    nonisolated struct Shell {
-        /// Characters that need escaping in shell commands
-        static let escapeCharacters: Set<Unicode.Scalar> = Set("\\ ()[]{}<>\"'`!#$&;|*?".unicodeScalars)
-
-        /// Escape shell-sensitive characters in a string.
-        /// Used when dropping files/URLs into the terminal to ensure paths with
-        /// spaces and special characters work correctly.
-        ///
-        /// Works per Unicode scalar, as shells parse bytes: a Swift `Character`
-        /// comparison (or a non-literal `replacingOccurrences`) misses a quote or
-        /// operator followed by a combining mark such as U+0301.
-        ///
-        /// A backslash cannot make a control character literal: the line editor
-        /// acts on a newline, carriage return, tab or escape before the shell
-        /// parses the line. Each control character, and each scalar the local
-        /// shell reserves for its own quoting (U+E001...U+E006), becomes an
-        /// unescaped `?`, which matches it as a glob.
-        static func escape(_ str: String) -> String {
-            var result = ""
-            for scalar in str.unicodeScalars {
-                if scalar.properties.generalCategory == .control || (0xE001...0xE006).contains(scalar.value) {
-                    result.unicodeScalars.append("?")
-                    continue
-                }
-                if escapeCharacters.contains(scalar) {
-                    result.unicodeScalars.append("\\")
-                }
-                result.unicodeScalars.append(scalar)
+    // Also used by off-main clipboard transforms.
+    nonisolated enum Shell {
+        struct InsertionError: LocalizedError {
+            var errorDescription: String? {
+                String(localized: "The shell can’t insert text containing control characters or reserved shell characters. Remove those characters and try again.")
             }
-            return result
+        }
+
+        /// The line editor processes controls before shell quoting takes effect.
+        /// Never substitute a glob: it can select siblings or become a different
+        /// literal filename in a redirection. Use the same rules as completion.
+        static func escape(_ text: String) throws -> String {
+            guard CompletionQuoting.isInsertable(text) else { throw InsertionError() }
+            return CompletionQuoting.escapeUnquoted(text)
+        }
+
+        /// Validate the entire selection before returning any text. A paste
+        /// preserves web links verbatim, while a drop escapes them as arguments.
+        static func pasteText(for urls: [URL], escapingURLs: Bool = false) throws -> String {
+            try urls.map { url in
+                if url.isFileURL { return try escape(url.path) }
+                return escapingURLs ? try escape(url.absoluteString) : url.absoluteString
+            }.joined(separator: " ")
         }
     }
 }

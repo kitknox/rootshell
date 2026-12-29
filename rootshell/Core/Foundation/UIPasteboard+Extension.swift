@@ -16,17 +16,9 @@ extension UIPasteboard {
     /// 2. Falls back to strictly-read plain-text UTIs (avoids Mac Catalyst's
     ///    `.string` bridge, which can surface HTML/RTF bytes when a source
     ///    registers only rich types).
-    func getOpinionatedStringContents() -> String? {
+    func getOpinionatedStringContents() throws -> String? {
         if let urls = self.urls, !urls.isEmpty {
-            return urls
-                .map { url -> String in
-                    if url.isFileURL {
-                        return Ghostty.Shell.escape(url.path)
-                    } else {
-                        return url.absoluteString
-                    }
-                }
-                .joined(separator: " ")
+            return try Ghostty.Shell.pasteText(for: urls)
         }
 
         if let text = strictPlainText(), !text.isEmpty {
@@ -76,10 +68,10 @@ extension UIPasteboard {
     /// The representation of `mime` for a Ghostty clipboard read, or nil if the
     /// pasteboard can't serve it. `text/plain` uses the opinionated string so
     /// pastes keep their URL and file-path handling.
-    func ghosttyData(forMime mime: String) -> Data? {
+    func ghosttyData(forMime mime: String) throws -> Data? {
         switch mime {
         case "text/plain":
-            guard let text = getOpinionatedStringContents() else { return nil }
+            guard let text = try getOpinionatedStringContents() else { return nil }
             return Data(text.utf8)
         case "text/uri-list":
             guard let urls, !urls.isEmpty else { return nil }

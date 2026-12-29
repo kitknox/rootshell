@@ -3340,14 +3340,16 @@ extension Ghostty {
                 return GHOSTTY_CLIPBOARD_READ_STARTED
             }
 
-            let (contents, available) = readPasteboard(mimes: requested, list: list)
-
-            // Unavailable lets performable paste bindings pass through to the terminal.
-            if contents.isEmpty && !list { return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE }
-
-            // Completing the request triggers Ghostty's paste encoding
-            // (bracketed paste, newline conversion, etc.)
-            completeClipboardRequest(surface, contents: contents, available: available, state: state)
+            switch readPasteboard(mimes: requested, list: list) {
+            case .unavailable:
+                // Only genuinely missing data may pass a performable binding through.
+                return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
+            case .rejectedPath:
+                ghostty_surface_deny_clipboard_request(surface, state)
+                if !duringTick { terminalView.rejectShellInsertion() }
+            case .available(let contents, let available):
+                completeClipboardRequest(surface, contents: contents, available: available, state: state)
+            }
             return GHOSTTY_CLIPBOARD_READ_STARTED
             #else
             return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
@@ -3355,16 +3357,41 @@ extension Ghostty {
         }
 
         #if os(iOS) || os(visionOS)
-        /// iOS has one pasteboard, so every location reads the general one.
-        /// Only the requested representations are read.
-        nonisolated static func readPasteboard(
-            mimes: [String], list: Bool
-        ) -> (contents: [(mime: String, data: Data)], available: [String]) {
-            let pasteboard = UIPasteboard.general
-            let contents = mimes.compactMap { mime in
-                pasteboard.ghosttyData(forMime: mime).map { (mime: mime, data: $0) }
+        enum PasteboardRead {
+            case unavailable
+            case rejectedPath
+            case available(contents: [(mime: String, data: Data)], types: [String])
+
+            /// The clipboard can change while consent is pending. Once approved,
+            /// missing data means a successful empty reply. Only rejection denies it.
+            var approvedReply: (contents: [(mime: String, data: Data)], types: [String])? {
+                switch self {
+                case .unavailable: ([], [])
+                case .rejectedPath: nil
+                case .available(let contents, let types): (contents, types)
+                }
             }
-            return (contents, list ? pasteboard.ghosttyAvailableMimes() : [])
+        }
+
+        /// Only read requested representations. A rejected text representation
+        /// does not prevent serving a separately requested URI list.
+        static func readPasteboard(
+            _ pasteboard: UIPasteboard = .general, mimes: [String], list: Bool
+        ) -> PasteboardRead {
+            var rejected: Set<String> = []
+            var contents: [(mime: String, data: Data)] = []
+            for mime in mimes {
+                do {
+                    if let data = try pasteboard.ghosttyData(forMime: mime) {
+                        contents.append((mime, data))
+                    }
+                } catch {
+                    rejected.insert(mime)
+                }
+            }
+            if contents.isEmpty && !list { return rejected.isEmpty ? .unavailable : .rejectedPath }
+            let types = list ? pasteboard.ghosttyAvailableMimes().filter { !rejected.contains($0) } : []
+            return .available(contents: contents, types: types)
         }
         #endif
 

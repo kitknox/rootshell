@@ -170,12 +170,16 @@ final class ClipboardReadConsent {
             ghostty_surface_deny_clipboard_request(read.surface, read.state)
             return
         }
-        let (contents, available) = switch read.payload {
+        let result: Ghostty.App.PasteboardRead = switch read.payload {
         case .unread(let mimes, let list): Ghostty.App.readPasteboard(mimes: mimes, list: list)
-        case .read(let contents, let available): (contents, available)
+        case .read(let contents, let available): .available(contents: contents, types: available)
+        }
+        guard let reply = result.approvedReply else {
+            ghostty_surface_deny_clipboard_request(read.surface, read.state)
+            return
         }
         Ghostty.App.completeClipboardRequest(
-            read.surface, contents: contents, available: available,
+            read.surface, contents: reply.contents, available: reply.types,
             state: read.state, confirmed: true)
     }
 
