@@ -12,7 +12,6 @@ import SwiftUI
 
 struct TaskDetectionSettingsView: View {
     @Setting(Settings.Notifications.taskDetection) private var taskDetectionEnabled
-    @Setting(Settings.Notifications.taskPolicy) private var taskNotificationPolicy
 
     var body: some View {
         List {
@@ -48,27 +47,15 @@ struct TaskDetectionSettingsView: View {
             }
 
             Section {
-                NavigationLink {
+                NotificationPolicyLink(Settings.Notifications.taskPolicy, title: "Command Notifications",
+                                       icon: "bell.and.waves.left.and.right") {
                     TaskNotificationPolicyPickerView()
-                        .settingsCloseItem()
-                } label: {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "bell.and.waves.left.and.right")
-                        Text("Command Notifications")
-                        SettingPinTag(Settings.Notifications.taskPolicy.erased)
-                        Spacer()
-                        Text(taskNotificationPolicy.displayName)
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
                 }
                 .disabled(!taskDetectionEnabled)
-                .themedRow()
-                .settingContextMenu(Settings.Notifications.taskPolicy)
             } header: {
                 SettingGroupHeader("Notifications", group: .notifications)
             } footer: {
-                Text("Sidebar badges follow the \"Show Attention Badges\" switch in Coding Agents; notifications follow this policy independently of agent notifications.")
+                Text("Sidebar badges follow the \"Status Badges\" switch in Coding Agents; notifications follow this policy independently of agent notifications.")
             }
         }
         .themedList()
@@ -132,43 +119,13 @@ private struct FamilyToggleRow: View {
 // MARK: - Task Notification Policy Picker
 
 struct TaskNotificationPolicyPickerView: View {
-    @Setting(Settings.Notifications.taskPolicy) private var policy
-
-    private var notificationsOff: Bool {
-        policy == .off
-    }
-
     var body: some View {
-        List {
-            Section {
-                ForEach(TaskNotificationPolicy.allCases, id: \.rawValue) { option in
-                    SettingsOptionRow(icon: option.iconName, title: option.displayName, detail: option.detail,
-                                      isSelected: policy == option) {
-                        policy = option
-                        // Selecting a live policy is the consent moment;
-                        // without authorization nothing would ever fire.
-                        if option != .off {
-                            Task { _ = await NotificationManager.shared.requestPermissions() }
-                        }
-                    }
-                }
-            } footer: {
-                Text("Notifications fire once per confirmed command event, only for tabs you aren't looking at. Each tab keeps one command notification alongside at most one agent notification; opening the tab clears them.")
-            }
-
-            Section {
-                SettingToggle(Settings.Notifications.agentIncludePrompt, title: "Include the Prompt", icon: "text.bubble")
-                    .disabled(notificationsOff)
-                    .themedRow()
-            } header: {
-                SettingGroupHeader("Detail", group: .notifications)
-            } footer: {
-                Text("Quotes the waiting prompt (\"[sudo] password for …:\") in the notification. Shared with agent notifications: turn it off to keep terminal text off the Lock Screen.")
-            }
-        }
-        .themedList()
-        .navigationTitle("Command Notifications")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SettingsScreenPinMenu(groups: [.notifications]) }
+        NotificationPolicyList(
+            Settings.Notifications.taskPolicy,
+            title: "Command Notifications",
+            footer: "Notifications fire once per confirmed command event, only for tabs you aren't looking at. Each tab keeps one command notification alongside at most one agent notification; opening the tab clears them.",
+            quoteTitle: "Include the Prompt",
+            quoteFooter: "Quotes the waiting prompt (\"[sudo] password for …:\") in the notification. Shared with agent notifications: turn it off to keep terminal text off the Lock Screen."
+        ) { _ in }
     }
 }

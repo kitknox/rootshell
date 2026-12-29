@@ -94,7 +94,8 @@ struct SidebarAgentUsageFooter: View {
 
 // MARK: - Compact row
 
-private struct UsageCompactRow: View {
+/// Also drawn with sample data by `AgentSettingsPreview`.
+struct UsageCompactRow: View {
     let row: AgentUsageCenter.Row
     let metrics: SidebarMetrics
     let colors: UsageColors
@@ -224,7 +225,7 @@ private struct UsageMiniBar: View {
 /// The sidebar has a known theme background. The detail sits on native
 /// popover glass, so its labels and translucent fills follow the material.
 @MainActor
-private struct UsageColors {
+struct UsageColors {
     let labels: ThemeContrast.Labels?
     private let healthyBar: Color
     let secondary: Color

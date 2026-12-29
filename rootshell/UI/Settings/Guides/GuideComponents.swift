@@ -10,8 +10,8 @@ import SwiftUI
 /// Icon + title + description row used in "How It Works" style sections.
 struct GuideRow: View {
     let icon: String
-    let title: String
-    let description: String
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

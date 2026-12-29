@@ -398,7 +398,7 @@ extension SettingsSearchDestination {
                  keywords: ["multiplexer", "discover sessions", "discovery"])
         case .codingAgents:
             Meta(section: .terminal, title: String(localized: "Coding Agents"), systemImage: "sparkles.rectangle.stack",
-                 keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "detect", "inbox", "attention", "badge"])
+                 keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "detect", "inbox", "attention", "badge", "privacy"])
         case .taskDetection:
             Meta(section: .terminal, title: String(localized: "Command Detection"), systemImage: "clock.badge.checkmark",
                  keywords: ["command", "task", "long running", "sudo", "password", "prompt", "build", "test", "pytest",
@@ -1064,13 +1064,13 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             // MARK: Coding Agents
             row("agent-notifications", String(localized: "Agent Notifications"), in: .codingAgents, icon: "bell.and.waves.left.and.right",
                 keywords: ["agent", "notify", "banner", "blocked", "needs input", "done"]),
-            row("agent-badges", String(localized: "Show Attention Badges"), in: .codingAgents, icon: "circlebadge.fill",
-                keywords: ["badge", "attention", "tab"]),
-            row("agent-project-details", String(localized: "Look Up Project Details"), in: .codingAgents, icon: "folder.badge.questionmark",
-                keywords: ["project", "folder", "git", "details"]),
-            row("agent-subscription-usage", String(localized: "Show Subscription Usage"), in: .codingAgents, icon: "gauge.with.needle",
+            row("agent-badges", String(localized: "Status Badges"), in: .codingAgents, icon: "circlebadge.fill",
+                keywords: ["badge", "attention", "dot", "card", "tab"]),
+            row("agent-project-details", String(localized: "Project & Branch"), in: .codingAgents, icon: "folder.badge.questionmark",
+                keywords: ["project", "folder", "git", "branch", "look up", "details"]),
+            row("agent-subscription-usage", String(localized: "Subscription Usage"), in: .codingAgents, icon: "gauge.with.needle",
                 keywords: ["subscription", "usage", "quota", "claude", "gauge"]),
-            row("agent-image-previews", String(localized: "Show Image Previews"), in: .codingAgents, icon: "photo.on.rectangle",
+            row("agent-image-previews", String(localized: "Image Previews"), in: .codingAgents, icon: "photo.on.rectangle",
                 keywords: ["image", "picture", "screenshot", "thumbnail", "gallery", "quick look"]),
             row("agent-include-question", String(localized: "Include the Question"), in: .codingAgents, icon: "text.bubble",
                 keywords: ["notification detail", "question", "agent notifications"]),

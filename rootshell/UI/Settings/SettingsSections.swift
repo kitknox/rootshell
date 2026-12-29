@@ -818,9 +818,7 @@ struct SettingsNotificationsContent: View {
     @ObservedObject var soundManager = SoundManager.shared
     private let pushManager = PushRegistrationManager.shared
     @Setting(Settings.CodingAgents.detectionEnabled) private var agentDetectionEnabled
-    @Setting(Settings.Notifications.agentPolicy) private var agentNotificationPolicy
     @Setting(Settings.Notifications.taskDetection) private var taskDetectionEnabled
-    @Setting(Settings.Notifications.taskPolicy) private var taskNotificationPolicy
 
     var body: some View {
         Group {
@@ -895,25 +893,11 @@ struct SettingsNotificationsContent: View {
                 .themedRow()
                 .settingGroupContextMenu(.notifications)
 
-                // Same @AppStorage key as the Coding Agents screen, so both
-                // entry points always show the same policy.
-                NavigationLink {
+                NotificationPolicyLink(Settings.Notifications.agentPolicy, title: "Agent Notifications",
+                                       icon: "bell.and.waves.left.and.right") {
                     AgentNotificationPolicyPickerView()
-                        .settingsCloseItem()
-                } label: {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "bell.and.waves.left.and.right")
-                        Text("Agent Notifications")
-                        SettingPinTag(Settings.Notifications.agentPolicy.erased)
-                        Spacer()
-                        Text(agentNotificationPolicy.displayName)
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
                 }
                 .disabled(!agentDetectionEnabled)
-                .themedRow()
-                .settingContextMenu(Settings.Notifications.agentPolicy)
 
                 if !agentDetectionEnabled {
                     Text("Turn on Detect Coding Agents in Terminal settings to enable agent notifications.")
@@ -922,25 +906,11 @@ struct SettingsNotificationsContent: View {
                         .themedRow()
                 }
 
-                // Same @AppStorage key as the Command Detection screen, so
-                // both entry points always show the same policy.
-                NavigationLink {
+                NotificationPolicyLink(Settings.Notifications.taskPolicy, title: "Command Notifications",
+                                       icon: "clock.badge.checkmark") {
                     TaskNotificationPolicyPickerView()
-                        .settingsCloseItem()
-                } label: {
-                    HStack(spacing: 12) {
-                        SettingsIcon(systemName: "clock.badge.checkmark")
-                        Text("Command Notifications")
-                        SettingPinTag(Settings.Notifications.taskPolicy.erased)
-                        Spacer()
-                        Text(taskNotificationPolicy.displayName)
-                            .foregroundColor(.secondary)
-                            .font(.subheadline)
-                    }
                 }
                 .disabled(!taskDetectionEnabled)
-                .themedRow()
-                .settingContextMenu(Settings.Notifications.taskPolicy)
 
                 if !taskDetectionEnabled {
                     Text("Turn on Detect Long-Running Commands in Terminal settings to enable command notifications.")

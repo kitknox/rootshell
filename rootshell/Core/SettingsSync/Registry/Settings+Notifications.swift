@@ -86,16 +86,16 @@ nonisolated extension Settings {
             title: String(localized: "Detect Coding Agents", comment: "Setting title"))
         static let attentionBadges = SettingKey(
             "agentAttentionBadgesEnabled", default: true, group: .codingAgents, configKey: "agent-attention-badges-enabled",
-            title: String(localized: "Show Attention Badges", comment: "Setting title"))
+            title: String(localized: "Status Badges", comment: "Setting title"))
         static let projectProbes = SettingKey(
             "agentProjectProbes", default: true, group: .codingAgents, configKey: "agent-project-probes",
-            title: String(localized: "Look Up Project Details", comment: "Setting title"))
+            title: String(localized: "Project & Branch", comment: "Setting title"))
         static let usageTracking = SettingKey(
             "agentUsageTrackingEnabled", default: true, group: .codingAgents, configKey: "agent-usage-tracking-enabled",
-            title: String(localized: "Show Subscription Usage", comment: "Setting title"))
+            title: String(localized: "Subscription Usage", comment: "Setting title"))
         static let imagePreviews = SettingKey(
             "agentImagePreviewsEnabled", default: false, group: .codingAgents, configKey: "agent-image-previews-enabled",
-            title: String(localized: "Show Image Previews", comment: "Setting title"))
+            title: String(localized: "Image Previews", comment: "Setting title"))
         static let inboxSort = SettingKey(
             "agentInboxSort", default: "static", group: .codingAgents, policy: .localByDefault, configKey: "agent-inbox-sort",
             title: String(localized: "Agent Sort", comment: "Setting title"))

@@ -4276,7 +4276,8 @@ private struct SidebarShortcutHint: View {
     }
 }
 
-private struct SidebarTabRow: View {
+/// Also drawn with sample data by `AgentSettingsPreview`.
+struct SidebarTabRow: View {
     @Environment(\.sheetThemeColors) private var theme
 
     private var labels: ThemeContrast.Labels? {
