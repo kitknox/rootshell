@@ -208,18 +208,32 @@ extension Ghostty {
     // nonisolated: pure string helpers, also called from off-main clipboard transforms.
     nonisolated struct Shell {
         /// Characters that need escaping in shell commands
-        static let escapeCharacters = "\\ ()[]{}<>\"'`!#$&;|*?\t"
+        static let escapeCharacters: Set<Unicode.Scalar> = Set("\\ ()[]{}<>\"'`!#$&;|*?".unicodeScalars)
 
         /// Escape shell-sensitive characters in a string.
         /// Used when dropping files/URLs into the terminal to ensure paths with
         /// spaces and special characters work correctly.
+        ///
+        /// Works per Unicode scalar, as shells parse bytes: a Swift `Character`
+        /// comparison (or a non-literal `replacingOccurrences`) misses a quote or
+        /// operator followed by a combining mark such as U+0301.
+        ///
+        /// A backslash cannot make a control character literal: the line editor
+        /// acts on a newline, carriage return, tab or escape before the shell
+        /// parses the line. Each control character, and each scalar the local
+        /// shell reserves for its own quoting (U+E001...U+E006), becomes an
+        /// unescaped `?`, which matches it as a glob.
         static func escape(_ str: String) -> String {
-            var result = str
-            for char in escapeCharacters {
-                result = result.replacingOccurrences(
-                    of: String(char),
-                    with: "\\\(char)"
-                )
+            var result = ""
+            for scalar in str.unicodeScalars {
+                if scalar.properties.generalCategory == .control || (0xE001...0xE006).contains(scalar.value) {
+                    result.unicodeScalars.append("?")
+                    continue
+                }
+                if escapeCharacters.contains(scalar) {
+                    result.unicodeScalars.append("\\")
+                }
+                result.unicodeScalars.append(scalar)
             }
             return result
         }
