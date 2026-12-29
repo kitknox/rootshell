@@ -50,6 +50,10 @@ nonisolated struct HerdrCoreOutline: Equatable, Sendable {
     fileprivate(set) var loose: [Entry] = []
     /// Keyboard traversal skips finished rows, even when Show Finished is on.
     fileprivate(set) var liveAddresses: [String] = []
+    /// For each child whose visibility depends on placement, every document
+    /// that explicitly lists it (nil is the gateway).
+    fileprivate var helperPlacements: [String: Set<String?>] = [:]
+    fileprivate var confirmedLayouts: Set<String?> = []
 
     /// Until the user selects a terminal, follow the first visible live row
     /// as the per-machine documents arrive. Preserve an explicit selection.
@@ -67,6 +71,29 @@ nonisolated struct HerdrCoreOutline: Equatable, Sendable {
 
     var addresses: [String] {
         spaces.flatMap(\.addresses) + loose.map(\.address)
+    }
+
+    enum Visibility { case visible, hidden, pending }
+
+    /// Each layout must confirm the absence of a tab to hide a helper.
+    /// A layout that isn't being refreshed can guarantee visibility either
+    /// by placing the child or by being missing or unconfirmed.
+    func helperVisibility(
+        of terminal: HerdrCore.Terminal, readingMachines: Bool = false, readingDocuments: Set<String?> = []
+    ) -> Visibility {
+        guard let placements = helperPlacements[terminal.address] else { return .visible }
+        func showsChild(on machine: String?) -> Bool {
+            !confirmedLayouts.contains(machine) || placements.contains(machine)
+        }
+
+        var pending = readingDocuments.contains(nil)
+        if !pending && showsChild(on: nil) { return .visible }
+        if let machine = terminal.machine {
+            let ownerPending = readingMachines || readingDocuments.contains(machine)
+            if !ownerPending && showsChild(on: machine) { return .visible }
+            pending = pending || ownerPending
+        }
+        return pending ? .pending : .hidden
     }
 
     func space(of address: String) -> Space? {
@@ -121,9 +148,13 @@ nonisolated enum HerdrCoreLaunchTarget {
     }
 
     func parameters(
-        argv: [String]? = nil, cwd: String? = nil, coreID: String?, outline: HerdrCoreOutline,
-        terminals: [String: HerdrCore.Terminal], machines: [String: HerdrCore.Machine]
+        argv: [String]? = nil, cwd: String? = nil, coreID: String?, topology: HerdrCoreTopology,
+        store: HerdrCoreTerminalStore, machines: [String: HerdrCore.Machine], includeFinished: Bool = false
     ) -> HerdrCore.RunParams? {
+        // Restore hidden machines, but follow the gateway's ancestry through
+        // finished parents only when it includes those rows.
+        var outline: HerdrCoreOutline { topology.outline(rows: store.rows(includeFinished: includeFinished)) }
+        let terminals = store.terminals
         var params = HerdrCore.RunParams(argv: argv, cwd: cwd)
         switch self {
         case .gateway: break
@@ -179,27 +210,47 @@ nonisolated struct HerdrCoreTopology: Sendable {
 
     /// By machine; nil is the core we dialed. Missing keys haven't been read successfully.
     var documents: [String?: HerdrCoreLayoutDocument] = [:]
+    /// Cached layouts can still place tabs, but cannot rule out a helper's placement.
+    var unconfirmed: Set<String?> = []
 
     /// A successful null read still enables label adoption, even before Herdr
     /// writes its first layout. Failed reads leave the last good layout intact.
     mutating func received(_ result: HerdrCore.DocumentResult<HerdrCoreLayoutDocument>, on machine: String?) {
         documents[machine] = result.value ?? HerdrCoreLayoutDocument()
+        unconfirmed.remove(machine)
     }
 
-    /// `rows` are the terminals to show, parents before their children.
-    func outline(rows: [HerdrCoreTerminalStore.Row]) -> HerdrCoreOutline {
+    /// Groups parent-first rows into spaces. Only unplaced helpers of running parents
+    /// can be hidden, and only with confirmed layouts. `keeping:` exempts open tabs.
+    func outline(
+        rows: [HerdrCoreTerminalStore.Row], includeBackground: Bool = true, keeping open: Set<String> = []
+    ) -> HerdrCoreOutline {
         let terminals = Dictionary(rows.map { ($0.terminal.address, $0.terminal) }, uniquingKeysWith: { _, new in new })
         let live = terminals.filter { $0.value.isLive }
         let machines = documents.keys.sorted { ($0 ?? "") < ($1 ?? "") }
+        var outline = HerdrCoreOutline()
+        if !includeBackground {
+            outline.confirmedLayouts = Set(machines).subtracting(unconfirmed)
+            for row in rows where row.depth > 0 {
+                let child = row.terminal
+                guard !open.contains(child.address), child.labels["herdr.space"]?.isEmpty != false,
+                      let address = HerdrCoreTerminalStore.parentAddress(of: child),
+                      let parent = live[address], !parent.isAwaitingRestart else { continue }
+                outline.helperPlacements[child.address] = []
+            }
+        }
         // Every document comes before any label: one may place another machine's terminal.
         var placed: Set<String> = []
-        var layouts = machines.map { documentLayout(on: $0, live: live, placed: &placed) }
-        for (index, machine) in machines.enumerated() {
-            placeLabeled(on: machine, live: live, placed: &placed, in: &layouts[index])
+        var layouts = machines.map {
+            documentLayout(on: $0, live: live, placed: &placed, helperPlacements: &outline.helperPlacements)
         }
-        let groups = Self.groups(rows: rows, placed: placed)
+        for (index, machine) in machines.enumerated() {
+            placeLabeled(on: machine, terminals: terminals, placed: &placed, in: &layouts[index])
+        }
+        let groups = Self.groups(rows: rows, placed: placed) { helper in
+            outline.helperVisibility(of: helper) == .visible
+        }
 
-        var outline = HerdrCoreOutline()
         for (machine, layout) in zip(machines, layouts) {
             for space in layout {
                 guard let first = space.tabs.lazy.flatMap(\.terminals).first.flatMap({ live[$0] }) else { continue }
@@ -234,17 +285,24 @@ nonisolated struct HerdrCoreTopology: Sendable {
         var tabs: [LayoutTab]
     }
 
-    /// The machine's document with ended terminals dropped.
+    /// Remember explicit placement even for finished rows. Only live terminals
+    /// occupy a space, but a finished tab was never a background helper.
     private func documentLayout(
-        on machine: String?, live: [String: HerdrCore.Terminal], placed: inout Set<String>
+        on machine: String?, live: [String: HerdrCore.Terminal], placed: inout Set<String>,
+        helperPlacements: inout [String: Set<String?>]
     ) -> [LayoutSpace] {
         (documents[machine]?.spaces ?? []).map { space in
             LayoutSpace(
                 id: Self.qualify(space.id, machine), name: space.name, folder: space.folder,
                 tabs: space.tabs.map { tab in
-                    LayoutTab(id: Self.qualify(tab.id, machine), name: tab.name,
-                              terminals: tab.terminals.map { Self.qualify($0, machine) }
-                                  .filter { live[$0] != nil && placed.insert($0).inserted })
+                    let addresses = tab.terminals.compactMap { id -> String? in
+                        let address = Self.qualify(id, machine)
+                        // Record all placements before choosing the first one for display.
+                        helperPlacements[address]?.insert(machine)
+                        guard placed.insert(address).inserted, live[address] != nil else { return nil }
+                        return address
+                    }
+                    return LayoutTab(id: Self.qualify(tab.id, machine), name: tab.name, terminals: addresses)
                 })
         }
     }
@@ -252,12 +310,13 @@ nonisolated struct HerdrCoreTopology: Sendable {
     /// Adds the machine's labeled terminals that no document holds, where
     /// Herdr's own `adopt_layout` puts them.
     private func placeLabeled(
-        on machine: String?, live: [String: HerdrCore.Terminal], placed: inout Set<String>, in spaces: inout [LayoutSpace]
+        on machine: String?, terminals: [String: HerdrCore.Terminal], placed: inout Set<String>, in spaces: inout [LayoutSpace]
     ) {
         // Address order, as Herdr applies them: later ones may join earlier ones' tabs.
-        for terminal in live.values.filter({ $0.machine == machine }).sorted(by: { $0.address < $1.address }) {
+        for terminal in terminals.values.filter({ $0.machine == machine }).sorted(by: { $0.address < $1.address }) {
             guard let spaceLabel = terminal.labels["herdr.space"], !spaceLabel.isEmpty,
                   placed.insert(terminal.address).inserted else { continue }
+            guard terminal.isLive else { continue }
             let spaceID = Self.qualify(spaceLabel, machine)
             let tabLabel = terminal.labels["herdr.tab"].flatMap { $0.isEmpty ? nil : Self.qualify($0, machine) }
             let tabs = Set(spaces.flatMap { $0.tabs.map(\.id) })
@@ -295,9 +354,9 @@ nonisolated struct HerdrCoreTopology: Sendable {
     }
 
     /// Splits the parent/child list at every terminal with its own place, so
-    /// a helper stays with the closest terminal that has one.
+    /// a helper stays with the closest terminal that has one, if it is shown.
     private static func groups(
-        rows: [HerdrCoreTerminalStore.Row], placed: Set<String>
+        rows: [HerdrCoreTerminalStore.Row], placed: Set<String>, showsHelper: (HerdrCore.Terminal) -> Bool
     ) -> (entries: [String: [HerdrCoreOutline.Entry]], loose: [String]) {
         var entries: [String: [HerdrCoreOutline.Entry]] = [:]
         var loose: [String] = []
@@ -308,7 +367,13 @@ nonisolated struct HerdrCoreTopology: Sendable {
             let position: (head: String, depth: Int)
             if placed.contains(address) {
                 position = (address, 0)
+                if !row.terminal.isLive { loose.append(address) }
             } else if let parent = ancestors.last {
+                guard showsHelper(row.terminal) else {
+                    // Its own helpers take its place under the parent.
+                    ancestors.append(parent)
+                    continue
+                }
                 position = (parent.head, parent.depth + 1)
             } else {
                 position = (address, 0)
