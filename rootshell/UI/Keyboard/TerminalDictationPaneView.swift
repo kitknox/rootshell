@@ -5,9 +5,13 @@ import UIKit
 /// The Dictation page of the terminal keyboard: live transcript, a mic that
 /// toggles on tap and talks while held, and Insert / Insert ⏎ for previews.
 final class TerminalDictationPaneView: UIView {
-    weak var target: DictationTarget?
-    /// The Agent shortcuts preset suggests prompt formatting even before detection.
-    var agentHint = false
+    weak var target: DictationTarget? {
+        didSet {
+            guard target !== oldValue else { return }
+            controller.focus(target, owner: self)
+            observe()
+        }
+    }
     var onFeedback: (() -> Void)?
     private var style = TerminalTouchKeyboardModel.Style.flat
     private var palette: TerminalTouchKeyboardPalette?
@@ -28,6 +32,7 @@ final class TerminalDictationPaneView: UIView {
     private var buttonSignature = ""
     private var ink: UIColor = .label
     private var pushToTalk = false
+    private var observation = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -37,6 +42,9 @@ final class TerminalDictationPaneView: UIView {
 
         optionsButton.setImage(UIImage(systemName: "slider.horizontal.3"), for: .normal)
         optionsButton.showsMenuAsPrimaryAction = true
+        optionsButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+            completion(self?.optionsMenus() ?? [])
+        }])
         optionsButton.accessibilityLabel = String(localized: "Dictation Options")
         addSubview(optionsButton)
 
@@ -97,7 +105,7 @@ final class TerminalDictationPaneView: UIView {
     func startListening() {
         guard let target, controller.modelReady, !controller.isActive else { return }
         onFeedback?()
-        controller.start(target: target, agentHint: agentHint, owner: self)
+        controller.start(target: target, owner: self)
     }
 
     /// Leaving the page, hiding the keyboard, or losing the window ends a
@@ -107,36 +115,78 @@ final class TerminalDictationPaneView: UIView {
     }
 
     override var isHidden: Bool {
-        didSet { if isHidden && !oldValue { paneWillHide() } }
+        didSet {
+            guard isHidden != oldValue else { return }
+            if isHidden {
+                controller.setShown(false, by: self)
+                return paneWillHide()
+            }
+            controller.focus(target, owner: self)
+            observe()
+        }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { paneWillHide() }
+        observe()
     }
 
     // MARK: - Observation
 
+    /// Draws, and again when anything it read changes. What it reads depends on the target and
+    /// visibility, so those call this too; only the newest round draws again.
     private func observe() {
+        controller.setShown(!isHidden && window != nil, by: self)
+        observation &+= 1
+        let round = observation
         withObservationTracking { [weak self] in
             self?.render()
         } onChange: { [weak self] in
-            Task { @MainActor [weak self] in self?.observe() }
+            Task { @MainActor [weak self] in
+                guard let self, self.observation == round else { return }
+                self.observe()
+            }
         }
+    }
+
+    /// The mode for the pane in front, following its program, the settings and tab changes.
+    private func currentPlan() -> DictationController.Plan? {
+        guard !isHidden, window != nil, let target else { return nil }
+        // Read so that a change draws again.
+        _ = AgentAttentionCenter.shared.revision
+        if let terminal = target as? Ghostty.TerminalView { _ = terminal.presentation.foregroundProgram }
+        for name in [Settings.Dictation.formatting.name, Settings.Dictation.commitMode.name,
+                     Settings.Dictation.cleanupEnabled.name, Settings.Dictation.cleanupModel.name] {
+            _ = SettingsStore.shared.box(for: name).value
+        }
+        return controller.plan(for: target)
     }
 
     private func render() {
         let model = controller.model
         let ready = controller.modelReady
         let phase = controller.phase
-        let mode = controller.commitMode
+        let delivery = controller.delivery
+        let plan = controller.isActive ? nil : currentPlan()
+        // Unsent text keeps its Insert and Run; otherwise the setting shows at once.
+        let mode = delivery.showsPreview && !delivery.phrases.isEmpty ? .preview
+            : plan?.mode ?? (delivery.showsPreview ? .preview : delivery.mode)
         let speech = store.state(.speech(model))
         let vad = store.state(.voiceActivity)
 
         status.textColor = ink.withAlphaComponent(0.7)
-        status.text = statusText(phase: phase, model: model, ready: ready)
+        let cleanup = ready ? controller.cleanupStatus : nil
+        let statusLine = NSMutableAttributedString(string: cleanup?.text ?? statusText(phase: phase, model: model, ready: ready, plan: plan))
+        if cleanup?.sparkle == true, let sparkle = UIImage(
+            systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(font: status.font, scale: .small)) {
+            statusLine.insert(NSAttributedString(string: " "), at: 0)
+            statusLine.insert(NSAttributedString(attachment: NSTextAttachment(
+                image: sparkle.withTintColor(status.textColor, renderingMode: .alwaysOriginal))), at: 0)
+        }
+        status.attributedText = statusLine
+        status.accessibilityLabel = cleanup?.text ?? statusLine.string
         optionsButton.tintColor = ink.withAlphaComponent(0.7)
-        optionsButton.menu = optionsMenu()
 
         downloadCard.isHidden = ready
         transcript.isHidden = !ready
@@ -147,8 +197,8 @@ final class TerminalDictationPaneView: UIView {
         mic.phase = phase
         mic.level = CGFloat(controller.level)
 
-        let committed = mode == .preview ? controller.previewText : ""
-        let partial = controller.partial
+        let committed = delivery.previewText
+        let partial = controller.unsettledText
         let text = NSMutableAttributedString()
         let font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
         if !committed.isEmpty {
@@ -217,7 +267,7 @@ final class TerminalDictationPaneView: UIView {
             return
         }
         leftButtons = [
-            makeButton(String(localized: "Undo"), "arrow.uturn.backward") { [weak self] in self?.controller.undo() },
+            makeButton(String(localized: "Undo"), "arrow.uturn.backward") { [weak self] in self?.controller.delivery.undo() },
         ]
         if mode == .preview {
             leftButtons.append(makeButton(String(localized: "Clear"), "xmark") { [weak self] in self?.controller.clear() })
@@ -238,9 +288,10 @@ final class TerminalDictationPaneView: UIView {
     }
 
     private func updateButtonStates(mode: DictationCommitMode) {
-        let hasPreview = !controller.phrases.isEmpty || !controller.partial.isEmpty
-        leftButtons.first?.isEnabled = controller.canUndo
-        leftButtons.first?.alpha = controller.canUndo ? 1 : 0.4
+        let hasPreview = controller.hasPreview
+        let canUndo = controller.delivery.canUndo
+        leftButtons.first?.isEnabled = canUndo
+        leftButtons.first?.alpha = canUndo ? 1 : 0.4
         if mode == .preview {
             (leftButtons.dropFirst() + rightButtons).forEach {
                 $0.isEnabled = hasPreview
@@ -249,7 +300,8 @@ final class TerminalDictationPaneView: UIView {
         }
     }
 
-    private func statusText(phase: DictationController.Phase, model: DictationModel, ready: Bool) -> String {
+    private func statusText(phase: DictationController.Phase, model: DictationModel, ready: Bool,
+                            plan: DictationController.Plan?) -> String {
         switch phase {
         case .preparing: return String(localized: "Loading \(model.displayName)…")
         case .listening:
@@ -259,9 +311,8 @@ final class TerminalDictationPaneView: UIView {
         case .finishing: return String(localized: "Finishing…")
         case .failed(let message): return message
         case .idle:
-            return ready
-                ? String(localized: "\(model.displayName) · On device · \(controller.commitMode.displayName)")
-                : String(localized: "Dictation")
+            guard ready, let plan else { return String(localized: "Dictation") }
+            return controller.idleStatus(plan)
         }
     }
 
@@ -274,7 +325,7 @@ final class TerminalDictationPaneView: UIView {
         }
     }
 
-    private func optionsMenu() -> UIMenu {
+    private func optionsMenus() -> [UIMenu] {
         let settings = SettingsStore.shared
         let formatting = settings.get(Settings.Dictation.formatting)
         let mode = settings.get(Settings.Dictation.commitMode)
@@ -288,10 +339,32 @@ final class TerminalDictationPaneView: UIView {
                 settings.set(Settings.Dictation.commitMode, value)
             }
         }
-        return UIMenu(children: [
+        var menus = [
             UIMenu(title: String(localized: "Formatting"), options: .displayInline, children: formats),
             UIMenu(title: String(localized: "Insert Text"), options: .displayInline, children: modes),
-        ])
+        ]
+        // Without a model there is nothing to switch on; the settings screen sets one up.
+        if DictationCleanupService.model != nil {
+            menus.insert(cleanupMenu(), at: 0)
+        }
+        return menus
+    }
+
+    private func cleanupMenu() -> UIMenu {
+        let settings = SettingsStore.shared
+        let enabled = settings.get(Settings.Dictation.cleanupEnabled)
+        let level = settings.get(Settings.Dictation.cleanupLevel)
+        let toggle = UIAction(title: String(localized: "AI Cleanup"), image: UIImage(systemName: "sparkles"),
+                              state: enabled ? .on : .off) { _ in
+            settings.set(Settings.Dictation.cleanupEnabled, !enabled)
+        }
+        let levels = UIMenu(title: String(localized: "Cleanup Level"), subtitle: level.displayName,
+                            children: DictationCleanupLevel.allCases.map { value in
+            UIAction(title: value.displayName, state: value == level ? .on : .off) { _ in
+                settings.set(Settings.Dictation.cleanupLevel, value)
+            }
+        })
+        return UIMenu(options: .displayInline, children: enabled ? [toggle, levels] : [toggle])
     }
 
     // MARK: - Mic
@@ -300,7 +373,7 @@ final class TerminalDictationPaneView: UIView {
         guard !pushToTalk, let target else { return }
         onFeedback?()
         if case .failed = controller.phase { controller.dismissError() }
-        controller.toggle(target: target, agentHint: agentHint, owner: self)
+        controller.toggle(target: target, owner: self)
     }
 
     @objc private func holdMic(_ gesture: UILongPressGestureRecognizer) {

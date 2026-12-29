@@ -23,6 +23,12 @@ nonisolated enum DictationAction: Equatable, Sendable {
     case key(DictationKey)
 }
 
+/// One action, with the words as recognized when it types dictated text rather than a fixed reply.
+nonisolated struct DictationStep: Equatable, Sendable {
+    var action: DictationAction
+    var raw: String?
+}
+
 nonisolated struct DictationFormatter: Sendable {
     enum Style: Sendable { case command, prose, agent }
 
@@ -41,18 +47,26 @@ nonisolated struct DictationFormatter: Sendable {
     /// Actions for one phrase. Commands only match a whole utterance, or a
     /// trailing "press enter", so ordinary dictation never triggers them.
     func actions(for phrase: String) -> [DictationAction] {
+        steps(for: phrase).map(\.action)
+    }
+
+    func steps(for phrase: String) -> [DictationStep] {
         let spoken = Self.normalizedCommand(phrase)
         guard !spoken.isEmpty else { return [] }
-        if options.voiceCommands, let command = Self.voiceCommand(spoken) { return [command] }
+        if options.voiceCommands, let command = Self.voiceCommand(spoken) { return [.init(action: command)] }
         if options.quickReplies, options.style == .agent, let reply = Self.quickReply(spoken) {
-            return [.text(reply)]
+            return [.init(action: .text(reply))]
         }
         if options.voiceCommands, let body = Self.strippingSubmitSuffix(phrase) {
-            let text = format(body)
-            return text.isEmpty ? [.submit] : [.text(text), .submit]
+            return textStep(body) + [.init(action: .submit)]
         }
+        return textStep(phrase)
+    }
+
+    /// Dictated text without command recognition, or nothing when formatting leaves it empty.
+    func textStep(_ phrase: String) -> [DictationStep] {
         let text = format(phrase)
-        return text.isEmpty ? [] : [.text(text)]
+        return text.isEmpty ? [] : [.init(action: .text(text), raw: phrase)]
     }
 
     /// Formatting only, without command recognition.

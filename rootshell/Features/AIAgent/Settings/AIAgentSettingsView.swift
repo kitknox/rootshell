@@ -21,6 +21,7 @@ struct AIAgentSettingsView: View {
             #if !targetEnvironment(macCatalyst)
             gitCommitSection
             #endif
+            dictationSection
             displayModeSection
             usageSection
         }
@@ -217,6 +218,21 @@ struct AIAgentSettingsView: View {
         } footer: {
             Text("When running git commit, generate a message from staged changes using the selected AI model")
         }
+    }
+
+    @ViewBuilder
+    private var dictationSection: some View {
+        #if canImport(FluidAudio) && !CHINA_BUILD
+        if DictationSupport.isEnabled {
+            Section {
+                DictationCleanupLink(title: "Dictation Cleanup")
+            } header: {
+                SettingGroupHeader("Dictation", group: .dictation)
+            } footer: {
+                Text("Choose the model and reasoning level that correct dictated text")
+            }
+        }
+        #endif
     }
 
     @ViewBuilder

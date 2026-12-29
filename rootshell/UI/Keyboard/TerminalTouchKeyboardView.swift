@@ -3499,7 +3499,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         #if canImport(FluidAudio) && !CHINA_BUILD
         let pane = dictationPane
         pane.target = host?.touchKeyboardDictationTarget
-        pane.agentHint = preset == .agent
         pane.configure(style: keyboardStyle, palette: keycapPalette, ink: palette?.toolbarInk ?? .label)
         bringSubviewToFront(pageIndicator)
         #endif
@@ -3595,9 +3594,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     @objc private func changePreset() {
         guard Model.Preset.allCases.indices.contains(presets.selectedSegmentIndex) else { return }
         preset = Model.Preset.allCases[presets.selectedSegmentIndex]
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        loadedDictationPane?.agentHint = preset == .agent
-        #endif
         drawer.contentOffset = .zero
         rebuildDrawer()
     }

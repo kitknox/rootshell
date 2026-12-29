@@ -31,6 +31,7 @@ final class GeminiProvider: AIProvider {
     private var currentTask: Task<Void, Never>?
 
     var selectedModelID: String
+    var reasoningEffort: AIReasoningEffort?
 
     var isConfigured: Bool {
         !apiKey.isEmpty
@@ -245,7 +246,8 @@ final class GeminiProvider: AIProvider {
             tools: geminiTools.isEmpty ? nil : geminiTools,
             generationConfig: GeminiGenerationConfig(
                 maxOutputTokens: maxTokens,
-                temperature: effectiveTemperature
+                temperature: effectiveTemperature,
+                thinkingConfig: reasoningEffort.map { GeminiThinkingConfig(effort: $0, modelID: selectedModelID) }
             )
         )
 

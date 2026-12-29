@@ -371,5 +371,26 @@ extension Ghostty {
             let data = Data(bytes: textPtr, count: Int(textStruct.text_len))
             return String(data: data, encoding: .utf8)
         }
+
+        /// The last `rows` rows of the displayed screen including scrollback, with soft-wrapped
+        /// lines joined. `total` is the scrollbar total. nil when the terminal is busy parsing.
+        @MainActor
+        static func tryReadRecentRows(_ rows: Int, total: UInt64, surface: ghostty_surface_t) -> String? {
+            guard rows > 0, total > 0 else { return nil }
+            var selection = ghostty_selection_s()
+            selection.top_left.tag = GHOSTTY_POINT_SCREEN
+            selection.top_left.coord = GHOSTTY_POINT_COORD_EXACT
+            selection.top_left.y = UInt32(clamping: total - min(total, UInt64(rows)))
+            selection.bottom_right.tag = GHOSTTY_POINT_SCREEN
+            selection.bottom_right.coord = GHOSTTY_POINT_COORD_BOTTOM_RIGHT
+
+            var busy = false
+            var textStruct = ghostty_text_s()
+            guard ghostty_surface_try_read_text(surface, selection, &textStruct, &busy) else { return nil }
+            defer { ghostty_surface_free_text(surface, &textStruct) }
+
+            guard textStruct.text_len > 0, let textPtr = textStruct.text else { return nil }
+            return String(decoding: Data(bytes: textPtr, count: Int(textStruct.text_len)), as: UTF8.self)
+        }
     }
 }

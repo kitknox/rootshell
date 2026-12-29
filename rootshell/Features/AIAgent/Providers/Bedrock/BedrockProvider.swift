@@ -44,6 +44,7 @@ final class BedrockProvider: AIProvider {
     private var currentTask: Task<Void, Never>?
 
     var selectedModelID: String
+    var reasoningEffort: AIReasoningEffort?
 
     var isConfigured: Bool {
         // Linked AWS account must still exist and must be AWS-typed; the
@@ -281,7 +282,10 @@ final class BedrockProvider: AIProvider {
         let updatesPrefixes = ["claude-fable-5", "claude-opus-5-6", "claude-sonnet-5-6"]
         let thinkingConfig: AnthropicThinkingConfig?
         let beta: [String]?
-        if !supportsThinking {
+        if reasoningEffort == .off {
+            thinkingConfig = .disabled
+            beta = nil
+        } else if !supportsThinking {
             thinkingConfig = nil
             beta = nil
         } else if updatesPrefixes.contains(where: { familyID.hasPrefix($0) }) {
@@ -303,7 +307,7 @@ final class BedrockProvider: AIProvider {
             maxTokens: maxTokens,
             tools: anthropicTools.isEmpty ? nil : anthropicTools,
             thinking: thinkingConfig,
-            outputConfig: AnthropicProvider.outputConfig(for: familyID)
+            outputConfig: AnthropicProvider.outputConfig(reasoningEffort) ?? AnthropicProvider.outputConfig(for: familyID)
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys

@@ -565,9 +565,9 @@ struct OpenAIProviderDetailView: View {
 private struct ChatGPTModelEffortRow: View {
     let model: CachedChatGPTModel
 
-    @State private var selection: ChatGPTReasoningEffort?
+    @State private var selection: AIReasoningEffort?
 
-    private var defaultEffort: ChatGPTReasoningEffort {
+    private var defaultEffort: AIReasoningEffort {
         ChatGPTReasoningSettings.defaultEffort(for: model.id)
     }
 
@@ -584,9 +584,9 @@ private struct ChatGPTModelEffortRow: View {
 
             Picker("", selection: $selection) {
                 Text("Default (\(defaultEffort.displayName))")
-                    .tag(ChatGPTReasoningEffort?.none)
+                    .tag(AIReasoningEffort?.none)
                 ForEach(model.supportedEfforts, id: \.self) { effort in
-                    Text(effort.displayName).tag(ChatGPTReasoningEffort?.some(effort))
+                    Text(effort.displayName).tag(AIReasoningEffort?.some(effort))
                 }
             }
             .pickerStyle(.menu)

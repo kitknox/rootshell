@@ -40,6 +40,7 @@ final class AnthropicProvider: AIProvider {
     private var currentTask: Task<Void, Never>?
 
     var selectedModelID: String
+    var reasoningEffort: AIReasoningEffort?
 
     /// A custom endpoint may be an unauthenticated local server, so an empty key is a valid
     /// configuration there rather than a missing one.
@@ -304,8 +305,10 @@ final class AnthropicProvider: AIProvider {
             tools: anthropicTools.isEmpty ? nil : anthropicTools,
             stream: stream,
             temperature: supportsThinking || usesAdaptiveThinking ? nil : temperature,
-            thinking: supportsThinking ? thinkingConfig(for: selectedModelID, usesAdaptive: usesAdaptiveThinking, isCustomEndpoint: isCustomEndpoint) : nil,
-            outputConfig: isCustomEndpoint ? nil : Self.outputConfig(for: selectedModelID),
+            thinking: reasoningEffort == .off ? .disabled
+                : supportsThinking ? thinkingConfig(for: selectedModelID, usesAdaptive: usesAdaptiveThinking, isCustomEndpoint: isCustomEndpoint) : nil,
+            outputConfig: Self.outputConfig(reasoningEffort)
+                ?? (isCustomEndpoint ? nil : Self.outputConfig(for: selectedModelID)),
             fallbacks: usesServerFallback ? "default" : nil
         )
 
@@ -324,6 +327,11 @@ final class AnthropicProvider: AIProvider {
     nonisolated static func outputConfig(for modelID: String) -> AnthropicOutputConfig? {
         ["claude-opus-5-6", "claude-sonnet-5-6"].contains { modelID.hasPrefix($0) }
             ? AnthropicOutputConfig(effort: "medium") : nil
+    }
+
+    /// With thinking off, `low` still shortens the rest of the response. Shared with Bedrock.
+    nonisolated static func outputConfig(_ effort: AIReasoningEffort?) -> AnthropicOutputConfig? {
+        effort.map { AnthropicOutputConfig(effort: max($0, .low).rawValue) }
     }
 
     /// Fable 5.x, Opus 5.x, Opus 4.8, Sonnet 5.x, and Haiku 5.x omit thinking content by default; opt in to

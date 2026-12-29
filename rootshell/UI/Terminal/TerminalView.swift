@@ -1683,6 +1683,8 @@ extension Ghostty {
         var dictationDrainTask: Task<Void, Never>?
         var dictationLastTextAt: ContinuousClock.Instant?
         var dictationDelivering = false
+        /// How much of `userInputGeneration` was dictation's own input.
+        var dictationOwnInput: UInt64 = 0
 
         /// Typing prediction state; see TerminalView+TypingPrediction.swift.
         var typingPredictionMode: ghostty_prediction_mode_e = GHOSTTY_PREDICTION_OFF
@@ -5957,6 +5959,9 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         surfaceContentSerial &+= 1
         AgentAttentionCenter.shared.noteContentChanged(terminal: self)
         noteLocalForegroundMayHaveChanged()
+        #if canImport(FluidAudio) && !CHINA_BUILD
+        DictationController.shared.contentChanged(in: self)
+        #endif
         if let binding = tmuxPaneBinding,
            let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface) {
             controller.notePaneContentChanged()

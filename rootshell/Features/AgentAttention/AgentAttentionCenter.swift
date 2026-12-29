@@ -1339,10 +1339,57 @@ final class AgentAttentionCenter {
         }
     }
 
-    /// The coding agent detected in a pane, if any. Tasks do not count.
-    func detectedAgentName(for terminal: Ghostty.TerminalView) -> String? {
-        guard let agent = monitors[terminal.uuid]?.agent, agent.kind == .agent else { return nil }
-        return agent.displayName
+    /// The coding agent a pane is running right now, for input that has to match it. What the
+    /// pane reports about itself decides; the title and screen count only where nothing reports.
+    func agentInFront(of terminal: Ghostty.TerminalView) -> String? {
+        let manifest = AgentDetectionManifest.bundled
+        var front = AgentInFront()
+        if let program = terminal.presentation.foregroundProgram, program.source != .loginShell {
+            front.program = program.isShell ? .shell(isInstant: [.shellReport, .rex, .localProcess].contains(program.source))
+                : manifest.agent(forCommand: program.name).map { .agent($0.displayName) } ?? .other
+        }
+        // OSC 7501. Finished records outlive the program, so they prove nothing.
+        front.reported = terminal.programStatusRecords.records.values.lazy
+            .filter { $0.state != .done && $0.state != .error && $0.state != .clear }
+            .compactMap { manifest.agent(forProgramStatusApp: $0.app)?.displayName }.first
+        let monitor = monitors[terminal.uuid]
+        let held = monitor?.agent.flatMap { $0.kind == .agent ? $0 : nil }
+        if monitor?.externalAuthority == true, !programStatusPanes.contains(terminal.uuid) {
+            front.external = held?.displayName
+        }
+        switch terminal.presentation.foregroundProgram?.source {
+        case .tmux, .herdr, .herdrCore, .rex: front.isProjected = true
+        default: front.isProjected = terminal.isRexPane || terminal.tmuxPaneBinding != nil
+        }
+        // Until the screen can be read, nothing says the agent has quit.
+        front.focusReporting = true
+        var seen = held
+        if let surface = terminal.surface, let input = screenInput(for: terminal) {
+            front.focusReporting = ghostty_surface_focus_event_mode(surface)
+            front.alternateScreen = input.altScreenActive
+            let excluded = monitor?.programStatusAgentIDs ?? []
+            // Chrome can be hard to see mid-task, so a known agent gives way only to another one.
+            seen = held.map { manifest.supersedingAgent($0, in: input, excluding: excluded) ?? $0 }
+                ?? manifest.identifyAgent(from: input, excluding: excluded)
+        }
+        front.seen = seen?.displayName
+        front.seenReportsFocus = seen.map { AgentInFront.focusReportingAgents.contains($0.id) } ?? false
+        return front.name
+    }
+
+    /// The screen as detection sees it, or nil while the terminal is busy.
+    private func screenInput(for terminal: Ghostty.TerminalView) -> AgentDetectionInput? {
+        guard let surface = terminal.surface, let size = terminal.surfaceSize, size.rows > 1, size.columns > 1 else { return nil }
+        let rows = Int(size.rows)
+        var busy = false
+        var altActive = false
+        let text = Ghostty.Surface.tryReadBottomRows(
+            min(AgentDetectionManifest.bundled.snapshotRows, rows), gridRows: rows, cols: Int(size.columns),
+            surface: surface, busy: &busy)
+        guard !busy, ghostty_surface_try_is_alternate_active(surface, &altActive) else { return nil }
+        var lines = (text ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
+        return AgentDetectionInput(lines: lines, oscTitle: terminal.sessionProvidedTitle ?? "", altScreenActive: altActive)
     }
 
     /// herdr reported a pane's directory (snapshot or `pane_updated`).

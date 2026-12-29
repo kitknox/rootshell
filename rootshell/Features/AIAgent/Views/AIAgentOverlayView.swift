@@ -23,8 +23,8 @@ private struct CachedCustomProvider: Equatable {
 /// The effort-switcher inputs for the selected ChatGPT model.
 private struct ChatGPTEffortContext: Equatable {
     let modelID: String
-    let ladder: [ChatGPTReasoningEffort]
-    let defaultEffort: ChatGPTReasoningEffort
+    let ladder: [AIReasoningEffort]
+    let defaultEffort: AIReasoningEffort
 }
 
 private struct CachedModelData: Equatable {
@@ -66,7 +66,7 @@ struct AIAgentOverlayView: View {
     @State private var availableWidth: CGFloat = 0
     /// The stored per-model reasoning override (nil = model default). Only
     /// meaningful while a ChatGPT model is selected.
-    @State private var selectedEffort: ChatGPTReasoningEffort?
+    @State private var selectedEffort: AIReasoningEffort?
 
     @FocusState private var isInputFocused: Bool
 
@@ -571,7 +571,7 @@ struct AIAgentOverlayView: View {
         chatGPTEffortContext != nil && availableWidth >= 520
     }
 
-    private func handleEffortChange(_ effort: ChatGPTReasoningEffort?) {
+    private func handleEffortChange(_ effort: AIReasoningEffort?) {
         selectedEffort = effort
         // Resolved at request-build time by ChatGPTProvider; no session rebuild.
         ChatGPTReasoningSettings.setEffort(effort, for: selectedModelID)
@@ -839,12 +839,12 @@ private struct AIAgentModelPickerToolbar: View, Equatable {
     /// Reasoning inputs for the selected ChatGPT model, nil otherwise.
     let effortContext: ChatGPTEffortContext?
     /// The stored per-model override; nil = model default.
-    let selectedEffort: ChatGPTReasoningEffort?
+    let selectedEffort: AIReasoningEffort?
     /// True on narrow layouts where the standalone effort capsule doesn't fit
     /// and the switcher renders as a submenu of this menu instead.
     let showsEmbeddedEffort: Bool
     let onSelectionChange: (String) -> Void
-    let onEffortChange: (ChatGPTReasoningEffort?) -> Void
+    let onEffortChange: (AIReasoningEffort?) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.sessionID == rhs.sessionID &&
@@ -913,7 +913,7 @@ private struct AIAgentModelPickerToolbar: View, Equatable {
     @ViewBuilder
     private var embeddedEffortMenu: some View {
         if showsEmbeddedEffort, let context = effortContext {
-            let effective = ChatGPTReasoningEffort.clampDown(
+            let effective = AIReasoningEffort.clampDown(
                 selectedEffort ?? context.defaultEffort,
                 to: context.ladder
             )
@@ -1125,13 +1125,13 @@ private struct AIAgentModelPickerToolbar: View, Equatable {
 private struct AIAgentReasoningEffortToolbar: View, Equatable {
     let sessionID: UUID
     let modelID: String
-    let ladder: [ChatGPTReasoningEffort]
-    let defaultEffort: ChatGPTReasoningEffort
+    let ladder: [AIReasoningEffort]
+    let defaultEffort: AIReasoningEffort
     /// The stored override; nil means the model's default applies.
-    let selectedEffort: ChatGPTReasoningEffort?
+    let selectedEffort: AIReasoningEffort?
     let useWindowThemeColors: Bool
     let themeBackgroundHex: String?
-    let onChange: (ChatGPTReasoningEffort?) -> Void
+    let onChange: (AIReasoningEffort?) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.sessionID == rhs.sessionID &&
@@ -1143,8 +1143,8 @@ private struct AIAgentReasoningEffortToolbar: View, Equatable {
         lhs.themeBackgroundHex == rhs.themeBackgroundHex
     }
 
-    private var effectiveEffort: ChatGPTReasoningEffort {
-        ChatGPTReasoningEffort.clampDown(selectedEffort ?? defaultEffort, to: ladder)
+    private var effectiveEffort: AIReasoningEffort {
+        AIReasoningEffort.clampDown(selectedEffort ?? defaultEffort, to: ladder)
     }
 
     var body: some View {

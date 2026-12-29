@@ -28,30 +28,25 @@ final class DictationController {
     private nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "Dictation")
 
     private(set) var phase: Phase = .idle
-    /// Preview phrases, formatted and waiting for Insert.
-    private(set) var phrases: [String] = []
+    /// Dictated text on its way to the terminal.
+    let delivery: DictationDelivery
     /// The phrase still being spoken.
     private(set) var partial = ""
     private(set) var level: Float = 0
-    private(set) var style: DictationFormatter.Style = .command
     private(set) var agentName: String?
-    private(set) var commitMode: DictationCommitMode = SettingsStore.shared.get(Settings.Dictation.commitMode)
-    /// Phrases inserted directly since the last Return, for Undo.
-    private(set) var insertedCount = 0
+    /// Changes when the plan last given out no longer fits its pane.
+    private var planRevision = 0
 
     var isActive: Bool { phase == .preparing || phase == .listening || phase == .finishing }
     var isListening: Bool { phase == .listening }
-    var previewText: String { phrases.reduce("") { DictationFormatter.joining($0, $1, style: style) } }
-    var canUndo: Bool { commitMode == .preview ? !phrases.isEmpty : insertedCount > 0 }
+    var style: DictationFormatter.Style { delivery.style }
+    var hasPreview: Bool { delivery.showsPreview && (!delivery.phrases.isEmpty || !partial.isEmpty) }
 
     var model: DictationModel { SettingsStore.shared.get(Settings.Dictation.model) }
     var modelReady: Bool { DictationModelStore.shared.isReady(model) }
 
-    @ObservationIgnored private weak var target: DictationTarget?
     /// The surface that started listening, so hiding another one never stops it.
     @ObservationIgnored private weak var owner: AnyObject?
-    /// Target input generation after our last delivery; any other input invalidates Undo.
-    @ObservationIgnored private var deliveredGeneration: UInt64?
     @ObservationIgnored private var formatter = DictationFormatter(.init(style: .command))
     @ObservationIgnored private var recognizer: DictationRecognizer?
     @ObservationIgnored private let capture = DictationAudioCapture()
@@ -59,15 +54,24 @@ final class DictationController {
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var session = UUID()
-    @ObservationIgnored private var insertedChunks: [String] = []
-    /// Hands-Free: the current utterance typed text that still needs its Return.
-    @ObservationIgnored private var utteranceTyped = false
     /// The session holding a use of the engine's models, released exactly once.
     @ObservationIgnored private var leasedSession: UUID?
     @ObservationIgnored private var pendingInsert: Bool?
+    /// The pane to follow once the current session ends.
+    @ObservationIgnored private weak var nextTarget: DictationTarget?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let planViews = NSHashTable<AnyObject>.weakObjects()
+    @ObservationIgnored private var planCheck: Task<Void, Never>?
+    @ObservationIgnored private var plannedAgent: String?
 
     private init() {
+        delivery = DictationDelivery(
+            mode: SettingsStore.shared.get(Settings.Dictation.commitMode),
+            cleans: { style, mode in
+                UIApplication.shared.applicationState != .background
+                    && DictationCleanupService.applies(to: style, mode: mode)
+            },
+            clean: { try await DictationCleanupService.clean($0) })
         capture.onLevel = { [weak self] in self?.level = $0 }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: .microphoneCaptureWillBegin, object: nil, queue: .main) { [weak self] note in
@@ -80,7 +84,11 @@ final class DictationController {
         // Leaving the foreground or losing the audio route ends listening cleanly.
         for name in [UIApplication.didEnterBackgroundNotification, AVAudioSession.interruptionNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.stop() }
+                MainActor.assumeIsolated {
+                    self?.stop()
+                    // A suspended request would type its text whenever the app came back.
+                    if name == UIApplication.didEnterBackgroundNotification { self?.delivery.settle() }
+                }
             })
         }
         observers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
@@ -94,11 +102,70 @@ final class DictationController {
 
     // MARK: - Session
 
-    func toggle(target: DictationTarget, agentHint: Bool = false, owner: AnyObject? = nil) {
-        isActive ? stop() : start(target: target, agentHint: agentHint, owner: owner)
+    /// How speech for a pane is shaped and delivered. Worked out again whenever it is shown or
+    /// used, so it follows the pane in front.
+    struct Plan: Equatable {
+        var style: DictationFormatter.Style
+        var agentName: String?
+        var mode: DictationCommitMode
     }
 
-    func start(target: DictationTarget, agentHint: Bool = false, owner: AnyObject? = nil) {
+    /// A view that shows the plan came or went.
+    func setShown(_ shown: Bool, by view: AnyObject) {
+        if shown { planViews.add(view) } else { planViews.remove(view) }
+    }
+
+    /// An agent quitting back to a bare prompt shows up only as new output, so look again once
+    /// the output pauses.
+    func contentChanged(in target: DictationTarget) {
+        guard !isActive, planCheck == nil, target === delivery.target, planViews.anyObject != nil else { return }
+        planCheck = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self else { return }
+            self.planCheck = nil
+            guard let target = self.delivery.target, target.dictationAgentName != self.plannedAgent else { return }
+            self.planRevision &+= 1
+        }
+    }
+
+    func plan(for target: DictationTarget) -> Plan {
+        // Read so that views showing the plan draw again when it changes.
+        _ = planRevision
+        let settings = SettingsStore.shared
+        let mode = settings.get(Settings.Dictation.commitMode)
+        let formatting = settings.get(Settings.Dictation.formatting)
+        let agent = target.dictationAgentName
+        if target === delivery.target { plannedAgent = agent }
+        let preferred = formatting == .auto ? target.dictationPreferredStyle : nil
+        return Plan(
+            style: preferred ?? Self.style(formatting, agent: agent != nil), agentName: agent,
+            mode: mode == .handsFree && !target.dictationAllowsAutoSubmit ? .live : mode)
+    }
+
+    /// Follows the pane in front. Listening ends with the pane it was for; its last phrase still
+    /// belongs there, so delivery moves on once that is decoded.
+    func focus(_ target: DictationTarget?, owner: AnyObject) {
+        nextTarget = nil
+        guard let target, target !== delivery.target else { return }
+        guard isActive else { return delivery.adopt(target) }
+        guard self.owner === owner else { return }
+        nextTarget = target
+        stop()
+    }
+
+    private func sessionEnded(commit: Bool? = nil) {
+        delivery.finished(commit: commit)
+        if let nextTarget {
+            self.nextTarget = nil
+            delivery.adopt(nextTarget)
+        }
+    }
+
+    func toggle(target: DictationTarget, owner: AnyObject? = nil) {
+        isActive ? stop() : start(target: target, owner: owner)
+    }
+
+    func start(target: DictationTarget, owner: AnyObject? = nil) {
         guard !isActive else { return }
         let settings = SettingsStore.shared
         let model = settings.get(Settings.Dictation.model)
@@ -106,24 +173,17 @@ final class DictationController {
             phase = .failed(DictationError.modelMissing.localizedDescription)
             return
         }
-        let setting = settings.get(Settings.Dictation.commitMode)
-        let mode: DictationCommitMode = setting == .handsFree && !target.dictationAllowsAutoSubmit ? .live : setting
-        if self.target !== target || commitMode != mode { insertedChunks = []; insertedCount = 0 }
-        self.target = target
+        let plan = plan(for: target)
         self.owner = owner
-        commitMode = mode
-        agentName = target.dictationAgentName
-        let formatting = settings.get(Settings.Dictation.formatting)
-        let preferred = formatting == .auto ? target.dictationPreferredStyle : nil
-        style = preferred ?? Self.style(formatting, agent: agentHint || agentName != nil)
+        agentName = plan.agentName
+        delivery.begin(target: target, style: plan.style, mode: plan.mode)
         formatter = DictationFormatter(.init(
-            style: style,
+            style: plan.style,
             removeFillers: settings.get(Settings.Dictation.removeFillers),
             spokenCode: settings.get(Settings.Dictation.spokenCode),
             voiceCommands: settings.get(Settings.Dictation.voiceCommands),
             quickReplies: settings.get(Settings.Dictation.quickReplies)))
         partial = ""
-        utteranceTyped = false
         phase = .preparing
         let session = UUID()
         self.session = session
@@ -167,85 +227,37 @@ final class DictationController {
         partial = ""
         level = 0
         pendingInsert = nil
-        utteranceTyped = false
         if isActive { phase = .idle }
+        sessionEnded()
     }
 
     func dismissError() {
         if case .failed = phase { phase = .idle }
+        delivery.clearNotice()
     }
 
     // MARK: - Preview actions
 
     /// Sends the preview to the terminal. While listening, finishes the phrase first.
     func insert(submit: Bool, into target: DictationTarget? = nil) {
-        if let target { self.target = target }
-        if phase == .listening || phase == .finishing {
+        if !delivery.isHolding, phase == .listening || phase == .finishing {
             pendingInsert = submit
             stop()
             return
         }
-        commitPreview(submit: submit)
-    }
-
-    private func commitPreview(submit: Bool) {
-        guard let target else { return }
-        let text = previewText
-        if !text.isEmpty { target.dictationInsert(text) }
-        if submit { target.dictationSubmit() }
-        phrases = []
-        // Live-mode chunks before this text can no longer be undone by length.
-        resetInsertions()
+        if !isActive { delivery.adopt(target) }
+        delivery.insert(submit: submit)
     }
 
     /// Return from the pane or HUD. Ends the phrase run, so Undo and spacing start fresh.
     func submit(to target: DictationTarget?) {
-        guard let target = target ?? self.target else { return }
-        target.dictationSubmit()
-        resetInsertions()
-    }
-
-    /// Hands-Free's pending Return belongs to text still on the line.
-    private var handsFreeReturnPending: Bool {
-        utteranceTyped && !insertedChunks.isEmpty && target?.dictationInputGeneration == deliveredGeneration
+        if !isActive { delivery.adopt(target) }
+        delivery.submitLine()
     }
 
     func clear() {
-        phrases = []
+        delivery.clear()
         partial = ""
-    }
-
-    /// Replaces the preview with hand-edited text.
-    func replacePreview(with text: String) {
-        phrases = text.isEmpty ? [] : [text]
-    }
-
-    func undo() {
-        if commitMode == .preview {
-            _ = phrases.popLast()
-            return
-        }
-        discardStaleInsertions()
-        guard let target, let chunk = insertedChunks.popLast() else { return }
-        target.dictationDeleteBackward(chunk.count)
-        deliveredGeneration = target.dictationInputGeneration
-        insertedCount = insertedChunks.count
-        if insertedChunks.isEmpty { utteranceTyped = false }
-    }
-
-    /// Typing, pasting or Return since our last insertion moved the cursor
-    /// context; deleting "the last phrase" would then remove someone else's text.
-    private func discardStaleInsertions() {
-        guard !insertedChunks.isEmpty, target?.dictationInputGeneration != deliveredGeneration else { return }
-        resetInsertions()
-    }
-
-    /// Also drops a pending Hands-Free Return: the text it was for is gone or sent.
-    private func resetInsertions() {
-        insertedChunks = []
-        insertedCount = 0
-        utteranceTyped = false
-        deliveredGeneration = target?.dictationInputGeneration
     }
 
     /// Returns this session's use of the models, once. Other sessions' uses keep them loaded.
@@ -289,7 +301,7 @@ final class DictationController {
             let language = settings.get(Settings.Dictation.language)
             var silence = settings.get(Settings.Dictation.autoStopSilence)
             // Prompts and hands-free conversations run long; give them room to think.
-            if silence > 0, style == .agent || commitMode == .handsFree { silence = max(silence, 60) }
+            if silence > 0, style == .agent || delivery.mode == .handsFree { silence = max(silence, 60) }
             let recognizer = DictationRecognizer(engine: engine, vad: vad, configuration: .init(
                 language: language.isEmpty ? nil : language,
                 speechThreshold: settings.get(Settings.Dictation.speechThreshold),
@@ -326,59 +338,21 @@ final class DictationController {
         guard self.session == session else { return }
         switch event {
         case .speechStarted:
-            break
+            delivery.speechStarted()
         case .partial(let text):
             partial = formatter.format(text)
         case .phrase(let text, let isWholeUtterance):
             partial = ""
-            if isWholeUtterance {
-                apply(formatter.actions(for: text))
-            } else {
-                // A piece of a long utterance: commands only ever match a whole one.
-                let formatted = formatter.format(text)
-                apply(formatted.isEmpty ? [] : [.text(formatted)])
-            }
+            // A piece of a long utterance is only text: commands match a whole one.
+            delivery.receive(isWholeUtterance ? formatter.steps(for: text) : formatter.textStep(text))
         case .utteranceEnded:
-            if commitMode == .handsFree, handsFreeReturnPending, let target {
-                target.dictationSubmit()
-            }
-            // Hands-Free starts every utterance on a fresh line; Live keeps spacing across pauses.
-            if commitMode == .handsFree { resetInsertions() }
-            utteranceTyped = false
+            delivery.utteranceEnded()
         case .silenceTimeout:
             stop()
         case .failed(let message):
             Self.logger.error("Dictation failed: \(message, privacy: .public)")
             fail(DictationError.audioUnavailable(message), session: session)
         }
-    }
-
-    private func apply(_ actions: [DictationAction]) {
-        guard let target, target.dictationCanReceive || commitMode == .preview else { return }
-        if commitMode != .preview { discardStaleInsertions() }
-        for action in actions {
-            switch action {
-            case .text(let text) where commitMode == .preview:
-                phrases.append(text)
-            case .text(let text):
-                let chunk = DictationFormatter.separator(insertedChunks.last ?? "", text, style: style) + text
-                target.dictationInsert(chunk)
-                insertedChunks.append(chunk)
-                deliveredGeneration = target.dictationInputGeneration
-                utteranceTyped = true
-            case .submit where commitMode == .preview:
-                commitPreview(submit: true)
-            case .submit:
-                target.dictationSubmit()
-                resetInsertions()
-            case .scratchThat:
-                undo()
-            case .key(let key):
-                target.dictationSend(key)
-                resetInsertions()
-            }
-        }
-        insertedCount = insertedChunks.count
     }
 
     private func finished(session: UUID) {
@@ -392,10 +366,9 @@ final class DictationController {
         level = 0
         if isActive { phase = .idle }
         releaseModels()
-        if let submit = pendingInsert {
-            pendingInsert = nil
-            commitPreview(submit: submit)
-        }
+        let commit = pendingInsert
+        pendingInsert = nil
+        sessionEnded(commit: commit)
     }
 
     private func fail(_ error: Error, session: UUID) {

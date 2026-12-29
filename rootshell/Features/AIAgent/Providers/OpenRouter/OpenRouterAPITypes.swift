@@ -17,6 +17,14 @@ struct OpenRouterRequest: Encodable {
     let stream: Bool
     let max_tokens: Int?
     let temperature: Double?
+    let reasoning: OpenRouterReasoning?
+}
+
+/// OpenRouter maps the level to the nearest one the model supports.
+struct OpenRouterReasoning: Encodable {
+    let effort: String
+    /// Leaves the reasoning text out of the response.
+    let exclude: Bool
 }
 
 // MARK: - Messages

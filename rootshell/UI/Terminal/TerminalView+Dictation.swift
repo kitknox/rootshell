@@ -1,40 +1,17 @@
 #if canImport(FluidAudio) && !CHINA_BUILD
 import UIKit
 
-/// Where dictated text goes. The terminal pane that had focus when listening began.
-@MainActor
-protocol DictationTarget: AnyObject {
-    var dictationCanReceive: Bool { get }
-    /// Name of a coding agent running in the pane, for automatic prompt formatting.
-    var dictationAgentName: String? { get }
-    /// Recent visible text, used to boost identifiers the speaker is likely to say.
-    var dictationScreenText: String? { get }
-    /// Changes whenever input other than dictation's own reaches the terminal.
-    var dictationInputGeneration: UInt64 { get }
-    func dictationInsert(_ text: String)
-    func dictationSubmit()
-    func dictationSend(_ key: DictationKey)
-    func dictationDeleteBackward(_ count: Int)
-    /// A text field's own formatting under Auto; nil keeps Auto's terminal choice.
-    var dictationPreferredStyle: DictationFormatter.Style? { get }
-    /// False where Return submits a form, so hands-free only types.
-    var dictationAllowsAutoSubmit: Bool { get }
-}
-
-extension DictationTarget {
-    var dictationPreferredStyle: DictationFormatter.Style? { nil }
-    var dictationAllowsAutoSubmit: Bool { true }
-}
-
 extension Ghostty.TerminalView: DictationTarget {
     var dictationCanReceive: Bool {
         window != nil && surface != nil && !aiAgentOverlayActive
     }
 
     var dictationInputGeneration: UInt64 { userInputGeneration }
+    var dictationExternalGeneration: UInt64 { userInputGeneration &- dictationOwnInput }
+    var dictationDraftOwner: AnyObject? { self }
 
     var dictationAgentName: String? {
-        AgentAttentionCenter.shared.detectedAgentName(for: self)
+        AgentAttentionCenter.shared.agentInFront(of: self)
     }
 
     var dictationScreenText: String? {
@@ -42,6 +19,14 @@ extension Ghostty.TerminalView: DictationTarget {
         var busy = false
         return Ghostty.Surface.tryReadBottomRows(
             Int(size.rows), gridRows: Int(size.rows), cols: Int(size.columns), surface: surface, busy: &busy)
+    }
+
+    var dictationRecentOutput: String? {
+        guard let surface else { return nil }
+        let recent = scrollbar.flatMap { Ghostty.Surface.tryReadRecentRows(200, total: $0.total, surface: surface) }
+        let screen = dictationScreenText
+        // A multiplexer can report more scrollback than this surface holds, which reads short.
+        return (recent?.count ?? 0) >= (screen?.count ?? 0) ? recent : screen
     }
 
     /// Agents read a Return that arrives with the text as a pasted newline.
@@ -87,7 +72,9 @@ extension Ghostty.TerminalView: DictationTarget {
                 return
             }
             dictationPending.removeFirst()
+            let before = userInputGeneration
             next.work(self)
+            dictationOwnInput &+= userInputGeneration &- before
         }
     }
 

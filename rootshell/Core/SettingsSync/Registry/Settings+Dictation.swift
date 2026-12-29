@@ -24,16 +24,6 @@ nonisolated enum DictationModel: String, CaseIterable, Sendable {
     case parakeetV3, parakeetUltra, parakeetRedux, parakeetV2English, senseVoice
 }
 
-/// How recognized speech reaches the terminal.
-nonisolated enum DictationCommitMode: String, CaseIterable, Sendable {
-    /// Held in the pane until Insert; nothing reaches the shell on its own.
-    case preview
-    /// Each phrase is inserted when you pause.
-    case live
-    /// Each phrase is inserted and submitted with Return when you pause.
-    case handsFree
-}
-
 /// How a transcript is shaped before insertion.
 nonisolated enum DictationFormatting: String, CaseIterable, Sendable {
     /// Agent when a coding agent is in the foreground, otherwise command.
@@ -54,6 +44,7 @@ extension DictationModel: SettingValue {}
 extension DictationCommitMode: SettingValue {}
 extension DictationFormatting: SettingValue {}
 extension DictationEncoderPrecision: SettingValue {}
+extension DictationCleanupLevel: SettingValue {}
 
 nonisolated extension Settings {
     enum Dictation {
@@ -116,12 +107,41 @@ nonisolated extension Settings {
             "dictationKeepLoadedMinutes", default: 5, group: .dictation, policy: .deviceOnly,
             title: String(localized: "Keep Model Loaded", comment: "Setting title"))
 
+        /// Sends transcribed text to an AI provider, so each device opts in.
+        static let cleanupEnabled = SettingKey(
+            "dictationCleanup", default: false, group: .dictation, policy: .localByDefault,
+            configKey: "dictation-cleanup", title: String(localized: "AI Cleanup", comment: "Setting title"))
+        static let cleanupModel = SettingKey(
+            "dictationCleanupModel", default: "", group: .dictation,
+            configKey: "dictation-cleanup-model", title: String(localized: "Cleanup Model", comment: "Setting title"))
+        /// An `AIReasoningEffort` raw value, or empty for the fastest the model offers.
+        static let cleanupReasoning = SettingKey(
+            "dictationCleanupReasoning", default: "", group: .dictation,
+            configKey: "dictation-cleanup-reasoning", title: String(localized: "Cleanup Reasoning", comment: "Setting title"))
+        static let cleanupLevel = SettingKey(
+            "dictationCleanupLevel", default: DictationCleanupLevel.standard, group: .dictation,
+            configKey: "dictation-cleanup-level", title: String(localized: "Cleanup Level", comment: "Setting title"))
+        static let cleanupCommands = SettingKey(
+            "dictationCleanupCommands", default: true, group: .dictation,
+            configKey: "dictation-cleanup-commands", title: String(localized: "Clean Up Shell Commands", comment: "Setting title"))
+        /// Sends recent scrollback with credentials removed, so each device opts in.
+        static let cleanupTerminalOutput = SettingKey(
+            "dictationCleanupTerminalOutput", default: false, group: .dictation, policy: .localByDefault,
+            configKey: "dictation-cleanup-terminal-output",
+            title: String(localized: "Use Recent Terminal Output", comment: "Setting title"))
+        static let cleanupInstructions = SettingKey(
+            "dictationCleanupInstructions", default: "", group: .dictation,
+            configKey: "dictation-cleanup-instructions",
+            title: String(localized: "Cleanup Instructions", comment: "Setting title"))
+
         static let all: [AnySettingDefinition] = [
             enabled.erased, model.erased, language.erased, commitMode.erased, formatting.erased,
             voiceCommands.erased, quickReplies.erased, removeFillers.erased, spokenCode.erased,
             numberNormalization.erased, autoStopSilence.erased, pauseDuration.erased,
             speechThreshold.erased, vocabularyEnabled.erased, vocabulary.erased, screenVocabulary.erased,
-            encoderPrecision.erased, keepLoadedMinutes.erased,
+            encoderPrecision.erased, keepLoadedMinutes.erased, cleanupEnabled.erased, cleanupModel.erased,
+            cleanupReasoning.erased, cleanupLevel.erased, cleanupCommands.erased, cleanupTerminalOutput.erased,
+            cleanupInstructions.erased,
         ]
     }
 }

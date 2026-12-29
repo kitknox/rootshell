@@ -18,9 +18,9 @@ nonisolated struct CachedChatGPTModel: Codable, Identifiable, Hashable, Sendable
     let displayName: String
     let contextWindow: Int
     /// Effort levels the model accepts, sorted ascending.
-    let supportedEfforts: [ChatGPTReasoningEffort]
+    let supportedEfforts: [AIReasoningEffort]
     /// The backend's `default_reasoning_level` when reported.
-    let defaultEffort: ChatGPTReasoningEffort?
+    let defaultEffort: AIReasoningEffort?
 }
 
 @Observable
@@ -204,14 +204,15 @@ final class ChatGPTModelStore {
                 // `supported_reasoning_levels` is [{"effort": "low"}, ...];
                 // "none" marks non-reasoning operation, which we don't offer.
                 var efforts = ((entry["supported_reasoning_levels"] as? [[String: Any]]) ?? [])
-                    .compactMap { ($0["effort"] as? String).flatMap(ChatGPTReasoningEffort.init(rawValue:)) }
+                    .compactMap { ($0["effort"] as? String).flatMap(AIReasoningEffort.init(rawValue:)) }
+                    .filter { $0 != .off }
                 if efforts.isEmpty {
                     efforts = ChatGPTModelCapabilities.fallbackLadder(for: id)
                 }
                 efforts = Array(Set(efforts)).sorted()
 
                 let defaultEffort = (entry["default_reasoning_level"] as? String)
-                    .flatMap(ChatGPTReasoningEffort.init(rawValue:))
+                    .flatMap(AIReasoningEffort.init(rawValue:))
 
                 return CachedChatGPTModel(
                     id: id,

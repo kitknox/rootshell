@@ -45,6 +45,7 @@ final class ChatGPTProvider: AIProvider {
     // MARK: - Instance Properties
 
     var selectedModelID: String
+    var reasoningEffort: AIReasoningEffort?
 
     var isConfigured: Bool {
         ChatGPTCredentialStore.isUsableCached
@@ -112,7 +113,7 @@ final class ChatGPTProvider: AIProvider {
     ) -> AsyncThrowingStream<AIProviderStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let modelID = self.selectedModelID
-            let effort = ChatGPTReasoningSettings.effectiveEffort(for: modelID)
+            let effort = self.reasoningEffort ?? ChatGPTReasoningSettings.effectiveEffort(for: modelID)
             let replayCache = self.reasoningReplayByCallID
 
             // Newly produced reasoning items hop back to MainActor state so the
@@ -195,7 +196,7 @@ final class ChatGPTProvider: AIProvider {
         systemPrompt: String,
         tools: [AIAgentTool],
         modelID: String,
-        effort: ChatGPTReasoningEffort,
+        effort: AIReasoningEffort,
         replayCache: [String: ChatGPTCachedReasoning],
         continuation: AsyncThrowingStream<AIProviderStreamEvent, Error>.Continuation,
         commitReasoning: @Sendable ([String: ChatGPTCachedReasoning]) -> Void

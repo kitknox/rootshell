@@ -352,8 +352,13 @@ final class TextInputTouchKeyboardHost: TerminalTouchKeyboardHost {
 /// Invalidated when focus moves, so a late phrase never reaches the next field.
 final class TextFieldDictationTarget: DictationTarget {
     private weak var field: (UIView & UITextInput)?
+    /// The field itself, which outlives this session and is not cleared with it.
+    private(set) weak var dictationDraftOwner: AnyObject?
 
-    init(field: UIView & UITextInput) { self.field = field }
+    init(field: UIView & UITextInput) {
+        self.field = field
+        dictationDraftOwner = field
+    }
 
     func invalidate() { field = nil }
 

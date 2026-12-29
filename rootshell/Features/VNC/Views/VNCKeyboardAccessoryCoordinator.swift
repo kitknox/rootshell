@@ -732,6 +732,7 @@ extension VNCKeyboardAccessoryCoordinator: DictationTarget {
     var dictationCanReceive: Bool { keyboardIsFirstResponder }
     var dictationAgentName: String? { nil }
     var dictationScreenText: String? { nil }
+    var dictationDraftOwner: AnyObject? { self }
     /// Keys sent here, plus the ones the package responder sent itself.
     var dictationInputGeneration: UInt64 { inputGeneration &+ keyboardCapture.keyboardInputGeneration }
     var dictationPreferredStyle: DictationFormatter.Style? { .prose }

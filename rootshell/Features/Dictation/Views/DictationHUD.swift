@@ -38,6 +38,9 @@ private struct DictationPanel: View {
     @Setting(Settings.Dictation.formatting) private var formatting
     @Setting(Settings.Dictation.commitMode) private var commitMode
     @Setting(Settings.Dictation.encoderPrecision) private var precision
+    @Setting(Settings.Dictation.cleanupEnabled) private var cleanupEnabled
+    @Setting(Settings.Dictation.cleanupLevel) private var cleanupLevel
+    @Setting(Settings.Dictation.cleanupModel) private var cleanupModel
     @State private var editing = false
     @State private var draft = ""
 
@@ -58,6 +61,15 @@ private struct DictationPanel: View {
         .onChange(of: controller.phase) { _, phase in
             if phase == .listening { editing = false }
         }
+        .onAppear { controller.setShown(true, by: DictationController.hudOwner) }
+        .onDisappear { controller.setShown(false, by: DictationController.hudOwner) }
+        .onChange(of: target().map(ObjectIdentifier.init), initial: true) {
+            if editing {
+                controller.delivery.replacePreview(with: draft)
+                editing = false
+            }
+            controller.focus(target(), owner: DictationController.hudOwner)
+        }
     }
 
     // MARK: - Header
@@ -66,10 +78,21 @@ private struct DictationPanel: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Dictation", comment: "Dictation HUD title").font(.headline)
-                Text(statusText).font(.caption).foregroundStyle(statusIsError ? .red : .secondary).lineLimit(1)
+                statusLine.font(.caption).foregroundStyle(statusIsError ? .red : .secondary).lineLimit(1)
             }
             Spacer()
             Menu {
+                if DictationCleanupService.model != nil {
+                    Section {
+                        Toggle("AI Cleanup", systemImage: "sparkles", isOn: $cleanupEnabled)
+                        if cleanupEnabled {
+                            Picker("Cleanup Level", selection: $cleanupLevel) {
+                                ForEach(DictationCleanupLevel.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                    }
+                }
                 Picker("Formatting", selection: $formatting) {
                     ForEach(DictationFormatting.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
@@ -93,9 +116,31 @@ private struct DictationPanel: View {
         .padding(.bottom, 10)
     }
 
+    /// The mode for the pane in front, following its program, the settings and focus changes.
+    private var plan: DictationController.Plan? {
+        guard !controller.isActive, let target = target() else { return nil }
+        // Read so that a change draws again.
+        _ = AgentAttentionCenter.shared.revision
+        if let terminal = target as? Ghostty.TerminalView { _ = terminal.presentation.foregroundProgram }
+        _ = (formatting, commitMode, cleanupEnabled, cleanupModel)
+        return controller.plan(for: target)
+    }
+
+    /// Unsent text keeps its Insert and Run; otherwise the setting shows at once.
+    private var mode: DictationCommitMode {
+        let delivery = controller.delivery
+        if delivery.showsPreview, !delivery.phrases.isEmpty { return .preview }
+        return plan?.mode ?? (delivery.showsPreview ? .preview : delivery.mode)
+    }
+
     private var statusIsError: Bool {
         if case .failed = controller.phase { return true }
         return false
+    }
+
+    private var statusLine: Text {
+        guard controller.modelReady, let cleanup = controller.cleanupStatus else { return Text(statusText) }
+        return cleanup.sparkle ? Text("\(Image(systemName: "sparkles")) \(cleanup.text)") : Text(cleanup.text)
     }
 
     private var statusText: String {
@@ -108,7 +153,7 @@ private struct DictationPanel: View {
             return String(localized: "Listening · \(controller.style.displayName)")
         case .finishing: return String(localized: "Finishing…")
         case .failed(let message): return message
-        case .idle: return String(localized: "\(controller.model.displayName) · On device · \(controller.commitMode.displayName)")
+        case .idle: return plan.map(controller.idleStatus) ?? ""
         }
     }
 
@@ -130,7 +175,7 @@ private struct DictationPanel: View {
                             .padding(12)
                             .id("end")
                     }
-                    .onChange(of: controller.partial) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+                    .onChange(of: controller.unsettledText) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
         }
@@ -140,8 +185,8 @@ private struct DictationPanel: View {
 
     @ViewBuilder
     private var transcriptText: some View {
-        let committed = controller.commitMode == .preview ? controller.previewText : ""
-        let partial = controller.partial
+        let committed = controller.delivery.previewText
+        let partial = controller.unsettledText
         if committed.isEmpty && partial.isEmpty {
             Text(placeholder).foregroundStyle(.secondary).font(.callout)
         } else {
@@ -154,7 +199,7 @@ private struct DictationPanel: View {
 
     private var placeholder: String {
         if controller.isListening { return String(localized: "Speak now") }
-        switch controller.commitMode {
+        switch mode {
         case .preview: return String(localized: "Click the mic and speak. Nothing is sent until you choose Insert or Run.")
         case .live: return String(localized: "Click the mic and speak. Each phrase is typed when you pause.")
         case .handsFree: return String(localized: "Click the mic and speak. Each phrase is typed and run when you pause.")
@@ -167,16 +212,16 @@ private struct DictationPanel: View {
         HStack(spacing: 12) {
             micButton
             Spacer()
-            Button { controller.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                .disabled(!controller.canUndo)
+            Button { controller.delivery.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .disabled(!controller.delivery.canUndo)
                 .help(Text("Undo"))
                 .accessibilityLabel(Text("Undo"))
-            if controller.commitMode == .preview {
+            if mode == .preview {
                 Button {
-                    if editing { controller.replacePreview(with: draft) } else { draft = controller.previewText }
+                    if editing { controller.delivery.replacePreview(with: draft) } else { draft = controller.delivery.previewText }
                     editing.toggle()
                 } label: { Image(systemName: editing ? "checkmark" : "pencil") }
-                    .disabled(controller.isActive)
+                    .disabled(controller.isActive || controller.delivery.isCleaning)
                     .help(editing ? Text("Done Editing") : Text("Edit"))
                     .accessibilityLabel(editing ? Text("Done Editing") : Text("Edit"))
                 Button("Insert") { commit(submit: false) }
@@ -195,7 +240,7 @@ private struct DictationPanel: View {
     }
 
     private var hasPreview: Bool {
-        editing ? !draft.isEmpty : !controller.phrases.isEmpty || !controller.partial.isEmpty
+        editing ? !draft.isEmpty : controller.hasPreview
     }
 
     private var micButton: some View {
@@ -228,7 +273,7 @@ private struct DictationPanel: View {
     private func toggleMic() {
         guard let target = target() else { return }
         if editing {
-            controller.replacePreview(with: draft)
+            controller.delivery.replacePreview(with: draft)
             editing = false
         }
         controller.dismissError()
@@ -237,7 +282,7 @@ private struct DictationPanel: View {
 
     private func commit(submit: Bool) {
         if editing {
-            controller.replacePreview(with: draft)
+            controller.delivery.replacePreview(with: draft)
             editing = false
         }
         controller.insert(submit: submit, into: target())

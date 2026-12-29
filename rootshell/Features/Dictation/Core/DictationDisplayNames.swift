@@ -75,11 +75,65 @@ extension DictationFormatting {
 
     var summary: String {
         switch self {
-        case .auto: String(localized: "Agent Prompt when a coding agent is running or the Agent preset is selected, otherwise Command.")
+        case .auto: String(localized: "Agent Prompt when a coding agent is running in the pane, otherwise Command.")
         case .command: String(localized: "Shell input: spoken symbols like “dash dash help” become --help, lowercase, no trailing period.")
         case .prose: String(localized: "Sentences exactly as recognized, with punctuation.")
         case .agent: String(localized: "Prompts for coding agents: filler words removed, “new line” breaks lines without submitting, and code idioms like “camel case user id”.")
         }
+    }
+}
+
+extension DictationCleanupLevel {
+    var displayName: String {
+        switch self {
+        case .light: String(localized: "Light", comment: "AI Cleanup level")
+        case .standard: String(localized: "Standard", comment: "AI Cleanup level")
+        case .concise: String(localized: "Concise", comment: "AI Cleanup level")
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .light: String(localized: "Fixes misheard words, punctuation and fillers. Everything else stays as spoken.")
+        case .standard: String(localized: "Also drops false starts, applies “no wait, I meant…”, and formats spoken lists.")
+        case .concise: String(localized: "Also tightens rambling sentences.")
+        }
+    }
+}
+
+/// Status text shared by the keyboard page and the HUD.
+extension DictationController {
+    /// nil when cleanup has nothing to say. Listening shows only what needs the user.
+    var cleanupStatus: (text: String, sparkle: Bool)? {
+        guard phase == .idle || phase == .listening else { return nil }
+        switch delivery.notice {
+        case .reviewCommand: return (String(localized: "Check the edited command, then Run"), true)
+        case .inputChanged: return (String(localized: "Not sent, because you typed meanwhile"), false)
+        case .cleanupFailed(let reason) where phase == .idle && !delivery.isCleaning:
+            return (String(localized: "Kept your words: \(reason)"), false)
+        default: break
+        }
+        guard phase == .idle else { return nil }
+        if delivery.isCleaning {
+            let name = DictationCleanupService.model?.displayName ?? String(localized: "AI")
+            return (String(localized: "Cleaning up with \(name)…"), true)
+        }
+        return delivery.showsCleanedText ? (String(localized: "Cleaned up · Undo restores your words"), true) : nil
+    }
+
+    /// What will happen to speech for this pane, and where the text goes to be cleaned up.
+    func idleStatus(_ plan: Plan) -> String {
+        let style = plan.agentName.flatMap { plan.style == .agent ? String(localized: "Prompt for \($0)") : nil }
+            ?? plan.style.displayName
+        let cleanup = DictationCleanupService.applies(to: plan.style, mode: plan.mode)
+            ? DictationCleanupService.model?.displayName : nil
+        return "\(style) · \(plan.mode.displayName) · \(cleanup ?? String(localized: "On device"))"
+    }
+
+    /// Text as spoken that has not reached the preview or terminal yet.
+    var unsettledText: String {
+        let held = delivery.pendingLiveText
+        return held.isEmpty || partial.isEmpty ? held + partial : held + " " + partial
     }
 }
 

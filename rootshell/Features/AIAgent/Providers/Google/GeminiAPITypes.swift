@@ -41,12 +41,29 @@ struct GeminiGenerationConfig: Encodable {
     let temperature: Double?
     let topP: Double?
     let topK: Int?
+    let thinkingConfig: GeminiThinkingConfig?
 
-    init(maxOutputTokens: Int? = nil, temperature: Double? = nil, topP: Double? = nil, topK: Int? = nil) {
+    init(maxOutputTokens: Int? = nil, temperature: Double? = nil, topP: Double? = nil, topK: Int? = nil,
+         thinkingConfig: GeminiThinkingConfig? = nil) {
+        self.thinkingConfig = thinkingConfig
         self.maxOutputTokens = maxOutputTokens
         self.temperature = temperature
         self.topP = topP
         self.topK = topK
+    }
+}
+
+/// Gemini 3 takes a level; 2.5 takes a token budget. Sending the wrong one is an error.
+struct GeminiThinkingConfig: Encodable {
+    var thinkingLevel: String?
+    var thinkingBudget: Int?
+
+    init(effort: AIReasoningEffort, modelID: String) {
+        if modelID.hasPrefix("gemini-2.5") {
+            thinkingBudget = effort.geminiThinkingBudget
+        } else {
+            thinkingLevel = effort.rawValue
+        }
     }
 }
 

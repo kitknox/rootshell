@@ -39,6 +39,7 @@ final class OpenAIProvider: AIProvider {
     }
     
     var selectedModelID: String
+    var reasoningEffort: AIReasoningEffort?
     
     var isConfigured: Bool {
         service != nil
@@ -100,8 +101,8 @@ final class OpenAIProvider: AIProvider {
             throw AIProviderError.notConfigured
         }
 
-        // GPT-6 only supports tool calling over the Responses API.
-        if !isCustomEndpoint {
+        // GPT-6 only supports tool calling over the Responses API; a custom endpoint says which it speaks.
+        if !isCustomEndpoint || AICredentialsManager.shared.usesResponsesAPI(for: selectedModelID) {
             return try await sendMessageViaResponsesAPI(
                 service: service,
                 messages: messages,
@@ -179,6 +180,8 @@ final class OpenAIProvider: AIProvider {
             parameters.maCompletionTokens = maxTokens  // SDK typo: should be maxCompletionTokens
         }
         
+        parameters.reasoningEffort = reasoningEffort?.rawValue
+
         // Create and store the task for cancellation support
         let task = Task<AIProviderResponse, Error> {
             let result = try await service.startChat(parameters: parameters)
@@ -458,6 +461,7 @@ final class OpenAIProvider: AIProvider {
             model: .custom(selectedModelID),
             instructions: systemPrompt,
             maxOutputTokens: maxTokens,
+            reasoning: reasoningEffort.map { Reasoning(effort: $0.rawValue) },
             temperature: temperature,
             tools: responsesTools.isEmpty ? nil : responsesTools
         )

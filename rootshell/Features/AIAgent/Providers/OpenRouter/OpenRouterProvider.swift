@@ -36,6 +36,7 @@ final class OpenRouterProvider: AIProvider {
     private var currentTask: Task<Void, Never>?
 
     var selectedModelID: String
+    var reasoningEffort: AIReasoningEffort?
 
     var isConfigured: Bool {
         !apiKey.isEmpty
@@ -257,7 +258,8 @@ final class OpenRouterProvider: AIProvider {
             tools: openRouterTools.isEmpty ? nil : openRouterTools,
             stream: stream,
             max_tokens: maxTokens,
-            temperature: effectiveTemperature
+            temperature: effectiveTemperature,
+            reasoning: reasoningEffort.map { OpenRouterReasoning(effort: $0.rawValue, exclude: true) }
         )
 
         let encoder = JSONEncoder()

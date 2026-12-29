@@ -38,6 +38,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case dictation
     case dictationModels
     case dictationVocabulary
+    case dictationCleanup
     case newTabAction
     case multiplexerTabCloseAction
     case keyboardShortcuts
@@ -257,6 +258,10 @@ extension SettingsSearchDestination {
             Meta(section: .terminal, title: String(localized: "Vocabulary Boost"), systemImage: "text.book.closed",
                  keywords: ["vocabulary", "custom words", "boost", "kubectl", "hostnames", "identifiers",
                             "context biasing", "sounds like"])
+        case .dictationCleanup:
+            Meta(section: .terminal, title: String(localized: "AI Cleanup"), systemImage: "sparkles",
+                 keywords: ["dictation", "cleanup", "ai", "model", "reasoning", "correct", "fix", "rewrite", "polish",
+                            "misheard", "punctuation", "filler words", "llm"])
         case .newTabAction:
             Meta(section: .terminal, title: String(localized: "New Tab Action"), systemImage: "plus.rectangle.on.rectangle",
                  keywords: ["new tab", "local", "ssh", "tmux", "last connection", "default"])
@@ -492,7 +497,7 @@ extension SettingsSearchDestination {
             return AppIconManager.isSupported
         case .touchKeyboard, .touchKeys:
             return !SearchBuild.isCatalyst && !SearchBuild.isVisionOS
-        case .dictation, .dictationModels, .dictationVocabulary:
+        case .dictation, .dictationModels, .dictationVocabulary, .dictationCleanup:
             return DictationSupport.isCompiled
         case .promptAndUsername, .bookmarkedLocations, .locationDiary:
             return !SearchBuild.isCatalyst
@@ -1273,6 +1278,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["preview", "live", "hands-free", "commit", "auto insert", "press return"]),
             row("dictation-formatting", String(localized: "Dictation Formatting"), in: .dictation, icon: "textformat",
                 keywords: ["command", "prose", "agent prompt", "spoken symbols", "dash", "slash", "lowercase"]),
+            row("dictation-cleanup-context", String(localized: "Use Recent Terminal Output"), in: .dictationCleanup,
+                icon: "text.alignleft", keywords: ["scrollback", "history", "context", "screen", "privacy", "redact"]),
+            row("dictation-cleanup-reasoning", String(localized: "Cleanup Reasoning"), in: .dictationCleanup, icon: "brain",
+                keywords: ["effort", "thinking", "speed", "model"]),
             row("dictation-agent", String(localized: "Agent Prompts"), in: .dictation, icon: "sparkles",
                 keywords: ["claude code", "codex", "filler words", "camel case", "snake case", "file mention",
                            "slash command", "quick replies", "new line"]),
@@ -1466,6 +1475,12 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
     case .dictationVocabulary:
         #if canImport(FluidAudio) && !CHINA_BUILD
         DictationVocabularyView()
+        #else
+        EmptyView()
+        #endif
+    case .dictationCleanup:
+        #if canImport(FluidAudio) && !CHINA_BUILD
+        DictationCleanupSettingsView()
         #else
         EmptyView()
         #endif

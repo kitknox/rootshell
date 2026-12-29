@@ -555,6 +555,10 @@ final class AICredentialsManager {
             _aiCommitMessageModelID = migrated
             SettingsStore.shared.set(Settings.AI.commitMessageModel, migrated)
         }
+
+        if let migrated = sharedMigration(for: SettingsStore.shared.get(Settings.Dictation.cleanupModel)) {
+            SettingsStore.shared.set(Settings.Dictation.cleanupModel, migrated)
+        }
     }
 
     /// Gets the selected model ID for a provider

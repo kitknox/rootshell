@@ -1,52 +1,14 @@
 #if !CHINA_BUILD
 //
-//  ChatGPTReasoningEffort.swift
+//  ChatGPTReasoningSettings.swift
 //  rootshell
 //
-//  Reasoning-effort presets for ChatGPT plan models. The model catalog may
+//  Reasoning-effort ladders for ChatGPT plan models. The model catalog may
 //  report each model's supported levels and default; the user's per-model
 //  choice is persisted and clamped to whatever the model actually accepts.
 //
 
 import Foundation
-
-/// The wire vocabulary for `reasoning.effort`. Raw values go into the request 1:1.
-nonisolated enum ChatGPTReasoningEffort: String, Codable, CaseIterable, Sendable, Comparable {
-    case minimal
-    case low
-    case medium
-    case high
-    case xhigh
-    case max
-
-    var displayName: String {
-        switch self {
-        case .minimal: return "Minimal"
-        case .low: return "Low"
-        case .medium: return "Medium"
-        case .high: return "High"
-        case .xhigh: return "X-High"
-        case .max: return "Max"
-        }
-    }
-
-    /// Canonical ordering = declaration order.
-    private var ordinal: Int {
-        Self.allCases.firstIndex(of: self) ?? 0
-    }
-
-    static func < (lhs: ChatGPTReasoningEffort, rhs: ChatGPTReasoningEffort) -> Bool {
-        lhs.ordinal < rhs.ordinal
-    }
-
-    /// Snaps a requested effort down to the nearest level the ladder supports;
-    /// floor is the lowest supported level.
-    static func clampDown(_ requested: ChatGPTReasoningEffort, to ladder: [ChatGPTReasoningEffort]) -> ChatGPTReasoningEffort {
-        let sorted = ladder.sorted()
-        guard let lowest = sorted.first else { return requested }
-        return sorted.last { $0 <= requested } ?? lowest
-    }
-}
 
 // MARK: - Model capability gates
 
@@ -68,7 +30,7 @@ nonisolated enum ChatGPTModelCapabilities {
 
     /// Effort ladder inference for models whose catalog entry omits
     /// `supported_reasoning_levels`.
-    static func fallbackLadder(for modelID: String) -> [ChatGPTReasoningEffort] {
+    static func fallbackLadder(for modelID: String) -> [AIReasoningEffort] {
         let version = gptVersion(of: modelID) ?? 0
         if version >= 5.6 { return [.low, .medium, .high, .xhigh, .max] }
         if version >= 5.2 { return [.low, .medium, .high, .xhigh] }
@@ -84,13 +46,13 @@ nonisolated enum ChatGPTModelCapabilities {
 enum ChatGPTReasoningSettings {
     private static let keyPrefix = "ai.chatgpt.reasoningEffort."
 
-    static func storedEffort(for modelID: String) -> ChatGPTReasoningEffort? {
+    static func storedEffort(for modelID: String) -> AIReasoningEffort? {
         UserDefaults.standard.string(forKey: keyPrefix + modelID)
-            .flatMap(ChatGPTReasoningEffort.init(rawValue:))
+            .flatMap(AIReasoningEffort.init(rawValue:))
     }
 
     /// nil clears the override, falling back to the model's server default.
-    static func setEffort(_ effort: ChatGPTReasoningEffort?, for modelID: String) {
+    static func setEffort(_ effort: AIReasoningEffort?, for modelID: String) {
         if let effort {
             UserDefaults.standard.set(effort.rawValue, forKey: keyPrefix + modelID)
         } else {
@@ -99,7 +61,7 @@ enum ChatGPTReasoningSettings {
     }
 
     /// The ladder the model accepts, from discovery when known.
-    static func ladder(for modelID: String) -> [ChatGPTReasoningEffort] {
+    static func ladder(for modelID: String) -> [AIReasoningEffort] {
         if let model = ChatGPTModelStore.shared.model(id: modelID), !model.supportedEfforts.isEmpty {
             return model.supportedEfforts
         }
@@ -107,14 +69,14 @@ enum ChatGPTReasoningSettings {
     }
 
     /// The model's server-reported default, else medium.
-    static func defaultEffort(for modelID: String) -> ChatGPTReasoningEffort {
+    static func defaultEffort(for modelID: String) -> AIReasoningEffort {
         ChatGPTModelStore.shared.model(id: modelID)?.defaultEffort ?? .medium
     }
 
     /// What actually goes on the wire: override or default, clamped to the ladder.
-    static func effectiveEffort(for modelID: String) -> ChatGPTReasoningEffort {
+    static func effectiveEffort(for modelID: String) -> AIReasoningEffort {
         let requested = storedEffort(for: modelID) ?? defaultEffort(for: modelID)
-        return ChatGPTReasoningEffort.clampDown(requested, to: ladder(for: modelID))
+        return AIReasoningEffort.clampDown(requested, to: ladder(for: modelID))
     }
 }
 #endif

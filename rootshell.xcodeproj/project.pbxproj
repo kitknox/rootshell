@@ -151,7 +151,13 @@
 		47AC7E57000000000000D2A1 /* YubiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4747A10A2F2ADF800080DE63 /* YubiKit */; };
 		47AC7E57000000000000DA01 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */; };
 		47AC7E57000000000000DC01 /* rootshell/Features/Dictation/Core/DictationFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */; };
+		47AC7E57000000000000DE20 /* rootshell/Features/AgentAttention/AgentInFront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */; };
 		47AC7E57000000000000DC03 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */; };
+		47AC7E57000000000000DE01 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE02 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift */; };
+		47AC7E57000000000000DE03 /* rootshell/Core/Security/TerminalSecretRedactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE04 /* rootshell/Core/Security/TerminalSecretRedactor.swift */; };
+		47AC7E57000000000000DE05 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE06 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift */; };
+		47AC7E57000000000000DE10 /* rootshell/Features/Dictation/Core/DictationTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */; };
+		47AC7E57000000000000DE12 /* rootshell/Features/Dictation/Core/DictationDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */; };
 		47AC7E57000000000000E6A1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */; };
 		47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */; };
 		47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */; };
@@ -817,7 +823,13 @@
 		47AC7E57000000000000D1B5 /* rootshell/Features/SSH/Session/SSHBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Session/SSHBanner.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Transfer/Attachments/PasteAttachment.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationFormatter.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/AgentAttention/AgentInFront.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationVocabulary.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE02 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE04 /* rootshell/Core/Security/TerminalSecretRedactor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Security/TerminalSecretRedactor.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE06 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationTarget.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationDelivery.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/ProxyJumpSpec.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHHostResolution.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHConfigParser.swift; sourceTree = SOURCE_ROOT; };
@@ -1633,6 +1645,12 @@
 				47AC7E570000000000000010 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift */,
 				47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */,
 				47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */,
+				47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */,
+				47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */,
+				47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */,
+				47AC7E57000000000000DE06 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift */,
+				47AC7E57000000000000DE04 /* rootshell/Core/Security/TerminalSecretRedactor.swift */,
+				47AC7E57000000000000DE02 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift */,
 				47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */,
 				47AC7E57000000000000CB04 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift */,
 				47AC7E57000000000000CE92 /* rootshell/UI/Terminal/PaneCursorTransition.swift */,
@@ -2867,6 +2885,12 @@
 				47AC7E570000000000000001 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift in Sources */,
 				47AC7E57000000000000DA01 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift in Sources */,
 				47AC7E57000000000000DC01 /* rootshell/Features/Dictation/Core/DictationFormatter.swift in Sources */,
+				47AC7E57000000000000DE20 /* rootshell/Features/AgentAttention/AgentInFront.swift in Sources */,
+				47AC7E57000000000000DE12 /* rootshell/Features/Dictation/Core/DictationDelivery.swift in Sources */,
+				47AC7E57000000000000DE10 /* rootshell/Features/Dictation/Core/DictationTarget.swift in Sources */,
+				47AC7E57000000000000DE05 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift in Sources */,
+				47AC7E57000000000000DE03 /* rootshell/Core/Security/TerminalSecretRedactor.swift in Sources */,
+				47AC7E57000000000000DE01 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift in Sources */,
 				47AC7E57000000000000DC03 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift in Sources */,
 				47AC7E57000000000000CB03 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift in Sources */,
 				47AC7E57000000000000CE91 /* rootshell/UI/Terminal/PaneCursorTransition.swift in Sources */,

@@ -30,6 +30,7 @@ struct DictationSettingsView: View {
                 modelSection
                 commitSection
                 formattingSection
+                cleanupSection
                 agentSection
                 commandsSection
                 vocabularySection
@@ -158,6 +159,14 @@ struct DictationSettingsView: View {
             SettingGroupHeader("Formatting", group: .dictation)
         } footer: {
             Text("In Command formatting say “dash”, “dot”, “slash”, “pipe”, “tilde”, “quote”, “dollar home” or “and and” for shell symbols.")
+        }
+    }
+
+    private var cleanupSection: some View {
+        Section {
+            DictationCleanupLink(title: "AI Cleanup")
+        } footer: {
+            Text("Let an AI model fix misheard words, punctuation and false starts. Sends the text, never audio, to your AI provider.")
         }
     }
 

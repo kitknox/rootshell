@@ -87,6 +87,10 @@ protocol AIProvider: AnyObject {
     /// Currently selected model ID
     var selectedModelID: String { get set }
 
+    /// Reasoning level for this instance's requests; nil keeps the provider's usual behavior.
+    /// Must be on the model's ladder.
+    var reasoningEffort: AIReasoningEffort? { get set }
+
     /// Send a message to the AI and get a response
     /// - Parameters:
     ///   - messages: Conversation history
