@@ -26,18 +26,22 @@ protocol ServerGateway: AnyObject {
     var isPresentingGatewayDialog: Bool { get }
     var gatewaySelection: String? { get set }
     var gatewayNavigatedByKey: Bool { get set }
+    /// The status page that shows the prompts: the one they came from.
+    var promptPageID: UUID? { get }
     var gatewayRowIDs: [String] { get }
-    var visibleGatewayRows: Set<String> { get set }
     func performGatewayAction(_ key: String) -> Bool
 }
 
 extension ServerGateway {
-    /// Brings the status tab forward: the server's sessions, and Disconnect.
+    /// Brings a status tab forward: the server's sessions, and Disconnect. A
+    /// Rex connection has one in each window that asks.
     func showStatusTab() {
         guard !didEnd, let tabsModel, let gatewayTabID else { return }
+        if (self as? RexController)?.showStatusCopy() == true { return }
         revealGatewayTab()
         tabsModel.selectedTabID = gatewayTabID
         tabsModel.pendingScrollToTabID = gatewayTabID
+        TabPlacement.activateWindow(hostWindowId)
         if let tab = tabsModel.tab(withID: gatewayTabID), tab.splitTree.count > 1,
            tab.focusedPane?.uuid != gatewayUUID, tab.splitTree.contains(where: { $0.uuid == gatewayUUID }) {
             NotificationCenter.default.post(name: .navigateToTerminal, object: nil,
@@ -77,10 +81,12 @@ extension TabModel {
         return TabsModel.herdrCoreOwnerID(for: self).flatMap(HerdrCoreController.controller(forGateway:))
     }
 
-    /// Herdr's document is read-only. A local permutation would be lost on
-    /// the next update and would disagree with the sidebar in the meantime.
-    func allowsLocalReorder(inProject: Bool) -> Bool {
-        inProject || !isHerdrCoreWindow || HerdrCoreController.controller(forTab: self)?.outline.spaces.isEmpty != false
+    /// Herdr's document is read-only, so its tabs move among other tabs but
+    /// never past each other.
+    func allowsLocalReorder(past target: TabModel?, inProject: Bool) -> Bool {
+        guard !inProject, isHerdrCoreWindow, let controller = HerdrCoreController.controller(forTab: self),
+              !controller.outline.spaces.isEmpty else { return true }
+        return target.map { !($0.isHerdrCoreWindow && $0.owningGatewayTerminalUUID == owningGatewayTerminalUUID) } ?? true
     }
 }
 

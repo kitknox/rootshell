@@ -818,13 +818,8 @@ extension MainView {
     /// Commit a completed user reorder to its owning multiplexer. Project
     /// arrangements are local; server reconciliation never calls this.
     func commitTabReorder(draggedID: UUID) {
-        guard !tabsModel.isProjectGroupingActive,
-              let draggedTab = terminals.first(where: { $0.id == draggedID }) else { return }
-        TmuxController.syncWindowOrderAfterUserMove(of: draggedTab, in: terminals)
-        HerdrController.syncTabOrderAfterUserMove(of: draggedTab, in: tabsModel)
-        if draggedTab.isRexWindow {
-            RexController.controller(forTab: draggedTab)?.syncWindowOrderAfterUserMove(of: draggedTab)
-        }
+        guard let draggedTab = tabsModel.tab(withID: draggedID) else { return }
+        TabPlacement.commitOrder(of: [draggedTab], in: tabsModel)
     }
 }
 

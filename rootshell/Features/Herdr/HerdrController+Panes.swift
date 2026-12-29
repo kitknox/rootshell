@@ -91,30 +91,23 @@ extension HerdrController {
 
     func isVisible(terminalId: String) -> Bool {
         guard let view = paneViews[terminalId], let tabID = view.containingTabID else { return false }
-        return tabsModel.selectedTabID == tabID
+        return tabs.values.contains { $0.id == tabID && $0.isSelectedInWindow }
     }
 
-    /// Queues every started pane for (re)attach, the selected tab's first.
-    func queueAttaches(priorityTab: UUID?) {
+    /// Queues every started pane for (re)attach, the visible tabs' first.
+    func queueAttaches() {
         if mode == .legacy {
             legacyReconcileAttaches()
             return
         }
         guard channel != nil else { return }
-        let ordered = paneSessions.keys.sorted { lhs, rhs in
-            let lhsVisible = paneViews[lhs]?.containingTabID == priorityTab
-            let rhsVisible = paneViews[rhs]?.containingTabID == priorityTab
-            if lhsVisible != rhsVisible { return lhsVisible }
-            return lhs < rhs
-        }
-        for terminalId in ordered where attachIds[terminalId] == nil && attachesInFlight[terminalId] == nil && !attachQueue.contains(terminalId) {
+        let shown = Set(paneSessions.keys.filter(isVisible))
+        for terminalId in paneSessions.keys where attachIds[terminalId] == nil && attachesInFlight[terminalId] == nil && !attachQueue.contains(terminalId) {
             attachQueue.append(terminalId)
         }
         // Selection can change while background work is already queued.
         attachQueue.sort { lhs, rhs in
-            let lhsVisible = paneViews[lhs]?.containingTabID == priorityTab
-            let rhsVisible = paneViews[rhs]?.containingTabID == priorityTab
-            if lhsVisible != rhsVisible { return lhsVisible }
+            if shown.contains(lhs) != shown.contains(rhs) { return shown.contains(lhs) }
             return lhs < rhs
         }
         pumpAttachQueue()
@@ -496,7 +489,7 @@ extension HerdrController {
         if capabilities.supportsSharedViewing { return true }
         #endif
         return hasProcessedInitialFocus && windowIsActive
-            && (claiming || tab.id == tabsModel.selectedTabID)
+            && (claiming || tab.isSelectedInWindow)
     }
 
     func scheduleGeometryPush(from view: Ghostty.TerminalView) {
@@ -792,11 +785,9 @@ extension HerdrController {
     /// The selected tab changed: size it and make sure its panes are attached.
     func selectedTabDidChange() {
         reconcileActivation()
-        if let tab = tabs.values.first(where: { $0.id == tabsModel.selectedTabID }) {
-            showPanesIfSelected(in: tab)
-        }
+        for tab in tabs.values { showPanesIfSelected(in: tab) }
         pushGeometryForHostedTabs()
-        queueAttaches(priorityTab: tabsModel.selectedTabID)
+        queueAttaches()
         requestSnapshotsForReadyPanes()
     }
 }

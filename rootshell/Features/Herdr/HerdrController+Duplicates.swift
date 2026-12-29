@@ -91,8 +91,7 @@ extension HerdrController {
         }
         let target = tabID ?? focusedPaneId.flatMap { paneInfos[$0]?.tab_id }
         if let tab = target.flatMap({ tabs[$0] }) ?? firstVisibleWindowTab {
-            tabsModel.selectedTabID = tab.id
-            tabsModel.pendingScrollToTabID = tab.id
+            tab.selectInWindow()
             showPanesIfSelected(in: tab)
             if !tab.hasFocusedLocalPane, let view = tab.focusedTerminal ?? tab.splitTree.shownTerminalLeaves.first {
                 focusPane(view, in: tab)

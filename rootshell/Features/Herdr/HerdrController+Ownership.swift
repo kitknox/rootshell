@@ -36,7 +36,7 @@ extension HerdrController {
     /// state and key window are what separate "frontmost" from "just open".
     var windowIsActive: Bool {
         guard !Ghostty.isAppBackgroundedAtomic,
-              let tab = tabs.values.first(where: { $0.id == tabsModel.selectedTabID }),
+              let tab = frontTab,
               let window = tab.focusedTerminal?.window ?? tab.splitTree.terminalLeaves.first?.window else { return false }
         return window.isKeyWindow && window.windowScene?.activationState == .foregroundActive
     }
@@ -50,7 +50,7 @@ extension HerdrController {
     /// foreground/reconnect edge creates intent. Remote layouts cannot renew it.
     func reconcileActivation() {
         guard !didEnd, mode == .raw, isActive, hasProcessedInitialFocus, capabilities.supportsSharedViewing else { return }
-        guard let tab = tabs.values.first(where: { $0.id == tabsModel.selectedTabID }) else {
+        guard let tab = frontTab else {
             activation.select(nil, panes: [])
             return
         }
@@ -73,7 +73,7 @@ extension HerdrController {
     /// at the live bottom. Claims nothing: we already have the tab.
     func expectReturnToLive(tabId: String) {
         guard !didEnd, mode == .raw, isActive, capabilities.supportsSharedViewing, windowIsActive,
-              let tab = tabs[tabId], tab.id == tabsModel.selectedTabID else { return }
+              let tab = tabs[tabId], tab.isSelectedInWindow else { return }
         let visibleTree = SplitTree<SplitPaneView>(root: tab.splitTree.zoomed ?? tab.splitTree.root, zoomed: nil)
         let visiblePanes = visibleTree.terminalLeaves.filter { $0.isHerdrPane }
         let terminalIDs = Set(visiblePanes.compactMap { $0.herdrPaneBinding?.terminalId })
@@ -106,7 +106,7 @@ extension HerdrController {
     func reconcileReturnToLive() {
         guard !didEnd, isActive, capabilities.supportsSharedViewing, windowIsActive,
               !activation.needsClaim, let tabID = activation.tabID,
-              tabs[tabID]?.id == tabsModel.selectedTabID,
+              tabs[tabID]?.isSelectedInWindow == true,
               !layoutReleases.values.contains(where: { $0.tabId == tabID }) else { return }
         for terminalID in activation.pendingPanes {
             guard let session = paneSessions[terminalID], let attachID = session.attachId,
@@ -347,7 +347,7 @@ extension HerdrController {
     func takeControlOfSession() -> Bool {
         guard !didEnd, mode == .raw, channel != nil, !tabs.isEmpty else { return false }
         Self.logger.info("herdr take control of session: \(self.tabs.count) tabs")
-        let selectedTabId = tabs.first { $0.value.id == tabsModel.selectedTabID }?.key
+        let selectedTabId = frontTab?.herdrTabId
         let ordered = (selectedTabId.map { [$0] } ?? []) + tabs.keys.filter { $0 != selectedTabId }
         for tabId in ordered {
             requestTakeControl(tabId: tabId)

@@ -340,7 +340,6 @@ struct TabBar: View {
     /// per-tab roam/session walk does not run during normal ForEach rendering.
     let canTransferToNearby: (TabModel) -> Bool
     let onTransferToNearby: (TabModel) -> Void
-    let onMoveTabToNewWindow: (TabModel) -> Void
     let onMoveTabsToNewWindow: ([UUID]) -> Void
     /// Create a new tmux window in this tab's gateway/session. Only shown on
     /// tmux control-mode window tabs (`tab.isTmuxWindow`), never the gateway.
@@ -585,12 +584,7 @@ struct TabBar: View {
                 Label("Transfer to Nearby Device", systemImage: "ipad.and.arrow.forward")
             }
         }
-        // The gateway tab offers the whole-gateway move (gateway + windows);
-        // ordinary and individual window tabs keep the single-tab move.
-        if !tab.isTmuxGateway {
-            moveToWindowItems(for: tab)
-        }
-        moveGroupToWindowItems(for: tab)
+        PlacementMenuItems(tab: tab, tabsModel: tabsModel, windowId: windowId, onMoveToNewWindow: onMoveTabsToNewWindow)
         if tabsModel.isGroupedModeEnabled,
            tabsModel.tabGroupOverrides[tab.id] != nil {
             Button {
@@ -603,14 +597,14 @@ struct TabBar: View {
         // Move targets are rendered-tab neighbors translated back to raw
         // indices, so grouped mode reorders within the active navigation set
         // and hidden tmux windows are skipped. (id=tmux-hidden-windows)
-        if let moveLeftTarget, tab.allowsLocalReorder(inProject: tabsModel.isProjectGroupingActive) {
+        if let moveLeftTarget, canMove(tab, past: moveLeftTarget) {
             Button {
                 onMoveTab(index, moveLeftTarget)
             } label: {
                 Label("Move Left", systemImage: "arrow.left")
             }
         }
-        if let moveRightTarget, tab.allowsLocalReorder(inProject: tabsModel.isProjectGroupingActive) {
+        if let moveRightTarget, canMove(tab, past: moveRightTarget) {
             Button {
                 onMoveTab(index, moveRightTarget)
             } label: {
@@ -658,80 +652,9 @@ struct TabBar: View {
         }
     }
 
-    @ViewBuilder
-    private func moveToWindowItems(for tab: TabModel) -> some View {
-        if TabTransferCoordinator.canOfferWindowTransfers,
-           TabTransferCoordinator.shared.canTransfer(tab) {
-            let targets = TerminalWindowRegistry.targets(excluding: windowId)
-            Menu {
-                ForEach(targets) { target in
-                    Button {
-                        _ = TabTransferCoordinator.shared.move(
-                            tabID: tab.id,
-                            from: windowId,
-                            to: target.id,
-                            isDestinationWindowFocused: false
-                        )
-                    } label: {
-                        Label("\(target.title) (\(target.tabCount))", systemImage: "macwindow")
-                    }
-                }
-                if !targets.isEmpty {
-                    Divider()
-                }
-                Button {
-                    onMoveTabToNewWindow(tab)
-                } label: {
-                    Label("New Window", systemImage: "plus.rectangle.on.rectangle")
-                }
-            } label: {
-                Label("Move to Window", systemImage: "arrowshape.turn.up.right")
-            }
-        }
-    }
-
-    /// Whole-gateway "Move to Window" for the gateway tab in the top bar: moves
-    /// the gateway tab plus all its window tabs as one unit. Members come from
-    /// `availableGroups`, so children overridden into a different group are
-    /// excluded automatically.
-    @ViewBuilder
-    private func moveGroupToWindowItems(for tab: TabModel) -> some View {
-        if tab.isTmuxGateway,
-           TabTransferCoordinator.canOfferWindowTransfers,
-           let ownerID = TmuxTabBadgeResolver.ownerID(for: tab) ?? tab.owningGatewayTerminalUUID {
-            // Whole tmux family by owner id (not availableGroups, which drops
-            // children overridden into another group) so the gateway + all its
-            // windows travel together and adoption stays coherent once the
-            // controller's baseWindowId moves.
-            let tabIDs = tabsModel.tmuxFamilyTabIDs(ownerID: ownerID)
-            if TabTransferCoordinator.shared.canTransferEntireBatch(tabIDs, in: windowId) {
-                let targets = TerminalWindowRegistry.targets(excluding: windowId)
-                Menu {
-                    ForEach(targets) { target in
-                        Button {
-                            _ = TabTransferCoordinator.shared.moveTabs(
-                                tabIDs,
-                                from: windowId,
-                                to: target.id,
-                                isDestinationWindowFocused: false
-                            )
-                        } label: {
-                            Label("\(target.title) (\(target.tabCount))", systemImage: "macwindow")
-                        }
-                    }
-                    if !targets.isEmpty {
-                        Divider()
-                    }
-                    Button {
-                        onMoveTabsToNewWindow(tabIDs)
-                    } label: {
-                        Label("New Window", systemImage: "plus.rectangle.on.rectangle")
-                    }
-                } label: {
-                    Label("Move Gateway to Window", systemImage: "arrowshape.turn.up.right")
-                }
-            }
-        }
+    private func canMove(_ tab: TabModel, past index: Int) -> Bool {
+        tabsModel.tabs.indices.contains(index)
+            && tab.allowsLocalReorder(past: tabsModel.tabs[index], inProject: tabsModel.isProjectGroupingActive)
     }
 
     /// Everything a wrapped tab and its menu capture by value.

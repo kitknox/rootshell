@@ -2142,10 +2142,14 @@ extension Ghostty {
             cleanup(reason: .userClose)
         }
 
-        /// Re-home the banners' child view controllers under the destination
-        /// window's controller before the split tree inserts this pane.
+        /// Re-home the child view controllers of the banners and the gateway
+        /// page under the destination window's controller before the split tree
+        /// inserts this pane.
         override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
             enclosingTerminalScrollView?.refreshBannerParentViewControllers(parentViewController)
+            guard let gatewayHost else { return true }
+            guard let parentViewController else { return false }
+            gatewayHost.rehome(under: parentViewController)
             return true
         }
 

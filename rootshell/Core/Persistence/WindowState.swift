@@ -49,6 +49,9 @@ nonisolated struct SerializableTab: Codable, Identifiable, Equatable, Sendable {
     /// (id=tmux-hidden-windows)
     let isHiddenTmuxWindow: Bool?
 
+    /// The server window's saved identity, for a tmux-window placeholder.
+    var placementKey: RemoteTabKey?
+
     /// Creates a new serializable tab
     init(
         id: UUID,
@@ -59,7 +62,8 @@ nonisolated struct SerializableTab: Codable, Identifiable, Equatable, Sendable {
         tmuxWindowId: Int? = nil,
         owningGatewayTerminalUUID: UUID? = nil,
         tmuxFontSizeOverride: Double? = nil,
-        isHiddenTmuxWindow: Bool? = nil
+        isHiddenTmuxWindow: Bool? = nil,
+        placementKey: RemoteTabKey? = nil
     ) {
         self.id = id
         self.title = title
@@ -70,6 +74,7 @@ nonisolated struct SerializableTab: Codable, Identifiable, Equatable, Sendable {
         self.owningGatewayTerminalUUID = owningGatewayTerminalUUID
         self.tmuxFontSizeOverride = tmuxFontSizeOverride
         self.isHiddenTmuxWindow = isHiddenTmuxWindow
+        self.placementKey = placementKey
     }
 
     /// Number of terminals in this tab
@@ -131,6 +136,9 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
     /// Rex connections open in this window. Optional for older saved state.
     var rexConnections: [SerializableRexConnection]?
 
+    /// Tab order, with the places of tabs whose servers rebuild them.
+    var layout: TabLayout?
+
     /// Window-level theme override (if any)
     var themeOverride: String?
 
@@ -190,7 +198,8 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         frameOriginY: Double? = nil,
         frameWidth: Double? = nil,
         frameHeight: Double? = nil,
-        rexConnections: [SerializableRexConnection]? = nil
+        rexConnections: [SerializableRexConnection]? = nil,
+        layout: TabLayout? = nil
     ) {
         self.id = id
         self.tabs = tabs
@@ -198,6 +207,7 @@ nonisolated struct SerializableWindow: Codable, Identifiable, Equatable, Sendabl
         self.herdrSelection = herdrSelection
         self.herdrCoreSelection = herdrCoreSelection
         self.rexConnections = rexConnections
+        self.layout = layout
         self.themeOverride = themeOverride
         self.tabThemeOverrides = tabThemeOverrides
         self.dockedTabSidebarVisible = dockedTabSidebarVisible
@@ -241,11 +251,15 @@ nonisolated struct AppWindowState: Codable, Equatable, Sendable {
     /// All window states
     var windows: [SerializableWindow]
 
+    /// Windows that closed when their server detached.
+    var parkedWindows: [ParkedWindow]?
+
     /// Creates a new app window state
-    init(windows: [SerializableWindow]) {
+    init(windows: [SerializableWindow], parkedWindows: [ParkedWindow] = []) {
         self.version = Self.currentVersion
         self.savedAt = Date()
         self.windows = windows
+        self.parkedWindows = parkedWindows.isEmpty ? nil : parkedWindows
     }
 
     /// Total number of tabs across all windows

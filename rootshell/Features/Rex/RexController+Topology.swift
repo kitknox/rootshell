@@ -26,11 +26,11 @@ extension RexController {
 
         var liveWindows: Set<String> = []
         var liveBlocks: Set<String> = []
-        var previous: TabModel?
+        var preceding: [TabModel] = []
         for window in view.windows {
             liveWindows.insert(window.windowId)
-            let tab = ensureTab(for: window, in: view, after: previous)
-            previous = tab
+            let tab = ensureTab(for: window, in: view, after: preceding)
+            preceding.append(tab)
             for block in window.blocks where block.isTerminal || (!block.isAvailable && paneViews[block.blockId] != nil) {
                 liveBlocks.insert(block.blockId)
                 ensurePane(for: block, in: tab, sessionID: view.sessionId)
@@ -39,41 +39,53 @@ extension RexController {
             }
             applyLayout(of: window, to: tab, revision: view.revision)
         }
+        sessionWindowIds[view.sessionId] = nil
         prune(sessionID: view.sessionId, windows: liveWindows, blocks: liveBlocks)
-        orderTabs(of: view)
+        TabPlacement.arrange(view.windows.compactMap { tabs[$0.windowId] })
 
         let selectionIsGateways = tabsModel.selectedTabID == nil || tabsModel.selectedTabID == gatewayTabID
         if restoreSelectedWindowID != nil {
             selectRestoredWindowIfReady()
-        } else if selectActive, first, let active = view.activeWindowId, let tab = tabs[active], selectionIsGateways {
+        } else if selectActive, first, selectionIsGateways {
             // The server's active window is followed only when the session
             // is first shown; after that the selection is this window's own.
-            tabsModel.selectedTabID = tab.id
-            tabsModel.pendingScrollToTabID = tab.id
+            let here = view.windows.filter { tabs[$0.windowId]?.hostModel === tabsModel }.map(\.windowId)
+            let shown = view.activeWindowId.flatMap { here.contains($0) ? $0 : nil } ?? here.first
+            shown.flatMap { tabs[$0] }?.selectInWindow()
         }
-        if let pending = pendingSelection, let tab = tabs[pending] {
-            pendingSelection = nil
-            tabsModel.selectedTabID = tab.id
-            tabsModel.pendingScrollToTabID = tab.id
-        }
+        showPendingWindows()
         refreshGatewayGroup()
+    }
+
+    /// Shows the new windows whose tabs exist, each where it was asked for.
+    func showPendingWindows() {
+        for (id, pending) in pendingWindows {
+            guard let tab = tabs[id], tab.hostModel != nil else { continue }
+            pendingWindows[id] = nil
+            TabPlacement.bring(tab, to: pending.windowId, for: self)
+            tab.show()
+        }
+    }
+
+    /// The server's host names it, whichever route reached it.
+    private var placementServer: String {
+        "\(serverKind.rawValue):\(serverStatus?.hostId ?? sessionStoreKey)"
     }
 
     func selectRestoredWindowIfReady() {
         guard let target = restoreSelectedWindowID, let tab = tabs[target],
               let tabsModel, let gatewayTabID, tabsModel.selectedTabID == gatewayTabID,
               tabsModel.tab(withID: tab.id) === tab else { return }
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        tab.selectInWindow()
     }
 
     // MARK: - Tabs
 
-    /// A new tab goes after `previous`, the tab of the window before it in
+    /// A new tab goes after `preceding`, the tabs of the windows before it in
     /// the session, so it joins its session rather than trailing every tab.
-    private func ensureTab(for window: RexWindow, in view: RexSessionView, after previous: TabModel?) -> TabModel {
+    private func ensureTab(for window: RexWindow, in view: RexSessionView, after preceding: [TabModel]) -> TabModel {
         let label = window.hasDefaultLabel ? nil : window.label
-        if let existing = tabs[window.windowId], tabsModel?.tabs.contains(where: { $0 === existing }) == true {
+        if let existing = tabs[window.windowId], existing.hostModel != nil {
             existing.rexSessionId = view.sessionId
             existing.rexSessionLabel = view.label
             if existing.rexWindowLabel != label {
@@ -91,28 +103,11 @@ extension RexController {
         tab.rexWindowLabel = label
         if let label { tab.title = label }
         tabs[window.windowId] = tab
-        if let tabsModel {
-            if let previous, let index = tabsModel.tabs.firstIndex(where: { $0 === previous }) {
-                tabsModel.tabs.insert(tab, at: index + 1)
-            } else {
-                tabsModel.tabs.append(tab)
-            }
-        }
+        TabPlacement.insert(
+            tab, as: RemoteTabKey(server: placementServer, window: window.windowId), for: self,
+            requestedIn: pendingWindows[window.windowId]?.windowId ?? sessionWindowIds[view.sessionId],
+            after: preceding)
         return tab
-    }
-
-    /// Puts a session's tabs in the server's window order, in the places
-    /// those tabs already hold among the window's other tabs.
-    private func orderTabs(of view: RexSessionView) {
-        guard let tabsModel else { return }
-        let wanted = view.windows.compactMap { tabs[$0.windowId] }
-        let wantedIDs = Set(wanted.map(\.id))
-        let slots = tabsModel.tabs.indices.filter { wantedIDs.contains(tabsModel.tabs[$0].id) }
-        guard slots.count == wanted.count,
-              zip(slots, wanted).contains(where: { tabsModel.tabs[$0] !== $1 }) else { return }
-        var reordered = tabsModel.tabs
-        for (slot, tab) in zip(slots, wanted) { reordered[slot] = tab }
-        tabsModel.tabs = reordered
     }
 
     // MARK: - Panes
@@ -123,25 +118,28 @@ extension RexController {
         if let existing = paneViews[block.blockId] {
             existing.rexPaneLabel = block.paneLabel
             if existing.containingTabID != tab.id { existing.containingTabID = tab.id }
+            if existing.windowId != tab.windowId {
+                existing.retargetWindow(to: tab.windowId)
+                existing.setOverlayOwnsKeyboard(tab.hostModel?.overlayOwnsKeyboard == true)
+            }
             if existing.rexPaneBinding != binding {
                 existing.rexPaneBinding = binding
                 reattachTransferredPane(binding)
             }
             return
         }
-        guard let ghosttyApp, let tabsModel else { return }
-        let view = Ghostty.TerminalView(app, ghosttyApp: ghosttyApp, connectionConfig: .local(), windowId: hostWindowId)
-        view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
+        guard let ghosttyApp, let model = tab.hostModel else { return }
+        let view = Ghostty.TerminalView(app, ghosttyApp: ghosttyApp, connectionConfig: .local(), windowId: tab.windowId)
+        view.setOverlayOwnsKeyboard(model.overlayOwnsKeyboard)
         view.rexPaneBinding = binding
         view.rexPaneLabel = block.paneLabel
         view.fontSizeOverride = restoredFontSizes.removeValue(forKey: block.blockId)
         view.containingTabID = tab.id
-        view.setOcclusion(tabsModel.selectedTabID == tab.id)
+        view.setOcclusion(tab.isSelectedInWindow)
         paneViews[block.blockId] = view
     }
 
     private func applyLayout(of window: RexWindow, to tab: TabModel, revision: Int) {
-        guard let tabsModel else { return }
         // A window that survived a merge can accept local panes again.
         tab.paneMove.awaitingMergeLayout = false
         let root = window.tiledLayer?.layout.flatMap { buildNode($0) }
@@ -163,7 +161,7 @@ extension RexController {
             || tab.splitTree.minimized != tree.minimized {
             tab.splitTree = tree
         }
-        if tabsModel.selectedTabID == tab.id, !Ghostty.isAppBackgroundedAtomic {
+        if tab.isSelectedInWindow, !Ghostty.isAppBackgroundedAtomic {
             for view in tab.splitTree.terminalLeaves { view.setOcclusion(true) }
         }
         applyFocus(of: window, to: tab, revision: revision, structureChanged: structureChanged)
@@ -180,7 +178,6 @@ extension RexController {
     /// The server's focused pane is the tab's, whoever moved it, unless the
     /// user has moved on since. Which tab is selected stays this device's own.
     private func applyFocus(of window: RexWindow, to tab: TabModel, revision: Int, structureChanged: Bool) {
-        guard let tabsModel else { return }
         let tree = tab.splitTree
         let requested = takeRequestedFocus(in: window, tree: tree)
         let serverFocus = window.focusedBlockId.flatMap { paneViews[$0] }.flatMap { tree.contains($0) ? $0 : nil }
@@ -200,7 +197,7 @@ extension RexController {
             // already received focus earlier in this same server view.
             if let stale = tab.focusedPane, !tree.contains(stale) {
                 tab.focusedPane = nil
-                if stale.containingTabID == tab.id || tabsModel.selectedTabID == tab.id {
+                if stale.containingTabID == tab.id || tab.isSelectedInWindow {
                     stale.isLogicallyFocused = false
                     stale.asTerminal?.shouldBecomeFirstResponderWhenReady = false
                     stale.focusDidChange(false)
@@ -208,7 +205,7 @@ extension RexController {
             }
             return
         }
-        if tab.focusedPane !== view || (structureChanged && tabsModel.selectedTabID == tab.id) {
+        if tab.focusedPane !== view || (structureChanged && tab.isSelectedInWindow) {
             focusPane(view, in: tab)
         }
     }
@@ -282,10 +279,10 @@ extension RexController {
     /// Makes `view` the tab's focused pane, and the first responder when the
     /// tab is the one showing.
     func focusPane(_ view: Ghostty.TerminalView, in tab: TabModel) {
-        guard let tabsModel else { return }
+        guard let model = tab.hostModel else { return }
         let previous = tab.focusedTerminal
         tab.focusedTerminal = view
-        guard tabsModel.selectedTabID == tab.id else {
+        guard model.selectedTabID == tab.id else {
             for pane in [previous, view].compactMap({ $0 }) where pane.containingTabID == tab.id {
                 pane.isLogicallyFocused = false
                 pane.shouldBecomeFirstResponderWhenReady = false
@@ -293,12 +290,13 @@ extension RexController {
             }
             return
         }
-        for other in paneViews.values where other !== view {
+        // Each window keeps its own focused pane.
+        for other in paneViews.values where other !== view && other.windowId == view.windowId {
             other.isLogicallyFocused = false
             other.shouldBecomeFirstResponderWhenReady = false
             other.clearStaleGhosttyFocus()
         }
-        view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
+        view.setOverlayOwnsKeyboard(model.overlayOwnsKeyboard)
         view.isLogicallyFocused = true
         view.shouldBecomeFirstResponderWhenReady = true
         let acquired = view.reassertFirstResponderIfFocused()
@@ -311,25 +309,24 @@ extension RexController {
     // MARK: - Removal
 
     private func prune(sessionID: String, windows: Set<String>, blocks: Set<String>) {
-        guard let tabsModel else { return }
         // The close effect draws a tab's last frame, so it starts while the
         // closing tab's panes still have their renderers.
         let staleTabs = tabs.filter { $0.value.rexSessionId == sessionID && !windows.contains($0.key) }
-        var mergedInto: UUID?
+        var mergedInto: [UUID: UUID] = [:]
         for tab in staleTabs.values {
             // A last-pane move retires the window, but its terminal is
             // already in the destination. Follow it only if this tab is
             // still selected when the server publishes the change.
             if let pane = tab.tiledTerminal, let id = pane.containingTabID, id != tab.id,
-               let destination = tabsModel.tab(withID: id), destination.splitTree.contains(pane) {
-                if tabsModel.selectedTabID == tab.id {
+               let destination = tabs.values.first(where: { $0.id == id }), destination.splitTree.contains(pane) {
+                if tab.isSelectedInWindow {
                     destination.focusedTerminal = pane
-                    mergedInto = id
+                    mergedInto[tab.id] = id
                 }
+                tab.closeMultiplexerLocalPanes()
             } else {
-                tab.playCloseEffect()
+                TabPlacement.playDeparture(of: tab)
             }
-            tab.closeMultiplexerLocalPanes()
         }
 
         let staleBlocks = paneViews.filter { blockID, view in
@@ -339,22 +336,16 @@ extension RexController {
 
         guard !staleTabs.isEmpty else { return }
         let removed = Set(staleTabs.values.map(\.id))
+        // Closed on the server, rather than out of sight after a detach.
+        if !didEnd, attachedSessionIDs.contains(sessionID) {
+            TabPlacement.forget(Set(staleTabs.values.compactMap(\.placementKey)))
+        }
         // Before the successor is picked, so the gateway can be it.
         if !hasOpenWindowTab(excluding: removed) { revealGatewayTab() }
-        let selected = tabsModel.selectedTabID
-        let successorID = mergedInto ?? tabsModel.selectionAfterRemovingTabs(removed)
-        tabsModel.tabs.removeAll { removed.contains($0.id) }
+        TabPlacement.remove(Array(staleTabs.values), of: self, followed: mergedInto)
         for windowID in staleTabs.keys {
             tabs.removeValue(forKey: windowID)
             focusGate.remove(.init(sessionID: sessionID, windowID: windowID))
-        }
-        if let selected, removed.contains(selected) {
-            let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
-            tabsModel.selectedTabID = visible.first(where: { $0.id == successorID })?.id
-                ?? visible.first(where: { $0.rexGatewayUUID == gatewayUUID && $0.isRexWindow })?.id
-                ?? gatewayTabID
-                ?? visible.first?.id
-            tabsModel.pendingScrollToTabID = tabsModel.selectedTabID
         }
     }
 
@@ -364,6 +355,7 @@ extension RexController {
         views.removeValue(forKey: sessionID)
         windowCounts.removeValue(forKey: sessionID)
         prune(sessionID: sessionID, windows: [], blocks: [])
+        TabPlacement.parkEmptiedWindows(of: self)
         refreshGatewayGroup()
     }
 
@@ -404,7 +396,7 @@ extension RexController {
             let next = tiled.flatMap { $0.0.findNeighbor(of: $0.1)?.leftmostLeaf() } ?? tab.splitTree.root?.leftmostLeaf()
             tab.splitTree = tab.splitTree.remove(leaf)
             if hadFocus { tab.focusedPane = next }
-            if let terminal = tab.focusedTerminal, tabsModel?.selectedTabID == tab.id {
+            if let terminal = tab.focusedTerminal, tab.isSelectedInWindow {
                 focusPane(terminal, in: tab)
             }
         }
@@ -439,15 +431,17 @@ extension RexController {
     /// Not `tabs`: a window closed here while disconnected stays in that
     /// until the server's next view.
     private func hasOpenWindowTab(excluding removed: Set<UUID> = []) -> Bool {
-        tabsModel?.tabs.contains {
-            $0.isRexWindow && $0.rexGatewayUUID == gatewayUUID && !removed.contains($0.id)
-        } ?? false
+        tabs.values.contains { $0.hostModel != nil && !removed.contains($0.id) }
     }
 
     /// Keeps the gateway tab out of the tab bar while the setting asks for
     /// it. `TabsModel` calls this when its tabs or their panes change.
     func updateGatewayTabVisibility() {
         let enabled = SettingsStore.shared.value(Settings.Multiplexer.rexAutoHideServerTab)
+        for copy in statusCopies {
+            let hides = enabled && !copy.isSelectedInWindow && openTabs.contains { $0.hostModel === copy.hostModel }
+            if copy.isHiddenTmuxWindow != hides { copy.isHiddenTmuxWindow = hides }
+        }
         guard let gateway = hideableGatewayTab, enabled || gateway.isHiddenTmuxWindow else { return }
         let tree = gateway.splitTree
         // A shell's other splits have no other way back into view.
@@ -465,7 +459,7 @@ extension RexController {
     }
 
     static func updateGatewayTabVisibility(in model: TabsModel) {
-        for controller in all where controller.tabsModel === model {
+        for controller in all where controller.statusTab(in: model) != nil {
             controller.updateGatewayTabVisibility()
         }
     }
@@ -478,10 +472,74 @@ extension RexController {
     }
 
     func selectFirstTab(of sessionID: String) {
-        guard let tabsModel, let view = views[sessionID] else { return }
+        guard let view = views[sessionID] else { return }
         let window = view.activeWindowId ?? view.windows.first?.windowId
-        guard let tab = window.flatMap({ tabs[$0] }) else { return }
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        window.flatMap { tabs[$0] }?.show()
+    }
+}
+
+// MARK: - Status tabs in other windows
+
+extension RexController {
+    var statusCopies: [TabModel] {
+        TerminalWindowRegistry.allTabsModels().flatMap(\.tabs)
+            .filter { $0.rexGatewayUUID == gatewayUUID && $0.isRexStatusCopy }
+    }
+
+    /// The status tab `model`'s window has, if any.
+    func statusTab(in model: TabsModel) -> TabModel? {
+        model === tabsModel ? gatewayTab : statusCopies.first { $0.hostModel === model }
+    }
+
+    /// Where what is opened from a status tab goes: the window in front while
+    /// it shows a copy, else home.
+    var askingWindowId: String {
+        guard let front = TabPlacement.frontWindow, let tab = front.model.selectedTab,
+              tab.isRexStatusCopy, tab.rexGatewayUUID == gatewayUUID else { return hostWindowId }
+        return front.windowId
+    }
+
+    /// Selects the status tab of the window in front, making one if it has
+    /// none. False at home, whose own tab does.
+    func showStatusCopy() -> Bool {
+        guard let front = TabPlacement.frontWindow, front.model !== tabsModel, front.windowId != "visor" else { return false }
+        let model = front.model
+        if let copy = statusTab(in: model) {
+            copy.isHiddenTmuxWindow = false
+            copy.selectInWindow()
+            return true
+        }
+        let pane = RexHostPaneView(endpoint: endpoint)
+        pane.setWindowActive(true)
+        pane.isLogicallyFocused = true
+        let tab = TabModel(paneView: pane, title: gatewayTab?.title ?? serverName, windowId: front.windowId)
+        pane.containingTabID = tab.id
+        tab.isRexGateway = true
+        tab.rexGatewayUUID = gatewayUUID
+        let first = model.tabs.firstIndex { $0.isRexWindow && $0.rexGatewayUUID == gatewayUUID }
+        let selected = model.selectedTab.flatMap { $0.rexGatewayUUID == gatewayUUID ? $0.rexSessionId : nil }
+        tab.rexGatewayGroupSessionID = selected ?? first.flatMap { model.tabs[$0].rexSessionId }
+        model.tabs.insert(tab, at: first ?? model.tabs.count)
+        TerminalWindowRegistry.rebindCallbacks(for: tab, in: front.windowId)
+        pane.onDisconnect = { [weak self] in self?.disconnect() }
+        tab.selectInWindow()
+        pane.bind(self)
+        return true
+    }
+
+    func dropCopies(where matches: (TabModel) -> Bool = { _ in true }) {
+        let copies = statusCopies.filter(matches)
+        guard !copies.isEmpty else { return }
+        TabPlacement.remove(copies, of: self)
+        for copy in copies { copy.splitTree.forEach { $0.prepareForClose() } }
+    }
+
+    /// A copy goes once `moved` took the last of its server's tabs out of the
+    /// window, so that the window can close.
+    static func dropStrandedCopies(in model: TabsModel, after moved: [TabModel]) {
+        for controller in all where moved.contains(where: { $0.rexGatewayUUID == controller.gatewayUUID })
+            && !controller.openTabs.contains(where: { $0.hostModel === model }) {
+            controller.dropCopies { $0.hostModel === model }
+        }
     }
 }

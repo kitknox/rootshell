@@ -29,6 +29,7 @@ struct HerdrCoreGatewayView: View {
             }
         }
         .herdrCoreTabDialogs(coordinator: controller.gatewayDialogs)
+        .environment(\.gatewayPageID, controller.gatewayUUID)
     }
 
     private var showsInstallCommand: Bool {
@@ -147,7 +148,7 @@ struct HerdrCoreGatewayView: View {
                         HerdrCoreTerminalRow(controller: controller, terminal: terminal,
                                              title: controller.title(of: terminal), depth: entry.depth,
                                              isOpen: controller.openAddresses.contains(entry.address))
-                            .gatewayRow(entry.address, controller: controller)
+                            .gatewayRow(entry.address)
                         if entry.id != entries.last?.id {
                             Divider().padding(.leading, dynamicTypeSize.isAccessibilitySize ? 16 : 64)
                         }

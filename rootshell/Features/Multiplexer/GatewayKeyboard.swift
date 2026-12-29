@@ -17,13 +17,21 @@ extension OverlayKeyEvent {
 extension ServerGateway {
     var showsGatewayKeys: Bool { KeyboardTracker.shared.isHardwareKeyboard || gatewayNavigatedByKey }
 
+    /// The status page in the window in front, else the one at home.
+    var page: (model: TabsModel, pane: SplitPaneView)? {
+        for model in [TabPlacement.frontWindow?.model, tabsModel].compactMap(\.self) {
+            if let pane = model.selectedTab?.focusedPane,
+               pane.uuid == gatewayUUID || (pane as? RexHostPaneView)?.controller === self { return (model, pane) }
+        }
+        return nil
+    }
+
     /// UIKit can keep the alert or sheet in the hierarchy throughout its
     /// dismissal. Recheck ownership on every attempt, including tab switches.
     func restoreGatewayFocus(attempt: Int = 0) {
         DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.05)) { [weak self] in
             guard let self, !self.didEnd, !self.isPresentingGatewayDialog,
-                  let model = self.tabsModel, !model.overlayOwnsKeyboard,
-                  let pane = model.selectedTab?.focusedPane, pane.uuid == self.gatewayUUID,
+                  let (model, pane) = self.page, !model.overlayOwnsKeyboard,
                   pane.asTerminal?.overlayOwnsKeyboard != true,
                   pane.isLogicallyFocused, let window = pane.window, !pane.isFirstResponder else { return }
             if window.isKeyWindow, window.rootViewController?.presentedViewController == nil,
@@ -35,7 +43,7 @@ extension ServerGateway {
     @discardableResult
     func handleGatewayKey(_ event: OverlayKeyEvent) -> Bool {
         guard event.modifiers.intersection([.command, .control, .alternate, .shift]).isEmpty,
-              tabsModel?.selectedTab?.focusedPane?.uuid == gatewayUUID,
+              page != nil,
               !isPresentingGatewayDialog, !didEnd else { return false }
         if event.isGatewayNavigation {
             guard isActive else { return false }
@@ -59,15 +67,33 @@ extension ServerGateway {
     }
 }
 
+/// The rows on screen in one status page. Another page scrolls on its own.
+@MainActor
+final class VisibleGatewayRows {
+    var ids: Set<String> = []
+}
+
+extension EnvironmentValues {
+    @Entry var visibleGatewayRows: VisibleGatewayRows?
+}
+
+private struct GatewayRowVisibility: ViewModifier {
+    let id: String
+    @Environment(\.visibleGatewayRows) private var rows
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollVisibilityChange(threshold: 0.99) { visible in
+                if visible { rows?.ids.insert(id) } else { rows?.ids.remove(id) }
+            }
+            // Removal during reconnect may not send a visibility change.
+            .onDisappear { rows?.ids.remove(id) }
+    }
+}
+
 extension View {
-    func gatewayRow(_ id: String, controller: any ServerGateway) -> some View {
-        onScrollVisibilityChange(threshold: 0.99) { visible in
-            if visible { controller.visibleGatewayRows.insert(id) }
-            else { controller.visibleGatewayRows.remove(id) }
-        }
-        // Removal during reconnect may not send a visibility change.
-        .onDisappear { controller.visibleGatewayRows.remove(id) }
-        .id(id)
+    func gatewayRow(_ id: String) -> some View {
+        modifier(GatewayRowVisibility(id: id)).id(id)
     }
 }
 

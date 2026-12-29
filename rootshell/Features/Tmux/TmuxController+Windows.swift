@@ -20,14 +20,15 @@ extension TmuxController {
     /// Create a window appended at the end of a session's window list.
     /// `{end}` + `-a` is strict append ("-t $N:+" would resolve relative to
     /// the session's current window and error on an occupied index). Always
-    /// `-d`: the app ignores tmux's remote focus anyway, and for THIS
-    /// gateway's attached session the armed new-window request makes the
-    /// reconcile-built tab open and get selected locally — the same flow as
-    /// the gateway "+" button.
+    /// `-d`: the app ignores tmux's remote focus anyway. In this gateway's
+    /// attached session the tab opens and is selected as for the "+" button.
     func createWindow(inSession sessionId: Int) async throws {
-        if sessionId == currentSessionId { noteNewWindowRequest() }
-        _ = try await sendCommandWithReply(
-            "new-window -d -a -t \"$\(sessionId):{end}\" -PF \"#{window_id}\"")
+        let command = "new-window -d -a -t \"$\(sessionId):{end}\""
+        if sessionId == currentSessionId {
+            try await openWindow(command, from: TabPlacement.frontWindow?.windowId)
+        } else {
+            _ = try await sendCommandWithReply(command)
+        }
         noteSessionsChanged()
     }
 

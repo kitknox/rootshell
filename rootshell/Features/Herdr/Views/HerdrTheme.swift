@@ -32,7 +32,7 @@ struct HerdrWorkspaceSheet: View {
     var body: some View {
         let controller = request.controller
         let theme = themedUIEnabled ? HerdrTheme.resolve(
-            tabID: controller.tabsModel.selectedTabID ?? controller.gatewayTabID,
+            tabID: controller.frontTab?.id ?? controller.gatewayTabID,
             windowID: controller.hostWindowId) : .none
         HerdrWorkspaceDashboardView(request: request)
             .themedSheet(themeColors: theme.themeColors, accentColor: theme.accentColor, colorScheme: theme.colorScheme)

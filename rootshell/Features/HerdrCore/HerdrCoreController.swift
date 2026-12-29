@@ -94,8 +94,8 @@ final class HerdrCoreController {
         set { selectedAddress = newValue }
     }
     var gatewayNavigatedByKey = false
-    @ObservationIgnored var visibleGatewayRows: Set<String> = []
     var confirmsDisconnect = false
+    var promptPageID: UUID? { gatewayUUID }
     let gatewayDialogs = HerdrCoreTabDialogCoordinator()
     var isPresentingGatewayDialog: Bool { confirmsDisconnect || gatewayDialogs.killRequest != nil }
     /// The connected core's permanent id.
@@ -151,6 +151,8 @@ final class HerdrCoreController {
         let argv: [String]?
         let cwd: String?
         let target: HerdrCoreLaunchTarget
+        /// The app window it was asked for in, when a tab there is its target.
+        let windowId: String?
         var retried = false
     }
     @ObservationIgnored private var pendingLaunches: [Launch] = []
@@ -234,22 +236,14 @@ final class HerdrCoreController {
         // Cleared first, so each view's teardown below finds no session to detach.
         for session in sessions.values { session.streamChannel = nil }
         sessions.removeAll()
-        if let tabsModel {
-            for tab in tabs.values {
-                tab.playCloseEffect()
-                tab.closeMultiplexerLocalPanes()
-            }
-            let removed = Set(tabs.values.map(\.id))
-            if let selected = tabsModel.selectedTabID, removed.contains(selected) {
-                tabsModel.selectedTabID = gatewayTabID
-            }
-            tabsModel.tabs.removeAll { removed.contains($0.id) }
-        }
+        for tab in tabs.values { TabPlacement.playDeparture(of: tab) }
+        TabPlacement.remove(openTabs, of: self, landsOnGateway: true)
         for view in views.values { view.cleanup(reason: .userClose) }
         tabs.removeAll()
         views.removeAll()
         openAddresses.removeAll()
         openIdentities.removeAll()
+        TabPlacement.projectionDidEnd(self)
         if let gatewayTabID, let tab = tabsModel?.tab(withID: gatewayTabID) {
             tab.isHerdrCoreGateway = false
         }
@@ -402,11 +396,14 @@ final class HerdrCoreController {
             readDocument(on: nil)
             readMachineDocuments()
             reattachOpenSessions()
+            reopenRememberedTerminals()
             if let tabsModel, case .core(let target) = tabsModel.pendingProjection,
                target.gatewayTerminalUUID == gatewayUUID {
                 if tabsModel.selectedTabID == gatewayTabID,
                    target.matches(core: hello.core.id, terminal: store.terminals[target.address]) {
-                    open(target.address)
+                    // Other windows keep their own selection.
+                    open(target.address, selecting: false)
+                    if let tab = tabs[target.address], tab.hostModel === tabsModel { tab.selectInWindow() }
                 }
                 tabsModel.finishProjectionRestore(owner: gatewayUUID)
             }
@@ -785,27 +782,9 @@ final class HerdrCoreController {
     /// Puts open tabs in Herdr's order, in the places they already hold.
     func orderTabs() {
         tabOrderDeferredForDrag = false
-        guard let tabsModel, !outline.spaces.isEmpty else { return }
-        let wanted = outline.addresses.compactMap { tabs[$0] }
-        let wantedIDs = Set(wanted.map(\.id))
-        let slots = tabsModel.tabs.indices.filter { wantedIDs.contains(tabsModel.tabs[$0].id) }
-        guard slots.count == wanted.count else { return }
-        let current = slots.map { tabsModel.tabs[$0] }
-        // Hover moves are local until drop.
-        guard !current.contains(where: {
-            TabTransferCoordinator.shared.isActiveDrag(sourceWindowId: hostWindowId, tabID: $0.id)
-        }) else {
-            tabOrderDeferredForDrag = true
-            return
-        }
-        if !current.elementsEqual(wanted, by: { $0 === $1 }) {
-            var reordered = tabsModel.tabs
-            for (slot, tab) in zip(slots, wanted) { reordered[slot] = tab }
-            tabsModel.tabs = reordered
-        }
-        // A remembered drag in the grouped tab bar must not mask Herdr's order,
-        // even when the backing array already follows it.
-        tabsModel.synchronizeGroupOrder(wanted.map(\.id), in: .herdrCore(ownerID: gatewayUUID))
+        guard !outline.spaces.isEmpty else { return }
+        tabOrderDeferredForDrag = TabPlacement.arrange(
+            outline.addresses.compactMap { tabs[$0] }, group: .herdrCore(ownerID: gatewayUUID), defersForDrag: true)
     }
 
     /// The name given to a terminal's tab in Herdr, else the program's own.
@@ -819,12 +798,15 @@ final class HerdrCoreController {
     /// Returns the tab, so a caller with its own selection path (the sidebar)
     /// can use it.
     @discardableResult
-    func open(_ address: String, expecting expected: HerdrCore.TerminalIdentity? = nil) -> UUID? {
+    func open(
+        _ address: String, expecting expected: HerdrCore.TerminalIdentity? = nil,
+        in windowId: String? = nil, selecting: Bool = true
+    ) -> UUID? {
         guard let tabsModel, let terminal = store.terminals[address],
               let target = identity(of: terminal), expected == nil || expected == target else { return nil }
-        if let tab = tabs[address], tabsModel.tabs.contains(where: { $0 === tab }) {
+        if let tab = tabs[address], tab.hostModel != nil {
             guard openIdentities[address] == target else { return nil }
-            tabsModel.selectedTabID = tab.id
+            if selecting { tab.show() }
             return tab.id
         }
         guard let ghosttyApp else { return nil }
@@ -843,27 +825,57 @@ final class HerdrCoreController {
         refreshProgram(address)
         openAddresses.insert(address)
         statusChanges.discard(address)
-        tabsModel.tabs.insert(tab, at: insertionIndex(in: tabsModel))
+        TabPlacement.insert(
+            tab, as: placementKey(of: terminal), for: self, requestedIn: windowId, after: [gatewayTab].compactMap { $0 } + tabsInPlace())
+        if view.windowId != tab.windowId {
+            view.retargetWindow(to: tab.windowId)
+            view.setOverlayOwnsKeyboard(tab.hostModel?.overlayOwnsKeyboard == true)
+        }
         // A newly listed terminal triggers ordering as part of the outline change.
         let previous = outline
         refreshRows()
         if outline == previous { orderTabs() }
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        if selecting { tab.show() }
         return tab.id
     }
 
-    /// After the gateway and the tabs this controller already opened.
-    private func insertionIndex(in model: TabsModel) -> Int {
-        let owned = Set(tabs.values.map(\.id)).union(gatewayTabID.map { [$0] } ?? [])
-        if let last = model.tabs.lastIndex(where: { owned.contains($0.id) }) {
-            return last + 1
+    /// This controller's other tabs, left to right in each window.
+    private func tabsInPlace() -> [TabModel] {
+        let ids = Set(tabs.values.map(\.id))
+        return hostModels(of: openTabs).flatMap(\.tabs).filter { ids.contains($0.id) }
+    }
+
+    /// The creation time tells a terminal from a later one at its address.
+    private func placementKey(of terminal: HerdrCore.Terminal) -> RemoteTabKey? {
+        guard let core = hello?.core.id, !core.isEmpty else { return nil }
+        return RemoteTabKey(server: "herdr-core:" + core, window: "\(terminal.created_ms) \(terminal.address)")
+    }
+
+    /// Opens again the terminals that were tabs when this core was last left.
+    /// Which ones are open is this device's own choice, so nothing on the
+    /// server says so.
+    private func reopenRememberedTerminals() {
+        guard let core = hello?.core.id else { return }
+        let remembered = TabPlacement.rememberedKeys(of: "herdr-core:" + core, for: self)
+        guard !remembered.isEmpty else { return }
+        for terminal in store.terminals.values.sorted(by: { $0.address < $1.address })
+        where terminal.isLive && tabs[terminal.address] == nil && placementKey(of: terminal).map(remembered.contains) == true {
+            open(terminal.address, selecting: false)
         }
-        return model.tabs.count
+    }
+
+    func gatewayDidMove(toWindow windowId: String, model: TabsModel) {
+        hostWindowId = windowId
+        weakTabsModel = model
     }
 
     /// A tab closed locally (its surface went away).
     func forget(_ address: String) {
+        // The user's choice, so it does not come back with the others.
+        if !didEnd, let tab = tabs[address], let key = tab.placementKey {
+            TabPlacement.forget([key])
+            tab.placementKey = nil
+        }
         tabs.removeValue(forKey: address)
         openIdentities.removeValue(forKey: address)
         views.removeValue(forKey: address)
@@ -1101,7 +1113,7 @@ final class HerdrCoreController {
     }
 
     static func selectedTabDidChange(in model: TabsModel) {
-        for controller in all where controller.weakTabsModel === model {
+        for controller in all where controller.isHosted(by: model) {
             controller.selectedTabDidChange()
         }
     }
@@ -1115,7 +1127,7 @@ final class HerdrCoreController {
               let tab = tabs[session.address] else { return }
         // Only the focused window may claim: two windows can show the same
         // terminal, and the core sizes it for whichever viewer gained focus last.
-        let focused = appActive && tabsModel?.selectedTabID == tab.id
+        let focused = appActive && tab.isSelectedInWindow
             && views[session.address]?.isInFocusedWindow == true
         if focused, let view = views[session.address] {
             let display = display(for: view)
@@ -1204,8 +1216,11 @@ final class HerdrCoreController {
     }
 
     @discardableResult
-    func newTerminal(argv: [String]? = nil, cwd: String? = nil, target: HerdrCoreLaunchTarget = .gateway) -> Bool {
-        submit(Launch(argv: argv, cwd: cwd, target: target))
+    func newTerminal(argv: [String]? = nil, cwd: String? = nil, target: HerdrCoreLaunchTarget = .gateway,
+                     from windowId: String? = nil) -> Bool {
+        var windowId = windowId
+        if windowId == nil, case .terminal(let source) = target { windowId = tabs[source.address]?.windowId }
+        return submit(Launch(argv: argv, cwd: cwd, target: target, windowId: windowId))
     }
 
     @discardableResult
@@ -1272,7 +1287,7 @@ final class HerdrCoreController {
                 if let gateway = self.gateway { params.display = self.display(for: gateway) }
                 let record = try await channel.request("terminal.run", params, as: HerdrCore.Terminal.self, timeout: .seconds(90))
                 guard self.channel === channel, self.isActive else { return }
-                try await self.openLaunched(record, route: target.route, on: channel)
+                try await self.openLaunched(record, for: launch, on: channel)
             } catch {
                 guard self.channel === channel else { return }
                 self.lastActionError = error.localizedDescription
@@ -1281,8 +1296,9 @@ final class HerdrCoreController {
         return true
     }
 
-    private func openLaunched(_ record: HerdrCore.Terminal, route: HerdrCore.MachineRoute?,
+    private func openLaunched(_ record: HerdrCore.Terminal, for launch: Launch,
                               on channel: HerdrCoreChannel) async throws {
+        let route = launch.target.route
         let changed = String(localized: "The new terminal could not be verified. Refresh the terminal list to find it.")
         guard let target = HerdrCore.TerminalIdentity(coreID: coreID, terminal: record, machineID: route?.id),
               target.route == route else {
@@ -1306,7 +1322,7 @@ final class HerdrCoreController {
             store.upsert(current)
             refreshRows()
         }
-        if open(target.address, expecting: target) == nil { lastActionError = changed }
+        if open(target.address, expecting: target, in: launch.windowId) == nil { lastActionError = changed }
     }
 
     func runTemplate(_ template: HerdrCore.TemplateInfo) {

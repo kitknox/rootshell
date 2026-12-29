@@ -4,6 +4,9 @@ import SwiftUI
 import UIKit
 
 extension Ghostty.TerminalView {
+    /// The multiplexer page over this terminal: one at most.
+    var gatewayHost: UIViewController? { herdrGatewayHost ?? herdrCoreGatewayHost ?? rexGatewayHost }
+
     var gatewayKeyboardController: (any ServerGateway)? {
         if rexGatewayHost != nil { return RexController.controller(forGateway: uuid) }
         if herdrCoreGatewayHost != nil { return herdrCoreController }

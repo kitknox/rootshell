@@ -16,18 +16,20 @@ extension HerdrController {
 
     /// Called only by completed user moves. Project/custom group orders are
     /// presentation preferences; native workspace order belongs to herdr.
-    static func syncTabOrderAfterUserMove(of tab: TabModel, in model: TabsModel) {
-        guard let controller = controller(forTab: tab),
-              controller.isActive, !controller.didEnd,
-              let tabID = tab.herdrTabId, let workspaceID = tab.herdrWorkspaceId,
-              controller.tabs[tabID] === tab,
-              let orderedIDs = model.herdrReorderTabIDs(for: tab) else { return }
-        let siblings = Set(orderedIDs)
-        let currentOrder = controller.projectedTabOrder().filter { siblings.contains($0) }
-        guard orderedIDs != currentOrder,
-              let move = HerdrTabOrder.Move(tabID: tabID, workspaceID: workspaceID, orderedIDs: orderedIDs)
-        else { return }
-        controller.enqueueTabReorder(move)
+    func commitOrder(of moved: [TabModel], in model: TabsModel) {
+        guard isActive, !didEnd else { return }
+        // From the right, each by tabs already in place, as in `TabLayout.serverMoves`.
+        var waiting = Set(moved.compactMap(\.herdrTabId))
+        for tab in moved.reversed() {
+            guard let tabID = tab.herdrTabId, let workspaceID = tab.herdrWorkspaceId else { continue }
+            waiting.remove(tabID)
+            guard let orderedIDs = model.herdrReorderTabIDs(for: tab)?.filter({ !waiting.contains($0) }) else { continue }
+            let siblings = Set(orderedIDs)
+            guard orderedIDs != projectedTabOrder().filter(siblings.contains),
+                  let move = HerdrTabOrder.Move(tabID: tabID, workspaceID: workspaceID, orderedIDs: orderedIDs)
+            else { continue }
+            enqueueTabReorder(move)
+        }
     }
 
     private func enqueueTabReorder(_ move: HerdrTabOrder.Move) {
@@ -157,7 +159,8 @@ extension HerdrController {
     @discardableResult
     func requestNewTab(inWorkspaceOf tab: TabModel?) -> Bool {
         let target = newTabTarget(inWorkspaceOf: tab)
-        return requestNewTab(workspaceID: target.workspaceID, afterTabID: target.afterTabID)
+        return requestNewTab(
+            workspaceID: target.workspaceID, afterTabID: target.afterTabID, inWindow: tab?.windowId ?? hostWindowId)
     }
 
     /// Capture stable tab/workspace IDs before a chooser can change focus.
@@ -173,6 +176,7 @@ extension HerdrController {
     func requestNewTab(
         workspaceID preferredWorkspaceID: String?,
         afterTabID: String? = nil,
+        inWindow requestedWindowId: String? = nil,
         isAutomatic: Bool = false,
         cwd: String? = nil
     ) -> Bool {
@@ -182,6 +186,8 @@ extension HerdrController {
         guard mode == .legacy || channel != nil else { return false }
         let workspaceID = newTabWorkspace(preferred: preferredWorkspaceID)
         let anchorID = afterTabID ?? workspaceID.flatMap { workspaces[$0]?.active_tab_id }
+        let windowId = requestedWindowId ?? afterTabID.flatMap { tabs[$0]?.windowId }
+            ?? (isAutomatic ? nil : askingWindowId)
         let generation = streamGeneration
         let requestID = UUID()
         if tabs.isEmpty { emptySessionCreationID = requestID }
@@ -217,6 +223,7 @@ extension HerdrController {
                 guard self.creationIsCurrent(generation) else { return }
                 if let workspace = created.workspace { self.workspaces[workspace.workspace_id] = workspace }
                 self.ensureTab(created.tab)
+                if let tab = self.tabs[created.tab.tab_id] { TabPlacement.bring(tab, to: windowId, for: self) }
                 self.paneDidAppear(created.root_pane)
                 // Creation already tells us the initial pane. Mount it now
                 // so its host can negotiate geometry while tab placement and
@@ -234,7 +241,7 @@ extension HerdrController {
                 // tab (or after the user switches away). Only explicit New Tab
                 // requests may override that selection.
                 if !isAutomatic || self.tabsModel.maySelectInitialMultiplexerTab(gatewayTabID: self.gatewayTabID) {
-                    self.selectTab(containingPane: created.root_pane.pane_id, focusPane: true)
+                    self.selectTab(containingPane: created.root_pane.pane_id, focusPane: true, activating: !isAutomatic)
                 }
                 self.autoHideGatewayIfWanted()
                 if let anchorID {
@@ -399,7 +406,7 @@ extension HerdrController {
     /// the request hands it to the pane it zooms.
     func canZoomPane(tabID: String) -> Bool {
         guard isActive, !didEnd, !management.isBusy,
-              let tab = tabs[tabID], tabsModel.selectedTabID == tab.id,
+              let tab = tabs[tabID], tab.isSelectedInWindow,
               !tab.paneMove.isPending, tab.splitTree.terminalLeaves.count > 1,
               !tabIsControlledElsewhere(tab) else { return false }
         return true
@@ -417,8 +424,9 @@ extension HerdrController {
               expectedPaneIDs.contains(binding.paneId),
               let topology = tab.splitTree.root?.structuralIdentity else { return false }
         let generation = streamGeneration
-        let selectionRevision = tabsModel.selectionRevision
-        let focusRevision = tabsModel.userPaneFocusRevision
+        let model = tab.hostModel ?? tabsModel
+        let selectionRevision = model.selectionRevision
+        let focusRevision = model.userPaneFocusRevision
         // A local pane gives up the focus now, so that going back to it before
         // the answer counts as a newer choice.
         if tab.hasFocusedLocalPane { focusPane(pane, in: tab) }
@@ -426,8 +434,8 @@ extension HerdrController {
             guard let tab, let pane else { throw CancellationError() }
             @MainActor func validate() throws {
                 guard !Task.isCancelled, isActive, !didEnd, streamGeneration == generation,
-                      tabs[binding.tabId] === tab, tabsModel.selectedTabID == tab.id,
-                      tabsModel.selectionRevision == selectionRevision,
+                      tabs[binding.tabId] === tab, tab.isSelectedInWindow,
+                      model.selectionRevision == selectionRevision,
                       !tab.paneMove.isPending, !tabIsControlledElsewhere(tab),
                       paneViews[binding.terminalId] === pane, pane.herdrPaneBinding == binding,
                       tab.splitTree.root?.structuralIdentity == topology,
@@ -462,7 +470,7 @@ extension HerdrController {
             )
             try validate()
             // A pane chosen while this was on its way keeps the focus.
-            guard tabsModel.userPaneFocusRevision == focusRevision else { return }
+            guard model.userPaneFocusRevision == focusRevision else { return }
             focusPane(pane, in: tab)
         }
         return true

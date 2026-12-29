@@ -53,6 +53,10 @@ final class WindowStateManager {
     /// Track which windows have been restored to avoid double-restore
     private var restoredWindowIds: Set<String> = []
 
+    /// Layouts of windows that took their saved state and still have to build
+    /// their tabs, which waits for the helper on the Mac.
+    private var claimedLayouts: [String: TabLayout] = [:]
+
     /// Registered windows and their state provider closures
     private var registeredWindows: [String: @MainActor () -> SerializableWindow?] = [:]
 
@@ -272,7 +276,7 @@ final class WindowStateManager {
             hasObservedNonEmptyState = true
         }
 
-        let state = AppWindowState(windows: windows)
+        let state = AppWindowState(windows: windows, parkedWindows: TabPlacement.parked)
 
         // Dispatch JSON encode + atomic file write off the main actor. The
         // writeQueue inside writeStateToDisk serializes concurrent writers and
@@ -471,6 +475,7 @@ final class WindowStateManager {
             ResumeDebugLogger.shared.log("Loaded state: \(state.windows.count) windows, terminalIds=\(terminalIds.map { $0.uuidString.prefix(8) })")
 
             pendingRestoration = state
+            TabPlacement.restoreParked(state.parkedWindows)
             restoredWindowIds.removeAll()
             requestedRegularRestorationWindowCount = 0
             regularRestorationActivationRetryCount = 0
@@ -556,6 +561,7 @@ final class WindowStateManager {
 
         if let window = window {
             restoredWindowIds.insert(window.id)
+            claimedLayouts[window.id] = window.layout
             if window.id != Self.visorWindowId,
                window.id != windowId,
                requestedRegularRestorationWindowCount > 0 {
@@ -592,6 +598,34 @@ final class WindowStateManager {
             // atomically. See the matching note in `getPendingState`.
             Self.logger.info("All windows restored (marked), cleared pending state (file preserved until next save)")
         }
+    }
+
+    /// The layouts of saved windows that have not opened yet.
+    var pendingLayouts: [TabLayout] {
+        (pendingRestoration?.windows ?? []).filter { !restoredWindowIds.contains($0.id) }.compactMap(\.layout)
+            + claimedLayouts.values
+    }
+
+    /// The layout of a claimed window, now that its tabs are being restored.
+    func takeClaimedLayout(ofWindow savedId: String) -> TabLayout? {
+        claimedLayouts.removeValue(forKey: savedId)
+    }
+
+    /// Edits the layouts of saved windows that have not opened yet.
+    func editPendingLayouts(_ edit: (inout TabLayout) -> Void) {
+        for id in claimedLayouts.keys { edit(&claimedLayouts[id]!) }
+        guard var state = pendingRestoration else { return }
+        for index in state.windows.indices where !restoredWindowIds.contains(state.windows[index].id) {
+            guard var layout = state.windows[index].layout else { continue }
+            edit(&layout)
+            state.windows[index].layout = layout
+        }
+        // One that only waited for tabs that now go elsewhere.
+        state.windows.removeAll {
+            !restoredWindowIds.contains($0.id) && $0.tabs.allSatisfy { $0.placementKey != nil } && $0.rexConnections?.isEmpty != false
+                && $0.layout?.remoteKeys.isEmpty == true
+        }
+        pendingRestoration = state
     }
 
     // MARK: - Query Methods
@@ -697,7 +731,7 @@ final class WindowStateManager {
         guard let state = pendingRestoration else { return nil }
         let windows = state.windows.filter { !restoredWindowIds.contains($0.id) }
         guard !windows.isEmpty else { return nil }
-        return AppWindowState(windows: windows)
+        return AppWindowState(windows: windows, parkedWindows: TabPlacement.parked)
     }
 
     /// Projected tabs can restore before their gateway's scene is created.
@@ -795,7 +829,7 @@ extension WindowStateManager {
         // Reset debounce to prevent autosave timer from redundant save
         lastSaveTime = Date()
 
-        return AppWindowState(windows: windows)
+        return AppWindowState(windows: windows, parkedWindows: TabPlacement.parked)
     }
 
     /// Serializes the freshness check and file write so an older snapshot that passes
@@ -832,6 +866,7 @@ extension WindowStateManager {
             if skipUnchanged, let previous = _lastPersistedState,
                state.savedAt.timeIntervalSince(previous.savedAt) < 15 * 60,
                state.version == previous.version, state.windows == previous.windows,
+               state.parkedWindows == previous.parkedWindows,
                FileManager.default.fileExists(atPath: fileURL.path) {
                 // Reject older in-flight changes even when this snapshot needs no write.
                 _lastWrittenAt = state.savedAt

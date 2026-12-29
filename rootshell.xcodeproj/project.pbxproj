@@ -151,13 +151,13 @@
 		47AC7E57000000000000D2A1 /* YubiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4747A10A2F2ADF800080DE63 /* YubiKit */; };
 		47AC7E57000000000000DA01 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */; };
 		47AC7E57000000000000DC01 /* rootshell/Features/Dictation/Core/DictationFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */; };
-		47AC7E57000000000000DE20 /* rootshell/Features/AgentAttention/AgentInFront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */; };
 		47AC7E57000000000000DC03 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */; };
 		47AC7E57000000000000DE01 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE02 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift */; };
 		47AC7E57000000000000DE03 /* rootshell/Core/Security/TerminalSecretRedactor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE04 /* rootshell/Core/Security/TerminalSecretRedactor.swift */; };
 		47AC7E57000000000000DE05 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE06 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift */; };
 		47AC7E57000000000000DE10 /* rootshell/Features/Dictation/Core/DictationTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */; };
 		47AC7E57000000000000DE12 /* rootshell/Features/Dictation/Core/DictationDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */; };
+		47AC7E57000000000000DE20 /* rootshell/Features/AgentAttention/AgentInFront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */; };
 		47AC7E57000000000000E6A1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */; };
 		47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */; };
 		47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */; };
@@ -230,6 +230,7 @@
 		47AF07890000000000000B01 /* rootshell/Core/Shell/CursorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */; };
 		47AF07900000000000000B01 /* rootshell/Core/Terminal/HistoryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */; };
 		47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */; };
+		47AF08950000000000000A03 /* rootshell/UI/Tabs/TabLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08950000000000000B03 /* rootshell/UI/Tabs/TabLayout.swift */; };
 		47AF08950000000000000A01 /* rootshell/Features/Rex/RexFocusGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08950000000000000B01 /* rootshell/Features/Rex/RexFocusGate.swift */; };
 		47AF08950000000000000A02 /* rootshell/Core/Terminal/SplitTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08950000000000000B02 /* rootshell/Core/Terminal/SplitTree.swift */; };
 		47AF0C8B0000000000000A01 /* rootshell/Features/Mosh/Errors/MoshError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */; };
@@ -823,13 +824,13 @@
 		47AC7E57000000000000D1B5 /* rootshell/Features/SSH/Session/SSHBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Session/SSHBanner.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DA02 /* rootshell/Features/Transfer/Attachments/PasteAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Transfer/Attachments/PasteAttachment.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC02 /* rootshell/Features/Dictation/Core/DictationFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationFormatter.swift; sourceTree = SOURCE_ROOT; };
-		47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/AgentAttention/AgentInFront.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DC04 /* rootshell/Features/Dictation/Core/DictationVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationVocabulary.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE02 /* rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/AIAgent/Providers/AIReasoningEffort.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE04 /* rootshell/Core/Security/TerminalSecretRedactor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Security/TerminalSecretRedactor.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE06 /* rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Cleanup/DictationCleanupRequest.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationTarget.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationDelivery.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/AgentAttention/AgentInFront.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/ProxyJumpSpec.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHHostResolution.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHConfigParser.swift; sourceTree = SOURCE_ROOT; };
@@ -893,6 +894,7 @@
 		47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Shell/CursorTracker.swift; sourceTree = SOURCE_ROOT; };
 		47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/HistoryManager.swift; sourceTree = SOURCE_ROOT; };
 		47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Config/MoshPortRange.swift; sourceTree = SOURCE_ROOT; };
+		47AF08950000000000000B03 /* rootshell/UI/Tabs/TabLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Tabs/TabLayout.swift; sourceTree = SOURCE_ROOT; };
 		47AF08950000000000000B01 /* rootshell/Features/Rex/RexFocusGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexFocusGate.swift; sourceTree = SOURCE_ROOT; };
 		47AF08950000000000000B02 /* rootshell/Core/Terminal/SplitTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/SplitTree.swift; sourceTree = SOURCE_ROOT; };
 		47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Errors/MoshError.swift; sourceTree = SOURCE_ROOT; };
@@ -1691,6 +1693,7 @@
 				5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */,
 				5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */,
 				47AF08950000000000000B01 /* rootshell/Features/Rex/RexFocusGate.swift */,
+				47AF08950000000000000B03 /* rootshell/UI/Tabs/TabLayout.swift */,
 				47AF08950000000000000B02 /* rootshell/Core/Terminal/SplitTree.swift */,
 				5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */,
 				5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */,
@@ -2931,6 +2934,7 @@
 				5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */,
 				5245580000000000000000C1 /* rootshell/Features/Rex/RexGridPolicy.swift in Sources */,
 				47AF08950000000000000A01 /* rootshell/Features/Rex/RexFocusGate.swift in Sources */,
+				47AF08950000000000000A03 /* rootshell/UI/Tabs/TabLayout.swift in Sources */,
 				47AF08950000000000000A02 /* rootshell/Core/Terminal/SplitTree.swift in Sources */,
 				5245580000000000000000C2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift in Sources */,
 				5245580000000000000000C3 /* rootshell/Features/Rex/Protocol/RexTar.swift in Sources */,

@@ -42,7 +42,7 @@ extension HerdrController {
     /// configs; only the selected tab supplies upstream's shared defaults.
     func synchronizeEndpointTheme() {
         guard mode == .legacy, !didEnd, let endpoint, endpoint.boot != nil else { return }
-        let selected = tabs.values.first { $0.id == tabsModel.selectedTabID }
+        let selected = frontTab
         let active = selected != nil && !legacySuspended && !Ghostty.isAppBackgroundedAtomic
         let view = selected?.focusedTerminal ?? selected?.splitTree.terminalLeaves.first
         if active, let theme = view?.herdrHostTheme { endpoint.setHostTheme(theme) }

@@ -135,10 +135,10 @@ extension MainView {
                 tabTransferDropOverlayVisible = TabTransferCoordinator.shared.canAcceptActiveDrag(in: windowId)
                 // Apply server changes held during hover once a drop commits
                 // its intent, or an abandoned drag expires without committing.
-                for controller in HerdrController.all where controller.hostWindowId == windowId && controller.tabOrderDeferredForDrag {
+                for controller in HerdrController.all where controller.isHosted(by: tabsModel) && controller.tabOrderDeferredForDrag {
                     controller.reorderTabs()
                 }
-                for controller in HerdrCoreController.all where controller.hostWindowId == windowId && controller.tabOrderDeferredForDrag {
+                for controller in HerdrCoreController.all where controller.isHosted(by: tabsModel) && controller.tabOrderDeferredForDrag {
                     controller.orderTabs()
                 }
             }
@@ -224,6 +224,15 @@ extension MainView {
                for: windowId,
                isDestinationWindowFocused: isWindowFocused
            ) {
+            notifySessionCountChanged()
+        } else if terminals.isEmpty, let reopened = TabPlacement.claimReopenedWindow(windowId, model: tabsModel) {
+            #if targetEnvironment(macCatalyst)
+            stashPendingGeometryRestore(savedFrame: reopened.frame.flatMap {
+                $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil
+            })
+            #else
+            _ = reopened
+            #endif
             notifySessionCountChanged()
         } else if terminals.isEmpty {
 #if targetEnvironment(macCatalyst)
@@ -398,19 +407,15 @@ extension MainView {
         // removal so each disappear leaves NotificationCenter clean.
         observerBag.removeAll()
 
-        // Unregister from WindowStateManager
-        // herdr control mode first, while this window's tabs model can still
-        // take the projected tabs down with its controller.
-        HerdrController.stopAll(inWindow: windowId)
-        // tmux too: its window tabs can live in other windows, and their pane
-        // surfaces must go before the gateway surface they were built from.
-        // Snapshot first; this removes projected tabs from this window as well.
-        // ROOTSHELL-TMUX (id=tmux-gateway-close-cascade)
+        // Server connections first, while this window's tabs model can still
+        // take their projected tabs down. Those can be in other windows, and
+        // their pane surfaces must go before a gateway surface they were built
+        // from. ROOTSHELL-TMUX (id=tmux-gateway-close-cascade)
+        // Snapshot after borrowed tabs went back to their gateways' windows,
+        // and before the connections here take theirs away.
+        TabPlacement.returnBorrowedTabs(from: tabsModel, windowId: windowId)
         let closingTabs = terminals
-        for controller in closingTabs.flatMap({ $0.splitTree.terminalLeaves.compactMap(\.tmuxController) })
-        where controller.hasProjectedWindows {
-            controller.hostWindowWillClose()
-        }
+        TabPlacement.windowWillClose(windowId, model: tabsModel)
         WindowStateManager.shared.unregisterWindow(windowId: windowId)
         TerminalWindowRegistry.unregister(windowId: windowId)
         TmuxWindowRegistry.unregister(windowId: windowId)

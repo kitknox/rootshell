@@ -52,6 +52,7 @@ extension TmuxController {
                 if let identity = try? await self.queryServerIdentity(), !Task.isCancelled {
                     if !identity.isEmpty {
                         self.pushRouteServerIdentity = identity
+                        self.confirmPlacementServer(identity)
                         NotificationCenter.default.post(name: .tmuxPaneBindingsChanged, object: nil)
                         return
                     }

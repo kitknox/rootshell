@@ -101,7 +101,7 @@ extension RexController {
         try await outcome(of: channel.send("session.transfer_window",
             RexTransferWindow(sessionId: source, windowId: window, toSessionId: id)))
         try await readPlacedView(id, on: channel)
-        if tabsModel?.selectedTabID == tab.id { selectedTabDidChange() }
+        if tab.isSelectedInWindow, let model = tab.hostModel { selectedTabDidChange(in: model) }
     }
 
     /// Opens a new window in the session of `tab`, right after `tab`'s
@@ -153,21 +153,20 @@ extension RexController {
         guard self.channel === channel else { throw RexError.closed }
         // Done once the tab shows and is selected, so a later action (a
         // close, say) finds the new tab rather than the one before it.
-        pendingSelection = windowID
+        pendingWindows[windowID] = PendingWindow(windowId: tab?.windowId)
+        defer { pendingWindows[windowID] = nil }
         try await readPlacedView(sessionID, on: channel)
-        guard let tab = tabs[windowID], let tabsModel else {
+        guard tabs[windowID] != nil else {
             throw RexActionFailure.failed("The new tab was made on the server but did not show here")
         }
-        pendingSelection = nil
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        showPendingWindows()
     }
 
     /// Opens a new window in `sessionID` and shows it. For a session with
     /// none, where there is no tab to open it beside.
-    func requestNewWindow(inSession sessionID: String) {
+    func requestNewWindow(inSession sessionID: String, from windowId: String? = nil) {
         guard isActive, let channel, attachedSessionIDs.contains(sessionID) else { return }
-        let generation = self.generation
+        let generation = self.generation, windowId = windowId ?? askingWindowId
         Task { [weak self] in
             do {
                 let reply = try await channel.request(
@@ -175,7 +174,9 @@ extension RexController {
                     RexNewWindow(sessionId: sessionID, layout: .shell(cwd: nil)),
                     as: RexNewWindowResult.self)
                 guard let self, self.generation == generation, let windowID = reply.value.windowId else { return }
-                self.pendingSelection = windowID
+                self.pendingWindows[windowID] = PendingWindow(windowId: windowId)
+                // The server's own news of it can have come first.
+                self.showPendingWindows()
                 self.fetchView(sessionID)
             } catch {
                 self?.lastActionError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
@@ -221,20 +222,24 @@ extension RexController {
             sessionId: sessionID, windowId: windowID, label: label)))
     }
 
-    /// Tells the server where the user dragged a window's tab: before the
-    /// window that now follows it in its session, or to the end.
-    func syncWindowOrderAfterUserMove(of tab: TabModel) {
-        guard isActive, let channel, let tabsModel,
-              let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId,
-              let view = views[sessionID] else { return }
-        let local = tabsModel.tabs.filter { $0.rexSessionId == sessionID && $0.rexGatewayUUID == gatewayUUID }
-            .compactMap(\.rexWindowId)
-        guard local != view.windows.map(\.windowId), let index = local.firstIndex(of: windowID) else { return }
-        report(channel.send("session.move_window", RexMoveWindow(
-            sessionId: sessionID,
-            windowId: windowID,
-            beforeWindowId: index + 1 < local.count ? local[index + 1] : nil
-        )))
+    /// Tells the server where the user dragged its windows' tabs among those
+    /// of their session in the app window.
+    func commitOrder(of moved: [TabModel], in model: TabsModel) {
+        guard isActive, let channel else { return }
+        for (sessionID, tabs) in Dictionary(grouping: moved, by: \.rexSessionId) {
+            guard let sessionID, let view = views[sessionID] else { continue }
+            let local = model.tabs.filter { $0.rexSessionId == sessionID && $0.rexGatewayUUID == gatewayUUID }
+                .compactMap(\.rexWindowId)
+            let moves = TabLayout.serverMoves(
+                of: tabs.compactMap(\.rexWindowId), among: local, in: view.windows.map(\.windowId))
+            for move in moves {
+                report(channel.send("session.move_window", RexMoveWindow(
+                    sessionId: sessionID,
+                    windowId: move.moving,
+                    beforeWindowId: move.before
+                )))
+            }
+        }
     }
 
     // MARK: - Blocks
@@ -435,7 +440,7 @@ extension RexController {
                     ? error.localizedDescription
                     : String(localized: "Couldn’t merge tab: \(error.localizedDescription)")
                 // The source may be in the background or gone altogether.
-                (tabsModel?.selectedTab ?? target).paneMove.showError(message)
+                (target.hostModel?.selectedTab ?? target).paneMove.showError(message)
             }
         }
     }
@@ -456,11 +461,13 @@ extension RexController {
         else { throw changed }
 
         if target == nil, anchor == nil, placement == nil {
+            let windowId = tab.windowId
             viewRefetchWanted.insert(session)
             let window = try await channel.movePaneToNewWindow(source.blockID, from: from, in: view)
             try await readPlacedView(session, on: channel)
             guard let newTab = tabs[window], paneViews[source.blockID]?.containingTabID == newTab.id
             else { throw changed }
+            TabPlacement.bring(newTab, to: windowId, for: self)
             return newTab
         }
 

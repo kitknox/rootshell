@@ -427,7 +427,7 @@ extension MainView {
         }
 
         observerBag.observeOnMainActor(.showHerdrWorkspaces) { [self] notification in
-            guard let controller = notification.object as? HerdrController, controller.hostWindowId == windowId else { return }
+            guard let controller = notification.object as? HerdrController, controller.askingWindowId == windowId else { return }
             herdrDashboardRequest = HerdrWorkspaceDashboardRequest(controller: controller, action: notification.userInfo?["action"] as? HerdrManagementAction)
         }
 

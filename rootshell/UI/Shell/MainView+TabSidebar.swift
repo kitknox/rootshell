@@ -177,7 +177,6 @@ extension MainView {
             onTransferToNearby: { tab in actions.main.transferTabToNearby(tab) },
             tabHasThemeOverride: { id in actions.main.tabHasThemeOverride(id) },
             onClearThemeOverride: { id in actions.main.themeOverrideManager.clearTabOverride(tabId: id) },
-            onMoveTabToNewWindow: { tab in actions.main.moveTabToNewWindow(tab) },
             onMoveTabsToNewWindow: { ids in actions.main.moveTabsToNewWindow(ids) },
             sheetThemeColors: sheetTheme.themeColors,
             sheetAccentColor: sheetTheme.accentColor,

@@ -363,13 +363,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
         guard chromeHost != nil || overlayHost != nil else { return true }
         guard let parentViewController else { return false }
-        for host in [chromeHost as UIViewController?, overlayHost] {
-            guard let host, host.parent !== parentViewController else { continue }
-            host.willMove(toParent: nil)
-            host.removeFromParent()
-            parentViewController.addChild(host)
-            host.didMove(toParent: parentViewController)
-        }
+        chromeHost?.rehome(under: parentViewController)
+        overlayHost?.rehome(under: parentViewController)
         return true
     }
 

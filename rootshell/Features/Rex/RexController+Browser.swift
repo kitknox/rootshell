@@ -17,7 +17,7 @@ extension RexController {
             }
             #endif
             guard isActive, self.generation == generation, let windowID = tab.rexWindowId,
-                  tabs[windowID] === tab, tabsModel?.tab(withID: tab.id) === tab,
+                  tabs[windowID] === tab, tab.hostModel != nil,
                   request.blockID.map({ paneViews[$0]?.containingTabID == tab.id }) ?? true else {
                 throw RexActionFailure.refused("The window is no longer available")
             }
@@ -55,9 +55,9 @@ extension RexController {
             guard let config = profile.vncConfig else {
                 throw RexActionFailure.refused("Screen Sharing configuration unavailable")
             }
-            let screen = VNCPaneView(config: config, windowId: hostWindowId)
+            let screen = VNCPaneView(config: config, windowId: tab.windowId)
             screen.sourceProfileID = profile.id
-            let window = tabsModel?.selectedTab?.focusedPane?.window ?? presentationWindow
+            let window = tab.hostModel?.selectedTab?.focusedPane?.window ?? presentationWindow
             screen.setWindowActive(window?.isKeyWindow == true)
             try insertLocalPane(screen, placement: args.placement, in: tab)
             ConnectionProfileManager.shared.recordUsage(id: profile.id)
@@ -90,7 +90,7 @@ extension RexController {
                 pane = existing
             } else {
                 let config = BrowserSessionConfig(sessionKey: .ephemeral(UUID()), route: route, url: target)
-                let browser = BrowserPaneView(config: config, windowId: hostWindowId)
+                let browser = BrowserPaneView(config: config, windowId: tab.windowId)
                 try insertLocalPane(browser, placement: args.placement, in: tab)
                 // A queued stop or reload can arrive before UIKit attaches the pane.
                 browser.load(target)
@@ -183,8 +183,7 @@ extension RexController {
     }
 
     private func focusLocalPane(_ pane: SplitPaneView, in tab: TabModel) {
-        tabsModel?.selectedTabID = tab.id
-        tabsModel?.pendingScrollToTabID = tab.id
+        tab.show()
         NotificationCenter.default.post(name: .focusSplit, object: pane)
     }
 

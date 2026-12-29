@@ -82,6 +82,13 @@ enum TerminalWindowRegistry {
         models[windowId]?.sceneSessionId
     }
 
+    static func scene(for windowId: String) -> UIWindowScene? {
+        guard let id = sceneSessionId(for: windowId) else { return nil }
+        return UIApplication.shared.connectedScenes.lazy
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.session.persistentIdentifier == id }
+    }
+
     static func refreshSelectionAfterMutation(in windowId: String, allowFocus: Bool) {
         models[windowId]?.refreshSelectionAfterMutation?(allowFocus)
     }
@@ -120,7 +127,9 @@ final class TabTransferCoordinator {
 
     struct DragPayload: Codable, Hashable {
         let sourceWindowId: String
-        let tabID: UUID
+        let tabIDs: [UUID]
+        /// A sidebar section, which keeps its group wherever it lands.
+        let isSection: Bool
     }
 
     /// Tabs staged for transfer into a window that does not exist yet. A group
@@ -150,8 +159,8 @@ final class TabTransferCoordinator {
         #endif
     }
 
-    func beginDrag(sourceWindowId: String, tabID: UUID) -> NSItemProvider {
-        let payload = DragPayload(sourceWindowId: sourceWindowId, tabID: tabID)
+    func beginDrag(sourceWindowId: String, tabIDs: [UUID], isSection: Bool = false) -> NSItemProvider {
+        let payload = DragPayload(sourceWindowId: sourceWindowId, tabIDs: tabIDs, isSection: isSection)
         activeDragPayload = payload
         notifyDragStateChanged()
         scheduleDragExpiration(for: payload)
@@ -165,7 +174,7 @@ final class TabTransferCoordinator {
                 return nil
             }
         }
-        provider.suggestedName = tabID.uuidString
+        provider.suggestedName = tabIDs.first?.uuidString
         return provider
     }
 
@@ -180,17 +189,27 @@ final class TabTransferCoordinator {
         let titlebar = TabDragState.shared
         if titlebar.isDragging(windowId: sourceWindowId), titlebar.draggedTabID == tabID { return true }
         #endif
-        return activeDragPayload == DragPayload(sourceWindowId: sourceWindowId, tabID: tabID)
+        return draggedTabIDs(from: sourceWindowId).contains(tabID)
+    }
+
+    func draggedTabIDs(from sourceWindowId: String) -> [UUID] {
+        activeDragPayload?.sourceWindowId == sourceWindowId ? activeDragPayload?.tabIDs ?? [] : []
+    }
+
+    func isDragFromAnotherWindow(than windowId: String) -> Bool {
+        activeDragPayload.map { $0.sourceWindowId != windowId } ?? false
+    }
+
+    /// Tabs that closed during the drag are left out.
+    private func openTabIDs(of payload: DragPayload) -> [UUID] {
+        let model = TerminalWindowRegistry.tabsModel(for: payload.sourceWindowId)
+        return payload.tabIDs.filter { model?.tab(withID: $0) != nil }
     }
 
     func canAcceptActiveDrag(in destinationWindowId: String) -> Bool {
         guard let activeDragPayload,
-              activeDragPayload.sourceWindowId != destinationWindowId,
-              let sourceModel = TerminalWindowRegistry.tabsModel(for: activeDragPayload.sourceWindowId),
-              let tab = sourceModel.tab(withID: activeDragPayload.tabID) else {
-            return false
-        }
-        return canTransfer(tab)
+              activeDragPayload.sourceWindowId != destinationWindowId else { return false }
+        return canTransferEntireBatch(openTabIDs(of: activeDragPayload), in: activeDragPayload.sourceWindowId)
     }
 
     @discardableResult
@@ -203,40 +222,14 @@ final class TabTransferCoordinator {
         guard let payload = activeDragPayload,
               payload.sourceWindowId != destinationWindowId else { return false }
         defer { clearDrag() }
-        return move(
-            payload,
-            toWindowId: destinationWindowId,
+        return moveTabs(
+            openTabIDs(of: payload),
+            from: payload.sourceWindowId,
+            to: destinationWindowId,
             insertionIndex: insertionIndex,
-            groupOverride: groupOverride,
+            group: payload.isSection ? .keep : groupOverride.map(GroupChoice.join) ?? .automatic,
             isDestinationWindowFocused: isDestinationWindowFocused
         )
-    }
-
-    @discardableResult
-    func move(
-        tabID: UUID,
-        from sourceWindowId: String,
-        to destinationWindowId: String,
-        insertionIndex: Int? = nil,
-        groupOverride: TabGroupID? = nil,
-        isDestinationWindowFocused: Bool
-    ) -> Bool {
-        move(
-            DragPayload(sourceWindowId: sourceWindowId, tabID: tabID),
-            toWindowId: destinationWindowId,
-            insertionIndex: insertionIndex,
-            groupOverride: groupOverride,
-            isDestinationWindowFocused: isDestinationWindowFocused
-        )
-    }
-
-    /// Stage a single tab for a new-window move. Thin wrapper over the
-    /// list-based path so existing callers keep working.
-    func prepareMoveToNewWindow(tabID: UUID, from sourceWindowId: String) {
-        guard let sourceModel = TerminalWindowRegistry.tabsModel(for: sourceWindowId),
-              let tab = sourceModel.tab(withID: tabID),
-              canTransfer(tab) else { return }
-        prepareMoveTabsToNewWindow([tabID], from: sourceWindowId)
     }
 
     /// Stage a group / gateway (multiple tabs) for a move into a window that
@@ -253,10 +246,6 @@ final class TabTransferCoordinator {
         )
         pendingNewWindow = pending
         schedulePendingNewWindowExpiration(for: pending)
-    }
-
-    func cancelPendingMoveToNewWindow(tabID: UUID, from sourceWindowId: String) {
-        cancelPendingMoveTabsToNewWindow([tabID], from: sourceWindowId)
     }
 
     func cancelPendingMoveTabsToNewWindow(_ tabIDs: [UUID], from sourceWindowId: String) {
@@ -294,239 +283,95 @@ final class TabTransferCoordinator {
         return moved
     }
 
-    /// Move a set of tabs — an entire group, or a whole tmux gateway (the
-    /// gateway tab plus all its window tabs) — to another window as one atomic
-    /// unit. Runs synchronously on the main actor, so no tmux reconcile can
-    /// interleave (reconciles apply only via `Task { @MainActor }` hops, which
-    /// cannot preempt this function). The group re-forms in the destination
-    /// because each tab's group identity is recomputed from its own state.
+    /// The group a moved tab joins at its destination.
+    enum GroupChoice {
+        /// The one it was in, so a group stays together.
+        case keep
+        case automatic
+        case join(TabGroupID)
+    }
+
+    /// Move a set of tabs, such as a whole group or a gateway with its window
+    /// tabs, to another window as one unit. It runs synchronously, so no
+    /// server update can interleave.
     @discardableResult
     func moveTabs(
         _ tabIDs: [UUID],
         from sourceWindowId: String,
         to destinationWindowId: String,
-        insertionIndex requestedIndex: Int? = nil,
+        insertionIndex: Int? = nil,
+        group: GroupChoice = .keep,
         isDestinationWindowFocused: Bool
     ) -> Bool {
         guard sourceWindowId != destinationWindowId,
               let sourceModel = TerminalWindowRegistry.tabsModel(for: sourceWindowId),
               let destinationModel = TerminalWindowRegistry.tabsModel(for: destinationWindowId) else {
-            Self.logger.warning("Rejected batch transfer: missing source/destination")
+            Self.logger.warning("Rejected transfer: missing source/destination")
             return false
         }
 
-        // Collect candidates in SOURCE display order, then keep those eligible
-        // to travel together (see `movableMembers`). The UI only offers a
-        // group/gateway move when the WHOLE batch is movable
-        // (`canTransferEntireBatch`); this filter is defense-in-depth for the
-        // programmatic and new-window-claim paths, and for state that changed
-        // between menu build and invocation.
+        // State can change between building the menu and choosing from it.
+        // All or nothing: never move only a part of what was asked for.
         let requested = Set(tabIDs)
-        let candidates = sourceModel.tabs.filter { requested.contains($0.id) }
-        let movable = movableMembers(among: candidates)
-        // Execution-time all-or-nothing guard: EVERY requested member must still
-        // be present AND movable. State can change between menu construction and
-        // invocation (e.g. a tmux reconcile turning a window into a placeholder,
-        // or a window closing), and a group/gateway move must never silently move
-        // only part of what the user asked for. The UI gate
-        // (`canTransferEntireBatch`) normally guarantees this; this is the
-        // authoritative check on the mutation path.
-        guard candidates.count == requested.count, movable.count == candidates.count else {
-            let movableCount = movable.count
-            let requestedCount = requested.count
-            Self.logger.warning("Rejected batch transfer: batch no longer fully movable (\(movableCount)/\(requestedCount))")
+        guard !requested.isEmpty, canTransferEntireBatch(tabIDs, in: sourceWindowId) else {
+            Self.logger.warning("Rejected transfer: not every tab can move")
             return false
         }
-        let movingIDs = Set(movable.map(\.id))
+        let moving = sourceModel.tabs.filter { requested.contains($0.id) }
+        let sourceGroups = moving.map { sourceModel.effectiveGroupID(for: $0) }
 
-        // Snapshot each member's effective group BEFORE removal so an
-        // override-formed group (or a gateway child the user moved into another
-        // group) can be reconstructed in the destination instead of splitting.
-        let sourceGroups: [UUID: TabGroupID] = Dictionary(
-            uniqueKeysWithValues: movable.compactMap { tab in
-                sourceModel.effectiveGroupID(for: tab).map { (tab.id, $0) }
+        let emptied = TabPlacement.relocate(
+            moving, to: destinationWindowId, isFocused: isDestinationWindowFocused
+        ) { model in
+            let selected = model.selectedTabID.flatMap(model.index(of:)).map { $0 + 1 }
+            let index = max(0, min(insertionIndex ?? selected ?? model.tabs.count, model.tabs.count))
+            model.tabs.insert(contentsOf: moving, at: index)
+            for (tab, sourceGroup) in zip(moving, sourceGroups) {
+                if model.tabGroupOverrides[tab.id] != nil { model.clearGroupOverride(for: tab.id) }
+                switch group {
+                case .automatic: break
+                case .join(let id): model.setGroupOverride(for: tab.id, to: id)
+                case .keep:
+                    if let sourceGroup, model.effectiveGroupID(for: tab) != sourceGroup {
+                        model.setGroupOverride(for: tab.id, to: sourceGroup)
+                    }
+                }
             }
-        )
-
-        // 1. Remove all from source in one pass; repair selection once.
-        sourceModel.tabs.removeAll { movingIDs.contains($0.id) }
-        for id in movingIDs {
-            sourceModel.tabGroupOverrides.removeValue(forKey: id)
-        }
-        sourceModel.repairSelectionIfNeeded()
-        let shouldCloseSourceWindow = sourceModel.tabs.isEmpty
-        if !shouldCloseSourceWindow {
-            TerminalWindowRegistry.refreshSelectionAfterMutation(in: sourceWindowId, allowFocus: true)
-        }
-
-        // 2. Retarget every moved tab (placeholders: near no-op) + rebind
-        // callbacks; queued trust prompts follow their panes.
-        for tab in movable {
-            tab.retargetWindow(to: destinationWindowId, isWindowFocused: isDestinationWindowFocused)
-            TerminalWindowRegistry.rebindCallbacks(for: tab, in: destinationWindowId)
-            MainAlertController.movePrompts(for: tab, from: sourceWindowId, to: destinationWindowId)
-        }
-
-        // 3. Insert contiguously, preserving order.
-        let destinationIndex: Int
-        if let requestedIndex {
-            destinationIndex = max(0, min(requestedIndex, destinationModel.tabs.count))
-        } else if let selected = destinationModel.selectedTabID,
-                  let selectedIndex = destinationModel.index(of: selected) {
-            destinationIndex = min(selectedIndex + 1, destinationModel.tabs.count)
-        } else {
-            destinationIndex = destinationModel.tabs.count
-        }
-        destinationModel.tabs.insert(contentsOf: movable, at: destinationIndex)
-        // Restore grouping: re-apply an override wherever a member's automatic
-        // group in the destination differs from the group it occupied at the
-        // source, so the group stays intact instead of splitting on arrival.
-        // `setGroupOverride` no-ops when that group isn't valid in the
-        // destination; clear any stale carryover first.
-        for tab in movable {
-            if destinationModel.tabGroupOverrides[tab.id] != nil {
-                destinationModel.clearGroupOverride(for: tab.id)
-            }
-            guard let sourceGroup = sourceGroups[tab.id] else { continue }
-            if destinationModel.effectiveGroupID(for: tab) != sourceGroup {
-                destinationModel.setGroupOverride(for: tab.id, to: sourceGroup)
-            }
-        }
-
-        // 4. Land on the gateway if present, else the first non-hidden member;
-        //    never auto-select a hidden tmux window tab.
-        let landing = movable.first(where: { $0.isTmuxGateway && !$0.isHiddenTmuxWindow })
-            ?? movable.first(where: { !$0.isHiddenTmuxWindow })
-            ?? movable[0]
-        destinationModel.selectedTabID = landing.id
-        destinationModel.displayedTabID = landing.id
-        destinationModel.pendingScrollToTabID = landing.id
-        if let group = destinationModel.effectiveGroupID(for: landing) {
-            destinationModel.activeGroupID = group
+            // The gateway if it came along; never a hidden tmux window.
+            let landing = moving.first { $0.isMultiplexerGateway && !$0.isHiddenTmuxWindow }
+                ?? moving.first { !$0.isHiddenTmuxWindow } ?? moving[0]
+            landing.selectInWindow()
+            model.displayedTabID = landing.id
+            if let group = model.effectiveGroupID(for: landing) { model.activeGroupID = group }
         }
         TerminalWindowRegistry.refreshSelectionAfterMutation(
-            in: destinationWindowId,
-            allowFocus: isDestinationWindowFocused
-        )
-
-        // 5. tmux host tracking: re-point the gateway FIRST (updates baseWindowId
-        //    + weakTabsModel to the destination model, which now contains the
-        //    gateway), THEN stamp each window tab's explicit host.
-        for tab in movable where tab.isTmuxGateway {
-            for terminal in tab.splitTree.terminalLeaves where terminal.tmuxController != nil {
-                terminal.tmuxController?.noteGatewayMoved(toAppWindowId: destinationWindowId)
+            in: destinationWindowId, allowFocus: isDestinationWindowFocused)
+        // A drop at a place of the user's choosing is a reorder. Any other move
+        // takes the server's order, which its next update would bring anyway.
+        if insertionIndex != nil {
+            TabPlacement.commitOrder(of: moving, in: destinationModel)
+        } else {
+            let owners = Set(moving.compactMap(\.projectionOwnerID))
+            for projection in TabPlacement.projections where owners.contains(projection.projectionOwnerID) {
+                projection.applyServerOrder()
             }
         }
-        for tab in movable where tab.isTmuxWindow {
-            if let windowId = tab.tmuxWindowId {
-                TmuxController.noteWindowTabMoved(tab, tmuxWindowId: windowId, toAppWindowId: destinationWindowId)
-            }
-        }
-
-        // 6. Destroy the emptied source scene once.
-        if shouldCloseSourceWindow {
-            closeEmptiedSourceWindow(sourceWindowId)
-        }
-
-        let count = movable.count
-        Self.logger.info("Moved \(count) tabs from \(sourceWindowId) to \(destinationWindowId)")
+        emptied.forEach(closeEmptiedWindow)
+        Self.logger.info("Moved \(moving.count) tabs from \(sourceWindowId) to \(destinationWindowId)")
         return true
     }
 
-    private func move(
-        _ payload: DragPayload,
-        toWindowId destinationWindowId: String,
-        insertionIndex requestedIndex: Int?,
-        groupOverride: TabGroupID?,
-        isDestinationWindowFocused: Bool
-    ) -> Bool {
-        guard payload.sourceWindowId != destinationWindowId,
-              let sourceModel = TerminalWindowRegistry.tabsModel(for: payload.sourceWindowId),
-              let destinationModel = TerminalWindowRegistry.tabsModel(for: destinationWindowId),
-              let sourceIndex = sourceModel.index(of: payload.tabID) else {
-            Self.logger.warning("Rejected tab transfer: missing source/destination/tab")
-            return false
-        }
-
-        let tab = sourceModel.tabs[sourceIndex]
-        guard canTransfer(tab) else {
-            Self.logger.warning("Rejected tab transfer: tab is hidden or awaiting tmux reconcile")
-            return false
-        }
-        sourceModel.tabs.remove(at: sourceIndex)
-        sourceModel.tabGroupOverrides.removeValue(forKey: tab.id)
-        sourceModel.repairSelectionIfNeeded()
-        let shouldCloseSourceWindow = sourceModel.tabs.isEmpty
-        if !shouldCloseSourceWindow {
-            TerminalWindowRegistry.refreshSelectionAfterMutation(in: payload.sourceWindowId, allowFocus: true)
-        }
-
-        tab.retargetWindow(to: destinationWindowId, isWindowFocused: isDestinationWindowFocused)
-        TerminalWindowRegistry.rebindCallbacks(for: tab, in: destinationWindowId)
-        MainAlertController.movePrompts(for: tab, from: payload.sourceWindowId, to: destinationWindowId)
-
-        let destinationIndex: Int
-        if let requestedIndex {
-            destinationIndex = max(0, min(requestedIndex, destinationModel.tabs.count))
-        } else if let selected = destinationModel.selectedTabID,
-                  let selectedIndex = destinationModel.index(of: selected) {
-            destinationIndex = min(selectedIndex + 1, destinationModel.tabs.count)
-        } else {
-            destinationIndex = destinationModel.tabs.count
-        }
-
-        destinationModel.tabs.insert(tab, at: destinationIndex)
-        if let groupOverride {
-            destinationModel.setGroupOverride(for: tab.id, to: groupOverride)
-        } else if destinationModel.tabGroupOverrides[tab.id] != nil {
-            destinationModel.clearGroupOverride(for: tab.id)
-        }
-        destinationModel.selectedTabID = tab.id
-        destinationModel.displayedTabID = tab.id
-        destinationModel.pendingScrollToTabID = tab.id
-        TerminalWindowRegistry.refreshSelectionAfterMutation(
-            in: destinationWindowId,
-            allowFocus: isDestinationWindowFocused
-        )
-
-        if tab.isTmuxWindow, let windowId = tab.tmuxWindowId {
-            TmuxController.noteWindowTabMoved(tab, tmuxWindowId: windowId, toAppWindowId: destinationWindowId)
-        }
-        if tab.isTmuxGateway {
-            for terminal in tab.splitTree.terminalLeaves where terminal.tmuxController != nil {
-                terminal.tmuxController?.noteGatewayMoved(toAppWindowId: destinationWindowId)
-            }
-        }
-
-        if shouldCloseSourceWindow {
-            closeEmptiedSourceWindow(payload.sourceWindowId)
-        }
-
-        Self.logger.info("Moved tab \(tab.id.uuidString) from \(payload.sourceWindowId) to \(destinationWindowId)")
-        return true
-    }
-
-    private func closeEmptiedSourceWindow(_ sourceWindowId: String) {
-        guard sourceWindowId != "visor",
-              let sceneSessionId = TerminalWindowRegistry.sceneSessionId(for: sourceWindowId),
-              let scene = UIApplication.shared.connectedScenes
-                  .compactMap({ $0 as? UIWindowScene })
-                  .first(where: { $0.session.persistentIdentifier == sceneSessionId }),
-              UIApplication.shared.connectedScenes
-                  .compactMap({ $0 as? UIWindowScene })
-                  .count > 1 else {
-            return
-        }
-
+    /// Closes a window that has no tabs left, unless it is the only one.
+    func closeEmptiedWindow(_ windowId: String) {
+        guard windowId != "visor", let scene = TerminalWindowRegistry.scene(for: windowId),
+              UIApplication.shared.connectedScenes.count(where: { $0 is UIWindowScene }) > 1 else { return }
         NotificationCenter.default.post(
-            name: .tabTransferEmptiedWindow,
-            object: nil,
-            userInfo: ["windowId": sourceWindowId]
-        )
-
+            name: .tabTransferEmptiedWindow, object: nil, userInfo: ["windowId": windowId])
         let options = UIWindowSceneDestructionRequestOptions()
         options.windowDismissalAnimation = .standard
-        UIApplication.shared.requestSceneSessionDestruction(scene.session, options: options)
+        UIApplication.shared.requestSceneSessionDestruction(scene.session, options: options) { error in
+            Self.logger.error("Failed to close an emptied window: \(error.localizedDescription)")
+        }
     }
 
     func notifyDragStateChanged() {
@@ -543,73 +388,25 @@ final class TabTransferCoordinator {
     }
 
     func canTransfer(_ tab: TabModel) -> Bool {
-        !tab.isHiddenTmuxWindow
-            && !tab.awaitingTmuxReconcile
-            // A herdr control-mode family stays in its window while attached:
-            // moving either side alone would split the controller from its
-            // projected tabs. Detach first.
-            && !tab.isHerdrWindow
-            && !tab.isHerdrGateway
-            && !tab.isHerdrCoreWindow
-            && !tab.isHerdrCoreGateway
-            && !tab.isRexWindow
-            && !tab.isRexGateway
-            // The shell carrying a Rex connection, likewise.
-            && tab.rexGatewayUUID == nil
+        !tab.isHiddenTmuxWindow && !tab.awaitingTmuxReconcile && !tab.isRexStatusCopy
+            && TabPlacement.projection(of: tab)?.spansWindows != false
     }
 
-    /// A tmux family member that may move under the relaxed (hidden /
-    /// awaiting-reconcile) gate — ONLY when its gateway travels in the same
-    /// batch (`gatewayOwnersInBatch`). The gateway move re-points `baseWindowId`,
-    /// so the child stays co-located and tmux adoption (`ensureWindow`) still
-    /// finds it. Moving such a child without its gateway — especially a paneless
-    /// placeholder, which `noteWindowTabMoved` cannot stamp a per-window host
-    /// for — would orphan it from future adoption, so those are excluded.
-    func canTransferAsGroupMember(_ tab: TabModel, gatewayOwnersInBatch: Set<UUID>) -> Bool {
-        // The (possibly hidden) gateway head of a family travelling in this batch.
-        if tab.isTmuxGateway, let owner = TmuxTabBadgeResolver.ownerID(for: tab) {
-            return gatewayOwnersInBatch.contains(owner)
-        }
-        // A hidden / placeholder tmux child stays co-located with its gateway.
-        if let owner = tab.owningGatewayTerminalUUID {
-            return gatewayOwnersInBatch.contains(owner)
-        }
-        return false
-    }
-
-    /// The subset of `candidates` (a slice of one window's tabs, in display
-    /// order) that may travel together: each must pass the strict
-    /// `canTransfer`, or the relaxed tmux-family gate when its gateway is also
-    /// in the batch. Shared by `moveTabs` and `canTransferEntireBatch` so the
-    /// offered action and the executed action apply identical rules.
-    private func movableMembers(among candidates: [TabModel]) -> [TabModel] {
-        // Gateways present in THIS batch, by owner uuid. The hidden /
-        // awaiting-reconcile gate may be relaxed ONLY for a tmux family whose
-        // gateway travels in the same batch — then `noteGatewayMoved` re-points
-        // `baseWindowId` and adoption stays coherent. A child moved without its
-        // gateway (especially a paneless placeholder, which `noteWindowTabMoved`
-        // cannot stamp a per-window host for) would be orphaned, so it must
-        // clear the strict `canTransfer` gate instead.
-        let gatewayOwnersInBatch = Set(
-            candidates.compactMap { $0.isTmuxGateway ? TmuxTabBadgeResolver.ownerID(for: $0) : nil }
-        )
-        return candidates.filter {
-            canTransfer($0) || canTransferAsGroupMember($0, gatewayOwnersInBatch: gatewayOwnersInBatch)
-        }
-    }
-
-    /// True only when EVERY tab in `tabIDs` (resolved in `windowId`) is movable
-    /// under the batch rules. The group/gateway "Move to Window" UI gates on
-    /// this so the offered action is always a COMPLETE move — never a silent
-    /// partial one. A regular group that contains a tmux child bound to a
-    /// gateway that would stay behind is therefore not offered the move.
+    /// Every tab can move on its own, or belongs to a server whose gateway and
+    /// other tabs in this window come too. That lets hidden tmux windows and
+    /// stock herdr's tabs travel, which must stay with their gateway.
     func canTransferEntireBatch(_ tabIDs: [UUID], in windowId: String) -> Bool {
         guard !tabIDs.isEmpty,
               let model = TerminalWindowRegistry.tabsModel(for: windowId) else { return false }
         let ids = Set(tabIDs)
-        let candidates = model.tabs.filter { ids.contains($0.id) }
-        return candidates.count == ids.count
-            && movableMembers(among: candidates).count == candidates.count
+        let tabs = model.tabs.filter { ids.contains($0.id) }
+        guard tabs.count == ids.count else { return false }
+        let families = Set(tabs.lazy.filter { !self.canTransfer($0) }.map(\.projectionOwnerID))
+        return families.allSatisfy { owner in
+            guard let owner, let gateway = TabPlacement.projections.first(where: { $0.projectionOwnerID == owner })?
+                .gatewayTab, ids.contains(gateway.id) else { return false }
+            return model.serverFamilyTabIDs(ownerID: owner).allSatisfy(ids.contains)
+        }
     }
 
     private func schedulePendingNewWindowExpiration(for pending: PendingNewWindow) {
@@ -640,5 +437,64 @@ struct WindowTabTransferDropDelegate: DropDelegate {
             groupOverride: groupOverride(),
             isDestinationWindowFocused: isWindowFocused()
         )
+    }
+}
+
+/// "Move to Window" for one tab, a group, or a gateway with its tabs. Renders
+/// nothing unless all of them can move.
+struct MoveToWindowMenu: View {
+    let title: LocalizedStringKey
+    let tabIDs: [UUID]
+    let windowId: String
+    var group: TabTransferCoordinator.GroupChoice = .keep
+    let onMoveToNewWindow: () -> Void
+
+    var body: some View {
+        if TabTransferCoordinator.canOfferWindowTransfers,
+           TabTransferCoordinator.shared.canTransferEntireBatch(tabIDs, in: windowId) {
+            let targets = TerminalWindowRegistry.targets(excluding: windowId)
+            Menu {
+                ForEach(targets) { target in
+                    Button {
+                        TabTransferCoordinator.shared.moveTabs(
+                            tabIDs, from: windowId, to: target.id, group: group, isDestinationWindowFocused: false)
+                    } label: {
+                        Label("\(target.title) (\(target.tabCount))", systemImage: "macwindow")
+                    }
+                }
+                if !targets.isEmpty { Divider() }
+                Button(action: onMoveToNewWindow) {
+                    Label("New Window", systemImage: "plus.rectangle.on.rectangle")
+                }
+            } label: {
+                Label(title, systemImage: "arrowshape.turn.up.right")
+            }
+        }
+    }
+}
+
+/// Where a tab goes. A gateway moves its whole connection, and can undo the
+/// user's arrangement of its server's tabs.
+struct PlacementMenuItems: View {
+    let tab: TabModel
+    let tabsModel: TabsModel
+    let windowId: String
+    let onMoveToNewWindow: ([UUID]) -> Void
+
+    var body: some View {
+        if let projection = TabPlacement.projection(of: tab),
+           tab.splitTree.contains(where: { $0.uuid == projection.projectionOwnerID }) {
+            if projection.homeModel === tabsModel {
+                let family = tabsModel.serverFamilyTabIDs(ownerID: projection.projectionOwnerID)
+                MoveToWindowMenu(title: "Move Gateway to Window", tabIDs: family, windowId: windowId) {
+                    onMoveToNewWindow(family)
+                }
+            }
+            ResetTabLayoutButton(projection: projection)
+        } else {
+            MoveToWindowMenu(title: "Move to Window", tabIDs: [tab.id], windowId: windowId, group: .automatic) {
+                onMoveToNewWindow([tab.id])
+            }
+        }
     }
 }

@@ -24,6 +24,7 @@ extension HerdrController {
         guard mode == .raw, !didEnd else { return }
         resetPushRouteIdentity()
         mode = .legacy
+        TabPlacement.gatherHome(self)
         link.confirm()
         legacyFallbackForced = forced
         isActive = false
@@ -99,7 +100,7 @@ extension HerdrController {
         var previews: [MuxTab] = []
         var identities: [String: String] = [:]
         for id in tabIDs.sorted() {
-            guard let tab = tabs[id], tab.id != tabsModel.selectedTabID,
+            guard let tab = tabs[id], !tab.isSelectedInWindow,
                   let layout = lastLayouts[id] else { continue }
             let panes = layout.panes.compactMap { pane -> MuxPane? in
                 guard let info = paneInfos[pane.pane_id], info.tab_id == id else { return nil }
@@ -334,7 +335,7 @@ extension HerdrController {
     private func legacyPaneIsVisible(_ terminalId: String) -> Bool {
         guard !didEnd, !legacySuspended, !Ghostty.isAppBackgroundedAtomic,
               let tabId = paneViews[terminalId]?.containingTabID else { return false }
-        return tabId == tabsModel.selectedTabID
+        return tabs.values.contains { $0.id == tabId && $0.isSelectedInWindow }
     }
 
     private func legacyCanFinishOpen(_ terminalId: String) -> Bool {

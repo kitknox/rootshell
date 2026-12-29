@@ -59,7 +59,7 @@ final class RexController {
     var tabsModel: TabsModel? { weakTabsModel }
     @ObservationIgnored let app: ghostty_app_t
     @ObservationIgnored private(set) weak var ghosttyApp: Ghostty.App?
-    @ObservationIgnored let hostWindowId: String
+    @ObservationIgnored private(set) var hostWindowId: String
     @ObservationIgnored var gatewayTabID: UUID?
     /// Closes the status pane's tab. Set by the window that opened it.
     @ObservationIgnored var closeGatewayTab: (() -> Void)?
@@ -156,9 +156,10 @@ final class RexController {
     }
     var gatewaySelection: String?
     var gatewayNavigatedByKey = false
-    @ObservationIgnored var visibleGatewayRows: Set<String> = []
-    var confirmsStop = false
-    var confirmsDisconnect = false
+    var confirmsStop = false { didSet { notePrompt() } }
+    var confirmsDisconnect = false { didSet { notePrompt() } }
+    private(set) var promptPageID: UUID?
+    private func notePrompt() { promptPageID = page?.pane.uuid ?? gatewayUUID }
     var isPresentingGatewayDialog: Bool {
         renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop || confirmsDisconnect
     }
@@ -191,7 +192,7 @@ final class RexController {
         }
     }
 
-    var choosingSessionHost = false
+    var choosingSessionHost = false { didSet { notePrompt() } }
     /// Sessions shown as tab groups here.
     private(set) var attachedSessionIDs: [String] = [] {
         didSet {
@@ -208,8 +209,16 @@ final class RexController {
     private(set) var creators: RexCreatorList?
     @ObservationIgnored private var statusSequence = 0
     /// A session the status screen should offer to rename, or to close.
-    var renameRequest: String?
-    var closeRequest: String?
+    var renameRequest: String? { didSet { notePrompt() } }
+    var closeRequest: String? { didSet { notePrompt() } }
+
+    func cancelPrompts() {
+        renameRequest = nil
+        closeRequest = nil
+        choosingSessionHost = false
+        confirmsStop = false
+        confirmsDisconnect = false
+    }
     var lastActionError: String?
     private(set) var didEnd = false
     /// The configuration file's actions, for running from a menu.
@@ -289,8 +298,14 @@ final class RexController {
     @ObservationIgnored var programStatusReads: [String: (read: UUID, events: [(seq: Int, event: RexBlockEvent)])] = [:]
     /// The process that made each block's records, by record id.
     @ObservationIgnored var programStatusOwners: [String: [String: Int]] = [:]
-    /// A window this client just created, to select once its tab exists.
-    @ObservationIgnored var pendingSelection: String?
+    /// Windows this client just created, by id, to show once their tabs exist.
+    @ObservationIgnored var pendingWindows: [String: PendingWindow] = [:]
+    struct PendingWindow {
+        /// The app window that asked for it, where its tab opens.
+        let windowId: String?
+    }
+    /// The app window a session was opened from, until its first view.
+    @ObservationIgnored var sessionWindowIds: [String: String] = [:]
     /// A pane a local pane request should leave the keyboard in.
     @ObservationIgnored var requestedFocus: RequestedFocus?
     /// Tells the server's focus from echoes of this client's own moves.
@@ -373,6 +388,12 @@ final class RexController {
         controller.installLifecycleObservers()
         controller.connect()
         return controller
+    }
+
+    func gatewayDidMove(toWindow windowId: String, model: TabsModel) {
+        hostWindowId = windowId
+        weakTabsModel = model
+        dropCopies { $0.hostModel === model }
     }
 
     /// Live connections can match across sockets. After a disconnect the
@@ -501,7 +522,9 @@ final class RexController {
         let transport = self.transport
         self.transport = nil
         Task { await transport?.shutdown() }
+        dropCopies()
         pruneAll()
+        TabPlacement.projectionDidEnd(self)
         for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
         lifecycleObservers.removeAll()
         connectivityCancellable = nil
@@ -764,7 +787,8 @@ final class RexController {
         windowPlacements.reset()
         viewFetches.removeAll()
         viewRefetchWanted.removeAll()
-        pendingSelection = nil
+        pendingWindows.removeAll()
+        sessionWindowIds.removeAll()
     }
 
     /// Closes the control connection and what carries it, leaving the
@@ -1226,6 +1250,7 @@ final class RexController {
 
     private func sessionDisappeared(_ id: String) {
         attachments.removeValue(forKey: id)?.cancel()
+        sessionWindowIds[id] = nil
         viewRefetchWanted.remove(id)
         guard attachedSessionIDs.contains(id) else { return }
         attachedSessionIDs.removeAll { $0 == id }
@@ -1464,7 +1489,13 @@ final class RexController {
         let task = Task { [weak self] in
             guard let self else { throw RexError.closed }
             // Removed tasks are cancelled and may already have a replacement.
-            defer { if !Task.isCancelled { self.attachments[id] = nil } }
+            defer {
+                if !Task.isCancelled {
+                    self.attachments[id] = nil
+                    // Used by the first view, or no use after a failure.
+                    self.sessionWindowIds[id] = nil
+                }
+            }
             try Task.checkCancellation()
             guard self.channel === channel, self.isActive else { throw RexError.closed }
             guard !self.attachedSessionIDs.contains(id) else { return }
@@ -1483,17 +1514,21 @@ final class RexController {
     /// Shows another of the server's sessions as its own tab group.
     func attachSession(_ sessionID: String, restoring: Bool = false) {
         guard channel != nil, isActive else { return }
+        // Read now: the user can be in another window when the reply comes.
+        let windowId = askingWindowId
         if attachedSessionIDs.contains(sessionID) {
-            showAttachedSession(sessionID, restoring: restoring)
+            showAttachedSession(sessionID, restoring: restoring, from: windowId)
             return
         }
+        // An automatic join keeps the place an explicit request chose.
+        if !restoring { sessionWindowIds[sessionID] = windowId }
         let pending = attachment(to: sessionID)
         let generation = self.generation
         Task { [weak self] in
             do {
                 try await pending.value
                 guard let self, self.generation == generation else { return }
-                self.showAttachedSession(sessionID, restoring: restoring)
+                self.showAttachedSession(sessionID, restoring: restoring, from: windowId)
             } catch {
                 guard let self, self.generation == generation, !pending.isCancelled else { return }
                 self.lastActionError = Self.describe(error)
@@ -1502,11 +1537,11 @@ final class RexController {
         }
     }
 
-    private func showAttachedSession(_ id: String, restoring: Bool) {
+    private func showAttachedSession(_ id: String, restoring: Bool, from windowId: String) {
         // Restoring an empty session must never create a shell.
         guard !restoring else { return }
         if views[id]?.windows.isEmpty == true {
-            requestNewWindow(inSession: id)
+            requestNewWindow(inSession: id, from: windowId)
         } else {
             selectFirstTab(of: id)
         }
@@ -1517,16 +1552,17 @@ final class RexController {
         guard isActive, attachedSessionIDs.contains(id) else { throw RexError.closed }
     }
 
-    func selectSession(_ id: String, windowID: String? = nil) async throws {
+    func selectSession(_ id: String, windowID: String? = nil, from windowId: String? = nil) async throws {
+        let windowId = windowId ?? askingWindowId
+        if !attachedSessionIDs.contains(id) { sessionWindowIds[id] = windowId }
         try await ensureAttached(id)
         if let windowID {
             guard let tab = tabs[windowID], tab.rexSessionId == id else {
                 throw RexActionFailure.refused("That window is not in the requested session")
             }
-            tabsModel?.selectedTabID = tab.id
-            tabsModel?.pendingScrollToTabID = tab.id
+            tab.show()
         } else {
-            showAttachedSession(id, restoring: false)
+            showAttachedSession(id, restoring: false, from: windowId)
         }
     }
 
@@ -1604,19 +1640,23 @@ final class RexController {
     }
 
     /// Brings back what this client closed last: a pane, a tab or a session.
-    func reopenClosed() {
-        perform { try await self.undoClose() }
+    func reopenClosed(from windowId: String? = nil) {
+        let windowId = windowId ?? askingWindowId
+        perform { try await self.undoClose(from: windowId) }
     }
 
-    func undoClose() async throws {
+    func undoClose(from windowId: String?) async throws {
         guard let channel, isActive else { throw RexError.closed }
         let reply = try await channel.request("client.undo_close", RexEmptyPayload(), as: RexUndoCloseResult.self)
         guard self.channel === channel, let id = reply.value.sessionId else { return }
         // A restored session returns at its old position. Its creation
         // event alone does not tell us that position.
         try await readSessions()
+        if let window = reply.value.windowId { pendingWindows[window] = PendingWindow(windowId: windowId) }
+        defer { if let window = reply.value.windowId { pendingWindows[window] = nil } }
         if attachedSessionIDs.contains(id) { try await showCurrentView(id) }
-        try await selectSession(id, windowID: reply.value.windowId)
+        showPendingWindows()
+        try await selectSession(id, windowID: reply.value.windowId, from: windowId)
     }
 
     /// Asks the server for its sessions again.
@@ -1707,17 +1747,27 @@ final class RexController {
         _ = channel?.send("session.detach", RexSessionRef(sessionId: sessionID))
     }
 
-    func createSession(label: String?) {
-        perform { try await self.createAndShowSession(label: label) }
+    /// `windowId` is the app window that asks, unless its status tab does.
+    func createSession(label: String?, from windowId: String? = nil) {
+        let windowId = windowId ?? askingWindowId
+        perform { try await self.createAndShowSession(label: label, from: windowId) }
     }
 
-    func createAndShowSession(label: String?) async throws {
+    func createAndShowSession(label: String?, from windowId: String? = nil) async throws {
         guard let channel, isActive else { throw RexError.closed }
         let reply = try await channel.request(
             "session.create", RexSessionCreate(label: label, initialWindows: [.init(layout: .shell(cwd: nil))]),
             as: RexSessionCreated.self)
         guard self.channel === channel else { throw RexError.closed }
-        try await selectSession(reply.value.sessionId)
+        let id = reply.value.sessionId
+        sessionWindowIds[id] = windowId
+        try await ensureAttached(id)
+        // An automatic join can have attached it before the reply came.
+        sessionWindowIds[id] = nil
+        for window in views[id]?.windows ?? [] {
+            if let tab = tabs[window.windowId] { TabPlacement.bring(tab, to: windowId, for: self) }
+        }
+        try await selectSession(id, from: windowId)
     }
 
     /// What a relaunch needs to open this connection again. `selected` is

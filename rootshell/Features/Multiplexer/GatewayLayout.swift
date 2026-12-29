@@ -5,6 +5,18 @@ import SwiftUI
 extension EnvironmentValues {
     /// A split alongside a pinned sidebar can be narrower than a phone.
     @Entry var narrowGateway = false
+    /// The pane a status page is in, where a connection can show several.
+    @Entry var gatewayPageID: UUID?
+}
+
+extension Binding where Value == Bool {
+    /// Several windows can show a status page. Only the one the user acted in
+    /// prompts, and only that one can take the prompt down.
+    @MainActor
+    func onPromptPage(_ pageID: UUID?, of gateway: any ServerGateway) -> Binding<Bool> {
+        Binding(get: { wrappedValue && gateway.promptPageID == pageID },
+                set: { if gateway.promptPageID == pageID { wrappedValue = $0 } })
+    }
 }
 
 /// A gateway uses the tab's theme even when hosted outside the main SwiftUI tree.
@@ -17,24 +29,23 @@ struct GatewayLayout<Connection: View, Content: View, Options: View>: View {
     @Setting(Settings.Theme.themedUI) private var themedUIEnabled
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var visibleRows = VisibleGatewayRows()
 
     var body: some View {
         ScrollViewReader { proxy in
             layout
+                .environment(\.visibleGatewayRows, visibleRows)
                 .onChange(of: KeyboardTracker.shared.isHardwareKeyboard) { _, _ in
                     controller.gatewayNavigatedByKey = false
                 }
                 .onChange(of: controller.gatewaySelection) { _, id in
-                    if controller.showsGatewayKeys, let id, !controller.visibleGatewayRows.contains(id) {
+                    if controller.showsGatewayKeys, let id, !visibleRows.ids.contains(id) {
                         proxy.scrollTo(id)
                     }
                 }
                 .onChange(of: controller.isPresentingGatewayDialog) { _, presented in
                     if presented {
-                        if let pane = controller.tabsModel?.selectedTab?.focusedPane,
-                           pane.uuid == controller.gatewayUUID, pane.isFirstResponder {
-                            pane.resignFirstResponder()
-                        }
+                        if let pane = controller.page?.pane, pane.isFirstResponder { pane.resignFirstResponder() }
                     } else {
                         controller.restoreGatewayFocus()
                     }
@@ -292,6 +303,7 @@ struct GatewayConnectionCard: View {
     }
 
     @Environment(\.narrowGateway) private var narrow
+    @Environment(\.gatewayPageID) private var pageID
     let controller: any ServerGateway
     let status: Status
     let metrics: [ConnectionStatusCard.Spec]
@@ -334,7 +346,8 @@ struct GatewayConnectionCard: View {
             )
             .confirmationDialog(
                 "Disconnect from \(title)?",
-                isPresented: Binding(get: { controller.confirmsDisconnect }, set: { controller.confirmsDisconnect = $0 }),
+                isPresented: Binding(get: { controller.confirmsDisconnect }, set: { controller.confirmsDisconnect = $0 })
+                    .onPromptPage(pageID, of: controller),
                 titleVisibility: .visible
             ) {
                 Button("Disconnect", role: .destructive, action: disconnect)

@@ -124,6 +124,7 @@ struct TmuxSessionDashboardView: View {
                     }
                     .disabled(controller.didEnd)
                 }
+                ToolbarItem(placement: .secondaryAction) { ResetTabLayoutButton(projection: controller) }
             }
             .overlay {
                 if isLoading && sessions.isEmpty {

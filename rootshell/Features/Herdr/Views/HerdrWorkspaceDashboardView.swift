@@ -143,6 +143,7 @@ struct HerdrWorkspaceDashboardView: View {
                     }
                     .disabled(!state.isActive || state.isBusy)
                 }
+                ToolbarItem(placement: .secondaryAction) { ResetTabLayoutButton(projection: controller) }
             }
             .refreshable { await refreshNow() }
             .background {

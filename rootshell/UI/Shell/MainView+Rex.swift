@@ -59,11 +59,26 @@ extension MainView {
         tab.rexGatewayUUID = pane.uuid
         tabsModel.markGroupingInputsChanged(for: tab.id)
         pane.bind(controller)
+        // Only a relaunch puts the status tab back where it was.
+        let key = RemoteTabKey(server: "gateway:" + endpoint.storeKey, window: "gateway")
+        if saved != nil, tabsModel.layout.contains(key) {
+            TabPlacement.identify(tab, as: key, for: controller)
+        } else {
+            TabPlacement.forget([key])
+            tab.placementKey = key
+            tabsModel.layout.identify(tab.id, as: key)
+        }
+        installGatewayClose(for: tab)
+        pane.onDisconnect = { [weak controller] in controller?.disconnect() }
+    }
+
+    /// Again when the status tab moves here from another window.
+    func installGatewayClose(for tab: TabModel) {
+        guard tab.isRexGateway, !tab.isRexStatusCopy, let controller = RexController.controller(forTab: tab) else { return }
         let tabID = tab.id
         controller.closeGatewayTab = {
             guard let index = terminals.firstIndex(where: { $0.id == tabID }) else { return }
             closeTab(at: index)
         }
-        pane.onDisconnect = { [weak controller] in controller?.disconnect() }
     }
 }

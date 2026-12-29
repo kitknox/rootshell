@@ -47,14 +47,17 @@ struct RexSessionJoinPicker: View {
 
 struct RexHostView: View {
     @Bindable var controller: RexController
+    let pageID: UUID
     let disconnect: () -> Void
 
     @Setting(Settings.Multiplexer.rexRemoteControl) private var remoteControlEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var renameText = ""
 
+    /// The servers the window this page is in shows.
     private var sessionHosts: [RexController] {
-        RexController.all.filter { $0.isActive && $0.hostWindowId == controller.hostWindowId }
+        guard let model = TabPlacement.window(showingPane: pageID)?.model else { return [controller] }
+        return RexController.all.filter { $0.isActive && ($0.isHosted(by: model) || $0.statusTab(in: model) != nil) }
             .sorted {
                 ($0.serverName, $0.kindLabel, $0.gatewayUUID.uuidString) <
                 ($1.serverName, $1.kindLabel, $1.gatewayUUID.uuidString)
@@ -63,15 +66,17 @@ struct RexHostView: View {
 
     var body: some View {
         content
-            .confirmationDialog("New Session on Host", isPresented: $controller.choosingSessionHost) {
+            .confirmationDialog("New Session on Host", isPresented: here($controller.choosingSessionHost)) {
                 ForEach(sessionHosts, id: \.gatewayUUID) { host in
-                    Button("\(host.serverName) · \(host.kindLabel)") { host.createSession(label: nil) }
+                    Button("\(host.serverName) · \(host.kindLabel)") {
+                        host.createSession(label: nil, from: TabPlacement.window(showingPane: pageID)?.windowId)
+                    }
                 }
             }
-            .alert("Rename Session", isPresented: Binding(
+            .alert("Rename Session", isPresented: here(Binding(
                 get: { controller.renameRequest != nil },
                 set: { if !$0 { controller.renameRequest = nil } }
-            )) {
+            ))) {
                 TextField("Session name", text: $renameText)
                 Button("Rename") {
                     if let sessionID = controller.renameRequest {
@@ -83,15 +88,15 @@ struct RexHostView: View {
             } message: {
                 Text("Leave it blank for the name the server chose.")
             }
-            .onChange(of: controller.renameRequest) { _, sessionID in
+            .onChange(of: controller.renameRequest, initial: true) { _, sessionID in
                 renameText = sessionID.flatMap(label(of:)) ?? ""
             }
             .confirmationDialog(
                 controller.closeRequest.flatMap(label(of:)).map { String(localized: "Close \($0)?") } ?? "",
-                isPresented: Binding(
+                isPresented: here(Binding(
                     get: { controller.closeRequest != nil },
                     set: { if !$0 { controller.closeRequest = nil } }
-                ),
+                )),
                 titleVisibility: .visible
             ) {
                 Button("Close Session", role: .destructive) {
@@ -106,7 +111,7 @@ struct RexHostView: View {
                 controller.endpoint.isLocal
                     ? String(localized: "Stop the \(controller.serverKind.name) server on this Mac?")
                     : String(localized: "Stop the \(controller.serverKind.name) server on \(controller.serverName)?"),
-                isPresented: $controller.confirmsStop,
+                isPresented: here($controller.confirmsStop),
                 titleVisibility: .visible
             ) {
                 Button("Stop Server", role: .destructive) { controller.stopServer() }
@@ -114,6 +119,11 @@ struct RexHostView: View {
             } message: {
                 Text("Every session ends, for every device connected to it.")
             }
+            .environment(\.gatewayPageID, pageID)
+    }
+
+    private func here(_ isPresented: Binding<Bool>) -> Binding<Bool> {
+        isPresented.onPromptPage(pageID, of: controller)
     }
 
     private func label(of sessionID: String) -> String? {
@@ -234,6 +244,7 @@ struct RexHostView: View {
             Button("New Session on Host…", systemImage: "desktopcomputer") { controller.choosingSessionHost = true }
             Button("Reopen Closed", systemImage: "arrow.uturn.backward") { controller.reopenClosed() }
             Button("Refresh Sessions", systemImage: "arrow.clockwise") { controller.refreshSessions() }
+            ResetTabLayoutButton(projection: controller)
             if controller.canStopServer {
                 Divider()
                 Button("Stop Server…", systemImage: "power", role: .destructive) { controller.confirmsStop = true }
@@ -252,17 +263,14 @@ struct RexHostView: View {
 
     private var sessionList: some View {
         let sessions = controller.sessions
-        // Follow the local tab bar's order, excluding other connections to the same host.
-        let tabs = controller.tabsModel?.tabs.filter {
-            $0.isRexWindow && $0.rexGatewayUUID == controller.gatewayUUID
-        } ?? []
+        let tabs = controller.projectedTabs
         let bySession = Dictionary(grouping: tabs, by: \.rexSessionId)
         return VStack(spacing: 0) {
             ForEach(sessions, id: \.sessionId) { session in
                 let selected = controller.showsGatewayKeys && session.sessionId == controller.gatewaySelection
                 RexSessionRow(controller: controller, session: session,
                               tabs: bySession[session.sessionId] ?? [], selected: selected)
-                    .gatewayRow(session.sessionId, controller: controller)
+                    .gatewayRow(session.sessionId)
                 if session.sessionId != sessions.last?.sessionId {
                     Divider().padding(.leading, dynamicTypeSize.isAccessibilitySize ? 16 : 64)
                 }

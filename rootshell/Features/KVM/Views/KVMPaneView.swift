@@ -266,11 +266,7 @@ final class KVMPaneView: SplitPaneView, ObservableObject {
     }
 
     func rehostHostingController(under parent: UIViewController) {
-        guard let controller = hostingController, controller.parent !== parent else { return }
-        controller.willMove(toParent: nil)
-        controller.removeFromParent()
-        parent.addChild(controller)
-        controller.didMove(toParent: parent)
+        hostingController?.rehome(under: parent)
     }
 
     func rehostHostingControllerToCurrentAncestor() {

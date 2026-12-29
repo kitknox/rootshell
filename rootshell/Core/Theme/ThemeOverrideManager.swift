@@ -113,6 +113,13 @@ final class ThemeOverrideManager {
         setTabTheme(tabId: tabId, themeName: nil)
     }
 
+    /// A tab that replaces another takes over its theme.
+    func moveTabOverride(from old: UUID, to new: UUID) {
+        guard let theme = getTabTheme(tabId: old) else { return }
+        clearTabOverride(tabId: old)
+        setTabTheme(tabId: new, themeName: theme)
+    }
+
     /// Check if a tab has a theme override
     func hasTabOverride(tabId: UUID) -> Bool {
         tabOverrides[tabId] != nil

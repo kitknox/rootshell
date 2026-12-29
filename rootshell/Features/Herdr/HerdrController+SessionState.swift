@@ -45,9 +45,8 @@ extension HerdrController {
 
     func presentTabErrorIfNeeded(title: String, message: String) {
         guard !tabs.isEmpty,
-              let selected = tabsModel.selectedTabID,
-              selected == gatewayTabID || tabs.values.contains(where: { $0.id == selected }),
-              let window = tabsModel.tab(withID: selected)?.focusedTerminal?.window ?? gateway?.window,
+              let window = frontTab?.focusedTerminal?.window
+                ?? (tabsModel.selectedTabID == gatewayTabID ? gateway?.window : nil),
               window.isKeyWindow,
               let root = window.rootViewController else { return }
         var presenter = root

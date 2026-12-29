@@ -183,7 +183,8 @@ final class HerdrController {
     var nameMetadataBoot: String?
     let management = HerdrManagementState()
     var managementRevision: UInt64 = 0
-    var paneMoveSelectionRevision: UInt64?
+    /// The selection a pane move may replace, in the window it started from.
+    var paneMoveSelection: (model: TabsModel, revision: UInt64)?
     /// An emptied source tab can close before pane.moved identifies the new
     /// pane ID. Keep the terminal surface/session alive across that gap.
     var pendingPaneMoveTerminals: [UUID: String] = [:]
@@ -398,7 +399,7 @@ final class HerdrController {
     /// The selected tab in `model` changed: its controllers size and attach
     /// the newly visible panes first.
     static func selectedTabDidChange(in model: TabsModel) {
-        for controller in all where controller.weakTabsModel === model {
+        for controller in all where controller.isHosted(by: model) {
             controller.selectedTabDidChange()
         }
     }
@@ -725,12 +726,9 @@ final class HerdrController {
         channelDidClose(error)
     }
 
-    /// Ends control mode for every gateway hosted in a window being torn
-    /// down, while its tabs model is still alive.
-    static func stopAll(inWindow windowId: String) {
-        for controller in all where controller.hostWindowId == windowId {
-            controller.stop()
-        }
+    func gatewayDidMove(toWindow windowId: String, model: TabsModel) {
+        hostWindowId = windowId
+        weakTabsModel = model
     }
 
     /// A pane's output writer dropped bytes: its screen is unreliable until
@@ -882,6 +880,7 @@ final class HerdrController {
 
     var firstVisibleWindowTab: TabModel? {
         let mine = Set(tabs.values.map(\.id))
+        // A hidden gateway needs a tab in its own window to land on.
         return tabsModel.tabs.first { mine.contains($0.id) && !$0.isHiddenTmuxWindow }
     }
 
@@ -911,8 +910,7 @@ final class HerdrController {
         didAutoHideGateway = true
         guard let gatewayTabID, let tab = tabsModel.tab(withID: gatewayTabID) else { return }
         tab.isHiddenTmuxWindow = false
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        tab.selectInWindow()
     }
 
     /// Opt-in: once projected tabs exist, hide the gateway shell tab and land
@@ -950,6 +948,7 @@ final class HerdrController {
         stopLegacyMode()
         detachAllLocally()
         pruneAll()
+        TabPlacement.projectionDidEnd(self)
         Self.controllers.removeValue(forKey: gatewayUUID)
         if let gateway {
             // The plain shell honours the user's own setting again.

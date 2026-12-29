@@ -559,6 +559,15 @@ struct MainView: View {
                             )
                         } else if restorationInFlight, terminals.isEmpty {
                             RestoreStatus(title: nil, message: "Restoring tabs…") { EmptyView() }
+                        } else if ghosttyApp.readiness == .ready, tabsModel.awaitsServerTabs {
+                            RestoreStatus(title: nil, message: "This window's tabs return when their server reconnects.") {
+                                HStack(spacing: 20) {
+                                    if let session = TabPlacement.unopenedWindow {
+                                        Button("Open Other Window") { TabPlacement.open(session) }
+                                    }
+                                    Button("New Tab", action: handleNewTabCommand)
+                                }
+                            }
                         } else if ghosttyApp.readiness == .ready, terminals.isEmpty, !windowClosingAfterTabTransfer {
                             // Empty state - shown when all tabs are closed
                             EmptyStateResponder(

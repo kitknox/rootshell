@@ -45,7 +45,7 @@ extension MainView {
 
     /// Serialize current window state for persistence
     func serializeWindowState() -> SerializableWindow? {
-        guard !terminals.isEmpty else { return nil }
+        guard !terminals.isEmpty || tabsModel.awaitsServerTabs else { return nil }
 
         // Build the ordered list of persisted tabs. Ordinary tabs (including the
         // tmux gateway tab, which is a real tssh session) serialize fully. A
@@ -92,7 +92,8 @@ extension MainView {
                     tmuxWindowId: tmuxWindowId,
                     owningGatewayTerminalUUID: owner,
                     tmuxFontSizeOverride: tab.tmuxFontSizeOverride,
-                    isHiddenTmuxWindow: tab.isHiddenTmuxWindow ? true : nil
+                    isHiddenTmuxWindow: tab.isHiddenTmuxWindow ? true : nil,
+                    placementKey: tab.placementKey
                 )))
             } else {
                 let splitTree = tab.splitTree.serialize()
@@ -224,7 +225,9 @@ extension MainView {
         }
 
         // A window containing only Rex/Rootplex has no serialized terminal tabs.
-        guard !persisted.isEmpty || !rexConnections.isEmpty else { return nil }
+        // Nor has one that shows only tabs of a gateway in another window.
+        guard !persisted.isEmpty || !rexConnections.isEmpty || tabsModel.awaitsServerTabs
+            || terminals.contains(where: { $0.placementKey != nil }) else { return nil }
         return SerializableWindow(
             id: windowId,
             tabs: serializedTabs,
@@ -247,7 +250,8 @@ extension MainView {
             frameOriginY: savedFrame.map { Double($0.origin.y) },
             frameWidth: savedFrame.map { Double($0.size.width) },
             frameHeight: savedFrame.map { Double($0.size.height) },
-            rexConnections: rexConnections.isEmpty ? nil : rexConnections
+            rexConnections: rexConnections.isEmpty ? nil : rexConnections,
+            layout: tabsModel.layout.remoteKeys.isEmpty ? nil : tabsModel.layoutForPersistence
         )
     }
 
@@ -266,7 +270,10 @@ extension MainView {
         // with preserveExistingTitle: true, so no follow-up setupTitleObservation
         // call is needed here.
         var restoredTabIDsBySavedID: [UUID: UUID] = [:]
+        let savedLayout = WindowStateManager.shared.takeClaimedLayout(ofWindow: state.id)
         for savedTab in state.tabs {
+            // Moved to another window, or reset, before this one came back.
+            if let key = savedTab.placementKey, let savedLayout, !savedLayout.contains(key) { continue }
             if let tab = restoreTab(savedTab) {
                 terminals.append(tab)
                 restoredTabIDsBySavedID[savedTab.id] = tab.id
@@ -302,6 +309,9 @@ extension MainView {
             !(tab.owningGatewayTerminalUUID.map { resumableOwnerUUIDs.contains($0) } ?? false)
         }
         tabsModel.clearStaleGroupOverrides()
+        if let layout = savedLayout {
+            tabsModel.restoreLayout(layout.remapped(locals: restoredTabIDsBySavedID))
+        }
 
         // Resolve the saved selection by identity after filtering skipped
         // tabs. The saved index indexes state.tabs, not the shorter live list.
@@ -353,7 +363,7 @@ extension MainView {
 
         // A Rex-only window can lose every endpoint or share its server
         // with another scene. Use the normal first-window experience.
-        if terminals.isEmpty, state.tabs.isEmpty, !connections.isEmpty {
+        if terminals.isEmpty, state.tabs.isEmpty, !connections.isEmpty, !tabsModel.awaitsServerTabs {
             #if targetEnvironment(macCatalyst)
             // The visor already awaited the helper and needs a synchronous
             // result from ensureVisorHasTerminal.
@@ -372,6 +382,10 @@ extension MainView {
         // (a nil selection would keep every tab at opacity 0).
         tabsModel.isGroupedModeEnabled = state.tabGroupingEnabled ?? false
         tabsModel.repairSelectionIfNeeded()
+        // After every other rule for the selection: a server tab in front
+        // takes it back from the stand-in chosen above.
+        tabsModel.awaitSelection(savedLayout?.selected)
+        TabPlacement.pull(into: windowId, model: tabsModel)
 
         // Restored pane views default to visible before their Ghostty surfaces
         // exist. Seed the final tab visibility now so hidden tabs create their
@@ -464,6 +478,7 @@ extension MainView {
             tab.isTmuxWindow = true
             tab.awaitingTmuxReconcile = true
             tab.pendingTmuxWindowId = tmuxWindowId
+            tab.placementKey = savedTab.placementKey
             tab.owningGatewayTerminalUUID = savedTab.owningGatewayTerminalUUID
             tab.tmuxFontSizeOverride = savedTab.tmuxFontSizeOverride
             // A window hidden at save time restores hidden, so it never
@@ -473,10 +488,7 @@ extension MainView {
             // Re-apply any per-tab theme override under the new tab id (the tab
             // keeps this id through adoption, so the theme survives). Mirrors the
             // remap in the normal path below, which this early return skips.
-            if let themeName = themeOverrideManager.getTabTheme(tabId: savedTab.id) {
-                themeOverrideManager.clearTabOverride(tabId: savedTab.id)
-                themeOverrideManager.setTabTheme(tabId: tab.id, themeName: themeName)
-            }
+            themeOverrideManager.moveTabOverride(from: savedTab.id, to: tab.id)
             let redactedTitle = TmuxDebugLogger.redact(savedTab.title)
             Ghostty.logger.info("Restored tmux window placeholder @\(tmuxWindowId) title=\(redactedTitle)")
             TmuxDebugLogger.shared.event("RESTORE", "placeholder win=\(tmuxWindowId) owner=\(savedTab.owningGatewayTerminalUUID?.uuidString.prefix(8) ?? "nil") title=\(redactedTitle)")
@@ -545,10 +557,7 @@ extension MainView {
         }
 
         // Re-apply tab theme override with new tab ID if there was one for the old ID
-        if let themeName = themeOverrideManager.getTabTheme(tabId: savedTab.id) {
-            themeOverrideManager.clearTabOverride(tabId: savedTab.id)
-            themeOverrideManager.setTabTheme(tabId: tab.id, themeName: themeName)
-        }
+        themeOverrideManager.moveTabOverride(from: savedTab.id, to: tab.id)
 
         return tab
     }

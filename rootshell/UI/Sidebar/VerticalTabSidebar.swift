@@ -292,7 +292,6 @@ struct VerticalTabSidebar: View {
     let onTransferToNearby: (TabModel) -> Void
     let tabHasThemeOverride: (UUID) -> Bool
     let onClearThemeOverride: (UUID) -> Void
-    let onMoveTabToNewWindow: (TabModel) -> Void
     let onMoveTabsToNewWindow: ([UUID]) -> Void
 
     // Sheets presented from here don't get MainView's themedSheet treatment.
@@ -344,6 +343,8 @@ struct VerticalTabSidebar: View {
     // System drag and drop; a custom drag gesture blocked scrolling.
     @State private var draggingRowID: UUID? = nil
     @State private var draggingSectionID: TabGroupID? = nil
+    /// What the drag carries to another window.
+    @State private var draggedTabIDs: [UUID] = []
     private struct RexSessionDrag {
         let owner: UUID
         let source: String
@@ -521,7 +522,6 @@ struct VerticalTabSidebar: View {
                 return .none
             case .flat:
                 // Herdr arranges the tabs of its spaces.
-                if !tab.allowsLocalReorder(inProject: inProject) { return .none }
                 // A hidden Rex server has no place among the visible tabs.
                 return tab.isHiddenTmuxWindow && tab.rexGatewayUUID != nil ? .none : .local
             case .gatewayHeader, .pane, .hiddenHeader, .hiddenWindowRow, .projectHeader,
@@ -720,7 +720,7 @@ struct VerticalTabSidebar: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .rexSessionDisclosureChanged)) { note in
             guard let change = note.object as? RexSessionDisclosureChange,
-                  RexController.controller(forGateway: change.gateway)?.tabsModel === tabsModel else { return }
+                  RexController.controller(forGateway: change.gateway)?.isHosted(by: tabsModel) == true else { return }
             change.apply(to: &collapsedGroups)
         }
         .onReceive(NotificationCenter.default.publisher(for: .tabSwitcherVisibilityChanged)) { note in
@@ -728,10 +728,8 @@ struct VerticalTabSidebar: View {
             isPanelVisible = visible
         }
         .onReceive(NotificationCenter.default.publisher(for: .tabTransferDragStateChanged)) { _ in
-            guard let draggingID = draggingRowID,
-                  !TabTransferCoordinator.shared.isActiveDrag(sourceWindowId: windowId, tabID: draggingID) else {
-                return
-            }
+            guard !draggedTabIDs.isEmpty,
+                  TabTransferCoordinator.shared.draggedTabIDs(from: windowId) != draggedTabIDs else { return }
             clearLocalDragState()
         }
         // The dashboard sheet took first responder; reclaim it on dismiss.
@@ -1118,7 +1116,7 @@ struct VerticalTabSidebar: View {
         // Catches drops between rows.
         .onDrop(of: [TabTransferCoordinator.dragUTType, .text], delegate: SidebarContainerDropDelegate(
             onPerform: {
-                if TabTransferCoordinator.shared.canAcceptActiveDrag(in: windowId) {
+                if TabTransferCoordinator.shared.isDragFromAnotherWindow(than: windowId) {
                     return receiveCrossWindowDrop()
                 }
                 return completeDrag()
@@ -1233,7 +1231,11 @@ struct VerticalTabSidebar: View {
         case .gatewayHeader(_, _, let ownerID):
             // Reveal before selecting. The sidebar's normal callbacks handle
             // auto-hide, keyboard ownership and focus inside a split tab.
-            if let gateway = row.tab.serverGateway, gateway.gatewayUUID == ownerID {
+            if let gateway = row.tab.serverGateway, row.tab.hostModel !== tabsModel || row.tab.isRexStatusCopy {
+                gateway.showStatusTab()
+                // The normal path from here, so the switcher closes.
+                if let copy = tabsModel.selectedTab, copy.isRexStatusCopy { onSelectTab(copy.id) }
+            } else if let gateway = row.tab.serverGateway, gateway.gatewayUUID == ownerID {
                 gateway.revealGatewayTab()
                 if row.tab.splitTree.count > 1 {
                     onSelectPane(row.tab.id, ownerID)
@@ -1447,7 +1449,7 @@ struct VerticalTabSidebar: View {
                         isHighlighted: isHighlighted
                     )
                 } menu: {
-                    moveGroupToWindowItems(for: groupID, isGateway: false)
+                    moveGroupToWindowItems(for: groupID)
                     rexGroupHeaderMenu(for: groupID)
                 }
                 .equatable()
@@ -1464,13 +1466,13 @@ struct VerticalTabSidebar: View {
                     header
                 } menu: {
                     if let controller = RexController.controller(forGateway: ownerID) {
-                        RexServerMenuItems(controller: controller)
+                        RexServerMenuItems(controller: controller) { placementItems(for: row.tab) }
                     } else if row.tab.isHerdrCoreGateway {
                         flatRowMenu(for: row.tab)
                     } else if row.tab.isHerdrGateway {
                         herdrGatewayHeaderMenu(for: row.tab)
                     } else {
-                        gatewayHeaderMenu(for: row.tab, ownerID: ownerID)
+                        gatewayHeaderMenu(for: row.tab)
                     }
                 }
                 .equatable()
@@ -1605,7 +1607,8 @@ struct VerticalTabSidebar: View {
                     draggingRowID = nil
                     dragAssignedGroup = false
                     scheduleDragStateExpiration(rowID: nil, sectionID: projectID.rawValue)
-                    return NSItemProvider(object: projectID.rawValue as NSString)
+                    return beginDrag(
+                        of: tabsModel.projectSections.first { $0.id == projectID }?.tabIDs ?? [], isSection: true)
                 }
                 if let sectionID = draggableSectionID(for: row) {
                     if case .groupHeader = row.kind, sectionID.kind == .rex, let session = row.tab.rexSessionId,
@@ -1618,13 +1621,13 @@ struct VerticalTabSidebar: View {
                     draggingRowID = nil
                     dragAssignedGroup = false
                     scheduleDragStateExpiration(rowID: nil, sectionID: sectionID.rawValue)
-                    return NSItemProvider(object: sectionID.rawValue as NSString)
+                    return beginDrag(of: sectionTabIDs(sectionID, for: row), isSection: true)
                 }
                 draggingRowID = row.tab.id
                 draggingSectionID = nil
                 dragAssignedGroup = false
                 scheduleDragStateExpiration(rowID: row.tab.id, sectionID: nil)
-                return TabTransferCoordinator.shared.beginDrag(sourceWindowId: windowId, tabID: row.tab.id)
+                return beginDrag(of: [row.tab.id], isSection: false)
             },
             dropDelegate: SidebarRowDropDelegate(
                 targetRowID: row.id,
@@ -1632,7 +1635,7 @@ struct VerticalTabSidebar: View {
                     handleDragEntered(targetRowID: targetRowID, rows: rows)
                 },
                 onPerform: {
-                    if TabTransferCoordinator.shared.canAcceptActiveDrag(in: windowId) {
+                    if TabTransferCoordinator.shared.isDragFromAnotherWindow(than: windowId) {
                         let group = tabsModel.isGroupedModeEnabled ? containingSectionID(for: row) : nil
                         return TabTransferCoordinator.shared.receiveActiveDrag(
                             in: windowId,
@@ -1641,13 +1644,41 @@ struct VerticalTabSidebar: View {
                             isDestinationWindowFocused: true
                         )
                     }
-                    return completeDrag()
+                    return completeDrag(onto: row)
                 }
             ),
             dragPreview: {
                 dragPreview(for: row, gatewayOwnerIDs: gatewayOwnerIDs)
             }
         ))
+    }
+
+    private func beginDrag(of tabIDs: [UUID], isSection: Bool) -> NSItemProvider {
+        let tabIDs = isSection ? tabIDs.filter { tabsModel.tab(withID: $0)?.isRexStatusCopy != true } : tabIDs
+        draggedTabIDs = tabIDs
+        return TabTransferCoordinator.shared.beginDrag(
+            sourceWindowId: windowId, tabIDs: tabIDs, isSection: isSection)
+    }
+
+    /// An ungrouped server's one header stands for all its tabs.
+    private func sectionTabIDs(_ section: TabGroupID, for row: SidebarRow) -> [UUID] {
+        if section.kind == .rex, case .gatewayHeader(_, _, let owner) = row.kind {
+            return tabsModel.serverFamilyTabIDs(ownerID: owner)
+        }
+        return movableTabIDs(ofGroup: section)
+    }
+
+    /// The gateway's tab shows with the session visited last, but stays while
+    /// other sessions of its server do.
+    private func movableTabIDs(ofGroup groupID: TabGroupID) -> [UUID] {
+        let tabIDs = (tabsModel.availableGroups.first { $0.id == groupID }?.tabIDs ?? [])
+            .filter { tabsModel.tab(withID: $0)?.isRexStatusCopy != true }
+        guard groupID.kind == .rex,
+              let gateway = tabIDs.lazy.compactMap(tabsModel.tab(withID:)).first(where: { !$0.isRexWindow }),
+              tabsModel.tabs.contains(where: {
+                  $0.isRexWindow && $0.rexGatewayUUID == gateway.rexGatewayUUID && !tabIDs.contains($0.id)
+              }) else { return tabIDs }
+        return tabIDs.filter { $0 != gateway.id }
     }
 
     private func cancelDragStateExpiration() {
@@ -1659,6 +1690,7 @@ struct VerticalTabSidebar: View {
 
     private func clearLocalDragState() {
         cancelDragStateExpiration()
+        draggedTabIDs = []
         rexSessionDrag = nil
         draggingRowID = nil
         draggingSectionID = nil
@@ -1986,80 +2018,17 @@ struct VerticalTabSidebar: View {
         }
     }
 
-    @ViewBuilder
-    private func moveToWindowItems(for tab: TabModel) -> some View {
-        if TabTransferCoordinator.canOfferWindowTransfers,
-           TabTransferCoordinator.shared.canTransfer(tab) {
-            let targets = TerminalWindowRegistry.targets(excluding: windowId)
-            Menu {
-                ForEach(targets) { target in
-                    Button {
-                        _ = TabTransferCoordinator.shared.move(
-                            tabID: tab.id,
-                            from: windowId,
-                            to: target.id,
-                            isDestinationWindowFocused: false
-                        )
-                    } label: {
-                        Label("\(target.title) (\(target.tabCount))", systemImage: "macwindow")
-                    }
-                }
-                if !targets.isEmpty {
-                    Divider()
-                }
-                Button {
-                    onMoveTabToNewWindow(tab)
-                } label: {
-                    Label("New Window", systemImage: "plus.rectangle.on.rectangle")
-                }
-            } label: {
-                Label("Move to Window", systemImage: "arrowshape.turn.up.right")
-            }
-        }
+    private func placementItems(for tab: TabModel) -> some View {
+        PlacementMenuItems(tab: tab, tabsModel: tabsModel, windowId: windowId, onMoveToNewWindow: onMoveTabsToNewWindow)
     }
 
+    /// Single-tab groups already have the per-tab item.
     @ViewBuilder
-    private func moveGroupToWindowItems(for groupID: TabGroupID, isGateway: Bool) -> some View {
-        // Gateways move their whole tmux family, including hidden and regrouped
-        // tabs, so adoption stays coherent; groups use effective membership.
-        let tabIDs: [UUID] = {
-            if isGateway, let ownerID = groupID.tmuxOwnerID {
-                return tabsModel.tmuxFamilyTabIDs(ownerID: ownerID)
-            }
-            return tabsModel.availableGroups.first(where: { $0.id == groupID })?.tabIDs ?? []
-        }()
-        let members = tabIDs.compactMap { tabsModel.tab(withID: $0) }
-        // All-or-nothing; single-tab groups already have the per-tab item.
-        if TabTransferCoordinator.canOfferWindowTransfers,
-           (isGateway || members.count >= 2),
-           TabTransferCoordinator.shared.canTransferEntireBatch(tabIDs, in: windowId) {
-            let targets = TerminalWindowRegistry.targets(excluding: windowId)
-            Menu {
-                ForEach(targets) { target in
-                    Button {
-                        _ = TabTransferCoordinator.shared.moveTabs(
-                            tabIDs,
-                            from: windowId,
-                            to: target.id,
-                            isDestinationWindowFocused: false
-                        )
-                    } label: {
-                        Label("\(target.title) (\(target.tabCount))", systemImage: "macwindow")
-                    }
-                }
-                if !targets.isEmpty {
-                    Divider()
-                }
-                Button {
-                    onMoveTabsToNewWindow(tabIDs)
-                } label: {
-                    Label("New Window", systemImage: "plus.rectangle.on.rectangle")
-                }
-            } label: {
-                Label(
-                    isGateway ? "Move Gateway to Window" : "Move Group to Window",
-                    systemImage: "arrowshape.turn.up.right"
-                )
+    private func moveGroupToWindowItems(for groupID: TabGroupID) -> some View {
+        let tabIDs = movableTabIDs(ofGroup: groupID)
+        if tabIDs.count > 1 {
+            MoveToWindowMenu(title: "Move Group to Window", tabIDs: tabIDs, windowId: windowId) {
+                onMoveTabsToNewWindow(tabIDs)
             }
         }
     }
@@ -2188,7 +2157,10 @@ struct VerticalTabSidebar: View {
             onToggleCollapse: { toggleGatewayCollapse(controller.gatewayUUID) },
             onNewWindow: newWindow,
             onShowDashboard: { activateRow(row) },
-            onClose: { onCloseTab(row.tab.id) },
+            onClose: {
+                let isHome = row.tab.hostModel === tabsModel && !row.tab.isRexStatusCopy
+                isHome ? onCloseTab(row.tab.id) : controller.disconnect()
+            },
             onTap: {
                 highlightedRowID = row.id
                 activateRow(row)
@@ -2221,7 +2193,7 @@ struct VerticalTabSidebar: View {
         ServerTabMenuItems(tab: tab)
         LocalFloatingPanesMenuItems(tab: tab)
         transferAndThemeItems(for: tab)
-        moveToWindowItems(for: tab)
+        placementItems(for: tab)
         groupOverrideMenuItem(for: tab)
         Divider()
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
@@ -2248,7 +2220,7 @@ struct VerticalTabSidebar: View {
             onShowTmuxSessions: { showTmuxSessionsLocally($0) }
         )
         transferAndThemeItems(for: tab)
-        moveToWindowItems(for: tab)
+        placementItems(for: tab)
         groupOverrideMenuItem(for: tab)
         Divider()
         TmuxGatewayDetachMenuItem(
@@ -2281,7 +2253,7 @@ struct VerticalTabSidebar: View {
     }
 
     @ViewBuilder
-    private func gatewayHeaderMenu(for tab: TabModel, ownerID: UUID) -> some View {
+    private func gatewayHeaderMenu(for tab: TabModel) -> some View {
         connectionAddressCopyItems(for: tab)
         connectionInfoItem(for: tab)
         TmuxTabMenuItems(
@@ -2292,8 +2264,7 @@ struct VerticalTabSidebar: View {
             onShowTmuxSessions: { showTmuxSessionsLocally($0) }
         )
         transferAndThemeItems(for: tab)
-        // The whole family, or the controller's baseWindowId splits from its windows.
-        moveGroupToWindowItems(for: .tmux(ownerID: ownerID), isGateway: true)
+        placementItems(for: tab)
         groupOverrideMenuItem(for: tab)
         Divider()
         TmuxGatewayDetachMenuItem(
@@ -2314,6 +2285,7 @@ struct VerticalTabSidebar: View {
         connectionInfoItem(for: tab)
         HerdrTabMenuItems(tab: tab, dialogs: herdrDialogs)
         transferAndThemeItems(for: tab)
+        placementItems(for: tab)
         groupOverrideMenuItem(for: tab)
         Divider()
         HerdrGatewayDetachMenuItem(tab: tab, dialogs: herdrDialogs)
@@ -2575,15 +2547,26 @@ struct VerticalTabSidebar: View {
             return
         }
 
-        // A Rex tab moves only among its session's tabs: the server keeps
-        // each session's order, and the drop tells it the new place.
+        // Within its session a Rex tab changes the server's order. Another
+        // session of the server takes it at the drop, and a group of the
+        // user's own takes it here.
         if source.tab.isRexWindow {
-            let siblingIDs = rows.filter { $0.dragClass == .local && Self.isRexSessionSibling(source.tab, $0.tab) }
-                .map(\.tab.id)
-            guard target.dragClass == .local, Self.isRexSessionSibling(source.tab, target.tab),
-                  let moved = TabOrderRules.moving(draggingID, to: target.tab.id, in: siblingIDs) else { return }
-            onReorderClass(moved, draggingID)
-            return
+            if target.tab.isRexWindow, target.tab.rexGatewayUUID == source.tab.rexGatewayUUID,
+               !isRegroupedRexTab(target.tab) {
+                if target.tab.rexSessionId != source.tab.rexSessionId { return }
+                if isRegroupedRexTab(source.tab) {
+                    tabsModel.clearGroupOverride(for: draggingID)
+                    dragAssignedGroup = true
+                } else if target.dragClass == .local {
+                    let siblingIDs = rows.filter {
+                        $0.dragClass == .local && Self.isRexSessionSibling(source.tab, $0.tab) && !isRegroupedRexTab($0.tab)
+                    }.map(\.tab.id)
+                    guard let moved = TabOrderRules.moving(draggingID, to: target.tab.id, in: siblingIDs) else { return }
+                    onReorderClass(moved, draggingID)
+                }
+                return
+            }
+            guard tabsModel.isGroupedModeEnabled else { return }
         }
 
         // Rex groups are the server's: another tab cannot join one.
@@ -2751,8 +2734,9 @@ struct VerticalTabSidebar: View {
         onMoveTab(from, to)
     }
 
+    /// `target` is the row dropped on, or nil past the last one.
     @discardableResult
-    private func completeDrag() -> Bool {
+    private func completeDrag(onto target: SidebarRow? = nil) -> Bool {
         cancelDragStateExpiration()
         if tabsModel.draggingProjectGroupID != nil {
             tabsModel.draggingProjectGroupID = nil
@@ -2779,6 +2763,15 @@ struct VerticalTabSidebar: View {
         }
         guard let draggingID = draggingRowID else { return false }
         draggingRowID = nil
+        if let tab = tabsModel.tab(withID: draggingID), let target = target?.tab,
+           tab.isRexWindow, target.isRexWindow, target.rexGatewayUUID == tab.rexGatewayUUID,
+           !projectGroupingActive, !isRegroupedRexTab(target),
+           let session = target.rexSessionId, session != tab.rexSessionId {
+            dragAssignedGroup = false
+            RexController.controller(forTab: tab)?.moveWindow(tab, to: session)
+            TabTransferCoordinator.shared.clearDrag()
+            return true
+        }
         let shouldCommitRemoteOrder = !dragAssignedGroup && !projectGroupingActive
         dragAssignedGroup = false
         if shouldCommitRemoteOrder {
@@ -2820,9 +2813,9 @@ struct VerticalTabSidebar: View {
                 if let selected = tabsModel.selectedTab, selected.isRexWindow, selected.rexGatewayUUID == ownerID {
                     controller.requestNewWindow(near: selected)
                 } else if let sessionID = rexSessionsWithTabs(controller).first ?? controller.attachedSessionIDs.first {
-                    controller.requestNewWindow(inSession: sessionID)
+                    controller.requestNewWindow(inSession: sessionID, from: windowId)
                 } else {
-                    controller.createSession(label: nil)
+                    controller.createSession(label: nil, from: windowId)
                 }
             }
         }
@@ -2835,7 +2828,7 @@ struct VerticalTabSidebar: View {
             ) {
                 let selected = tabsModel.selectedTab
                 let address = selected?.owningGatewayTerminalUUID == ownerID ? selected?.herdrCoreAddress : nil
-                controller.newTerminal(target: controller.launchTarget(near: address))
+                controller.newTerminal(target: controller.launchTarget(near: address), from: windowId)
             }
         }
         let isHerdr = row.tab.isHerdrGateway
@@ -3118,7 +3111,8 @@ struct VerticalTabSidebar: View {
             switch row.kind {
             case .flat, .windowRow:
                 gatewayPane = nil
-            case .gatewayHeader(false, _, let owner) where row.tab.serverGateway != nil:
+            case .gatewayHeader(false, _, let owner)
+                where row.tab.serverGateway != nil && row.tab.hostModel === tabsModel:
                 // The header already represents the gateway pane. Keep its
                 // siblings as ordinary pane rows with their own menus.
                 gatewayPane = owner
@@ -3161,12 +3155,17 @@ struct VerticalTabSidebar: View {
         return nil
     }
 
+    /// A Rex tab the user put in a group of their own.
+    private func isRegroupedRexTab(_ tab: TabModel) -> Bool {
+        tab.isRexWindow && tabsModel.isGroupedModeEnabled && tabsModel.effectiveGroupID(for: tab)?.kind != .rex
+    }
+
     /// Attached sessions that have a tab here. One with no windows shows no
     /// rows, so it must not make the others nest under session headers.
     private func rexSessionsWithTabs(_ controller: RexController) -> [String] {
         let ownerID = controller.gatewayUUID
         let withTabs = Set(tabsModel.tabs.lazy
-            .filter { $0.isRexWindow && $0.rexGatewayUUID == ownerID }
+            .filter { $0.isRexWindow && $0.rexGatewayUUID == ownerID && !self.isRegroupedRexTab($0) }
             .compactMap(\.rexSessionId))
         return controller.attachedSessionIDs.filter(withTabs.contains)
     }
@@ -3181,9 +3180,14 @@ struct VerticalTabSidebar: View {
         matches: (TabModel) -> Bool
     ) -> [SidebarRow] {
         let ownerID = controller.gatewayUUID
-        guard let gatewayTabID = controller.gatewayTabID, let gateway = tabsModel.tab(withID: gatewayTabID),
-              let gatewayIndex = tabsModel.index(of: gateway.id) else { return [] }
-        let windows = tabsModel.tabs.filter { $0.isRexWindow && $0.rexGatewayUUID == ownerID }
+        let windows = tabsModel.tabs.filter {
+            $0.isRexWindow && $0.rexGatewayUUID == ownerID && !isRegroupedRexTab($0)
+        }
+        // The gateway can be in another window, and this one without a status
+        // tab of its own until the header is used.
+        guard let gateway = controller.statusTab(in: tabsModel) ?? controller.gatewayTab,
+              let gatewayIndex = tabsModel.index(of: gateway.id) ?? windows.first.flatMap({ tabsModel.index(of: $0.id) })
+        else { return [] }
         let matching = windows.filter(matches)
         let headerMatches = matches(gateway)
         if isFiltering && !headerMatches && matching.isEmpty { return [] }
@@ -3620,7 +3624,7 @@ struct VerticalTabSidebar: View {
         for tab in tabs {
             // A Rex connection's tabs are listed under its server's header,
             // where the first of them (or its gateway) stands.
-            if let controller = rexController(owning: tab) {
+            if !isRegroupedRexTab(tab), let controller = rexController(owning: tab) {
                 if emittedRexServers.insert(controller.gatewayUUID).inserted {
                     rows.append(contentsOf: buildRexFamilyRows(controller, isFiltering: isFiltering, matches: matches))
                 }

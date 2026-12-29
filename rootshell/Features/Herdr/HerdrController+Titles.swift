@@ -40,6 +40,7 @@ extension HerdrController {
                metadata.revision <= previous.revision { return }
             let topologyChanged = endpointMetadata.map { !metadata.hasSameTopology(as: $0) } ?? true
             endpointMetadata = metadata
+            identifyTabs()
             applyEndpointAgentMetadata()
             if topologyChanged {
                 legacyTopologyDirty = true

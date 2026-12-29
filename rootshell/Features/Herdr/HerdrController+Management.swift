@@ -29,15 +29,36 @@ extension HerdrController {
             userInfo: action.map { ["action": $0] })
     }
 
+    /// The window the user is asking from: the one in front if it shows this
+    /// server. Its sheets open there, and so do the tabs they make.
+    var askingWindowId: String {
+        TabPlacement.frontWindow.flatMap { isHosted(by: $0.model) ? $0.windowId : nil } ?? hostWindowId
+    }
+
+    /// Where an action was asked for, read before its request is sent. The
+    /// result is selected only if the user stayed on the same tab there.
+    struct ActionOrigin {
+        let windowId: String
+        let model: TabsModel
+        let revision: UInt64
+        @MainActor var isUnchanged: Bool { model.selectionRevision == revision }
+    }
+
+    private var actionOrigin: ActionOrigin {
+        let windowId = askingWindowId
+        let model = TerminalWindowRegistry.tabsModel(for: windowId) ?? tabsModel
+        return ActionOrigin(windowId: windowId, model: model, revision: model.selectionRevision)
+    }
+
     var selectedWorkspaceID: String? {
-        tabs.values.first(where: { $0.id == tabsModel.selectedTabID })?.herdrWorkspaceId
+        frontTab?.herdrWorkspaceId
             ?? workspaces.values.first(where: \.focused)?.workspace_id
             ?? management.workspaces.first?.workspace_id
     }
 
     func workspaceDirectory(_ workspaceID: String?) -> String? {
         guard let workspaceID else { return nil }
-        let active = tabs.values.first(where: { $0.id == tabsModel.selectedTabID && $0.herdrWorkspaceId == workspaceID })
+        let active = frontTab.flatMap { $0.herdrWorkspaceId == workspaceID ? $0 : nil }
             ?? workspaces[workspaceID].flatMap { tabs[$0.active_tab_id] }
         if let paneID = active?.focusedTerminal?.herdrPaneBinding?.paneId,
            let path = paneInfos[paneID]?.projectPath { return path }
@@ -147,18 +168,17 @@ extension HerdrController {
     }
 
     func focusWorkspace(_ id: String) async throws {
-        let selection = tabsModel.selectionRevision
+        let origin = actionOrigin
         let result = try await managementRequest("workspace.focus", HerdrControl.WorkspaceTarget(workspace_id: id),
             as: HerdrControl.WorkspaceResult.self, legacyArgs: "workspace focus \(LoginShellCommand.singleQuoted(id))")
         workspaces[id] = result.workspace
-        if tabsModel.selectionRevision == selection { selectManagementTab(result.workspace.active_tab_id) }
+        if origin.isUnchanged { selectManagementTab(result.workspace.active_tab_id) }
         publishSessionState()
     }
 
     func selectManagementTab(_ id: String) {
         guard let tab = tabs[id] else { refreshTopology(); return }
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        tab.show()
         showPanesIfSelected(in: tab)
         if mode == .legacy { reconcileEndpoint() }
         if let pane = tab.focusedTerminal { requestSelectPane(pane) }
@@ -175,9 +195,11 @@ extension HerdrController {
         requestSelectPane(view)
     }
 
-    func acceptManagedCreation(_ created: HerdrControl.TabCreatedResult, selectionRevision: UInt64) {
+    private func acceptManagedCreation(_ created: HerdrControl.TabCreatedResult, from origin: ActionOrigin) {
+        let selects = origin.isUnchanged
         if let workspace = created.workspace { workspaces[workspace.workspace_id] = workspace }
         ensureTab(created.tab)
+        if let tab = tabs[created.tab.tab_id] { TabPlacement.bring(tab, to: origin.windowId, for: self) }
         paneDidAppear(created.root_pane)
         if mode == .raw, let tab = tabs[created.tab.tab_id], tab.splitTree.isEmpty,
            let view = paneViews[created.root_pane.terminal_id] {
@@ -185,21 +207,19 @@ extension HerdrController {
         }
         reorderTabs()
         refreshWorkspaceGroups()
-        if tabsModel.selectionRevision == selectionRevision {
-            selectManagementTab(created.tab.tab_id)
-        }
+        if selects { selectManagementTab(created.tab.tab_id) }
         autoHideGatewayIfWanted()
     }
 
     func createWorkspace(label: String?, cwd: String?) async throws {
-        let selection = tabsModel.selectionRevision
+        let origin = actionOrigin
         var args = "workspace create --no-focus"
         if let label { args += " --label \(LoginShellCommand.singleQuoted(label))" }
         if let cwd { args += " --cwd \(LoginShellCommand.singleQuoted(cwd))" }
         let result = try await managementRequest("workspace.create",
             HerdrControl.WorkspaceCreateParams(focus: false, label: label, cwd: cwd),
             as: HerdrControl.TabCreatedResult.self, legacyArgs: args)
-        acceptManagedCreation(result, selectionRevision: selection)
+        acceptManagedCreation(result, from: origin)
     }
 
     func renameWorkspace(_ id: String, label: String) async throws {
@@ -251,21 +271,21 @@ extension HerdrController {
     }
 
     func createWorktree(_ params: HerdrControl.WorktreeCreateParams) async throws {
-        let selection = tabsModel.selectionRevision
+        let origin = actionOrigin
         var args = "worktree create --workspace \(LoginShellCommand.singleQuoted(params.workspace_id)) --branch \(LoginShellCommand.singleQuoted(params.branch)) --no-focus"
         for (flag, value) in [("--base", params.base), ("--path", params.path), ("--label", params.label)] {
             if let value { args += " \(flag) \(LoginShellCommand.singleQuoted(value))" }
         }
         if params.trust_repository { args += " --trust-repository" }
         let result = try await managementRequest("worktree.create", params, as: HerdrControl.TabCreatedResult.self, legacyArgs: args)
-        acceptManagedCreation(result, selectionRevision: selection)
+        acceptManagedCreation(result, from: origin)
     }
 
     func openWorktree(_ params: HerdrControl.WorktreeOpenParams) async throws {
-        let selection = tabsModel.selectionRevision
+        let origin = actionOrigin
         let result = try await managementRequest("worktree.open", params, as: HerdrControl.TabCreatedResult.self,
             legacyArgs: "worktree open --workspace \(LoginShellCommand.singleQuoted(params.workspace_id)) --path \(LoginShellCommand.singleQuoted(params.path)) --no-focus" + (params.trust_repository ? " --trust-repository" : ""))
-        acceptManagedCreation(result, selectionRevision: selection)
+        acceptManagedCreation(result, from: origin)
     }
 
     func removeWorktree(_ params: HerdrControl.WorktreeRemoveParams) async throws {
@@ -323,12 +343,16 @@ extension HerdrController {
         }
         let terminalID = source.terminal_id
         let moveID = UUID()
-        let focusRevision = tabsModel.userPaneFocusRevision
+        // The window the pane is in: the user can go on working there.
+        let origin = tabs[source.tab_id]
+        let windowId = origin?.windowId
+        let model = origin?.hostModel ?? tabsModel
+        let focusRevision = model.userPaneFocusRevision
         pendingPaneMoveTerminals[moveID] = terminalID
-        paneMoveSelectionRevision = tabsModel.selectionRevision
+        paneMoveSelection = (model, model.selectionRevision)
         defer {
             pendingPaneMoveTerminals.removeValue(forKey: moveID)
-            paneMoveSelectionRevision = nil
+            paneMoveSelection = nil
         }
         var args = "pane move \(LoginShellCommand.singleQuoted(id)) --no-focus"
         if let tab = destination.tab_id {
@@ -343,12 +367,14 @@ extension HerdrController {
             throw HerdrChannelError.remote(code: moved.reason ?? "pane_move_failed", message: String(localized: "The pane could not be moved. Unzoom the source and destination tabs, then try again."))
         }
         if let workspace = moved.created_workspace { workspaces[workspace.workspace_id] = workspace }
-        if let tab = moved.created_tab { ensureTab(tab) }
+        if let info = moved.created_tab {
+            ensureTab(info)
+            if let tab = tabs[info.tab_id] { TabPlacement.bring(tab, to: windowId, for: self) }
+        }
         paneDidMove(.init(pane: moved.pane, previous_pane_id: moved.previous_pane_id,
             previous_tab_id: moved.previous_tab_id, previous_workspace_id: moved.previous_workspace_id))
         try await refreshAfterManagement()
-        if tabsModel.selectionRevision == paneMoveSelectionRevision,
-           tabsModel.userPaneFocusRevision == focusRevision {
+        if model.selectionRevision == paneMoveSelection?.revision, model.userPaneFocusRevision == focusRevision {
             selectManagementPane(moved.pane.pane_id)
         }
     }

@@ -169,7 +169,7 @@ extension RexController {
         if let localPane = RexLocalPaneAction(rawValue: request.action) {
             let (tab, _) = target(sessionID: request.sessionID, blockID: request.blockID)
             guard let tab, request.sessionID == nil || tab.rexSessionId == request.sessionID,
-                  request.sessionID != nil || request.blockID != nil || tabsModel?.selectedTabID == tab.id else {
+                  request.sessionID != nil || request.blockID != nil || tab === keyTab else {
                 throw RexActionFailure.refused("Select a server window or specify its session or block")
             }
             return try await performLocalPaneAction(localPane, request: request, in: tab)
@@ -189,8 +189,13 @@ extension RexController {
             try await openFromServer(url, sessionID: request.sessionID, blockID: request.blockID)
             return
         }
-        guard isActive, let tabsModel else { throw RexActionFailure.refused("rootshell is not connected") }
+        guard isActive else { throw RexActionFailure.refused("rootshell is not connected") }
         let (tab, pane) = target(sessionID: request.sessionID, blockID: request.blockID)
+        func requireShowing(_ tab: TabModel) throws {
+            guard request.blockID != nil || tab === keyTab else {
+                throw RexActionFailure.refused("The tab showing in rootshell is not one of this server's")
+            }
+        }
         func requireTab() throws -> TabModel {
             guard let tab else { throw RexActionFailure.refused("rootshell shows no tab of that session") }
             return tab
@@ -200,11 +205,14 @@ extension RexController {
             return pane
         }
         guard let channel else { throw RexActionFailure.refused("rootshell is not connected") }
+        // The app window asked from: the named pane's, else the one in front.
+        let namesTarget = request.blockID != nil || request.sessionID != nil
+        let windowId = (namesTarget ? tab : keyTab)?.windowId
         switch action {
         case .openURL:
             break
         case .newSession:
-            try await createAndShowSession(label: nil)
+            try await createAndShowSession(label: nil, from: windowId)
         case .newSessionOnHost:
             showStatusTab()
             choosingSessionHost = true
@@ -214,10 +222,10 @@ extension RexController {
             guard let id = request.argument("session_id", as: String.self), sessionList.ids.contains(id) else {
                 throw RexActionFailure.refused("session.select needs a session_id on this server")
             }
-            try await selectSession(id, windowID: request.argument("window_id", as: String.self))
+            try await selectSession(id, windowID: request.argument("window_id", as: String.self), from: windowId)
         case .nextSession, .previousSession, .renameSession, .closeSession, .moveTabToNextSession, .moveTabToPreviousSession:
             let tab = try requireTab()
-            guard let id = tab.rexSessionId, tab.id == tabsModel.selectedTabID else {
+            guard let id = tab.rexSessionId, tab === keyTab else {
                 throw RexActionFailure.refused("Select a tab of this session first")
             }
             switch action {
@@ -226,7 +234,7 @@ extension RexController {
                 if action == .renameSession { renameRequest = id } else { closeRequest = id }
             case .nextSession, .previousSession:
                 if let next = sessionList.neighbor(of: id, forward: action == .nextSession, wrap: true) {
-                    try await selectSession(next)
+                    try await selectSession(next, from: windowId)
                 }
             default:
                 guard let next = sessionList.neighbor(of: id, forward: action == .moveTabToNextSession, wrap: false) else {
@@ -235,12 +243,11 @@ extension RexController {
                 try await transferWindow(tab, to: next)
             }
         case .undoClose:
-            try await undoClose()
+            try await undoClose(from: windowId)
         case .refreshSessions:
             try await readSessions()
         case .collapseSession, .expandSession, .collapseOthers:
-            let selected = tabsModel.selectedTab.flatMap { $0.rexGatewayUUID == gatewayUUID ? $0.rexSessionId : nil }
-            guard let id = request.argument("session_id", as: String.self) ?? selected, attachedSessionIDs.contains(id) else {
+            guard let id = request.argument("session_id", as: String.self) ?? keyTab?.rexSessionId, attachedSessionIDs.contains(id) else {
                 throw RexActionFailure.refused("Choose an open session on this server")
             }
             setSessionDisclosure(action, sessionID: id)
@@ -250,18 +257,17 @@ extension RexController {
             // Without a block named, only the tab showing: the one the tab
             // actions move between. Never a window the user is not looking at.
             let tab = try requireTab()
-            if request.blockID == nil, tab.id != tabsModel.selectedTabID {
-                throw RexActionFailure.refused("The tab showing in rootshell is not one of this server's")
-            }
+            try requireShowing(tab)
             guard let sessionID = tab.rexSessionId, let windowID = tab.rexWindowId else { return }
             try await outcome(of: channel.send("session.close_window", channel.closePayload(sessionId: sessionID, windowId: windowID)))
         case .nextTab, .previousTab, .gotoTab:
-            // This server's tabs, in the order they show.
-            let visible = tabsModel.tabs.filter { tab in
+            // This server's tabs in the window in front, in the order they show.
+            let model = keyTab?.hostModel ?? tabsModel
+            let visible = (model?.tabs ?? []).filter { tab in
                 !tab.isHiddenTmuxWindow && tabs.values.contains { $0 === tab }
             }
             guard !visible.isEmpty else { return }
-            let current = visible.firstIndex { $0.id == tabsModel.selectedTabID } ?? 0
+            let current = visible.firstIndex(where: \.isSelectedInWindow) ?? 0
             let index: Int
             switch action {
             case .nextTab: index = (current + 1) % visible.count
@@ -272,8 +278,7 @@ extension RexController {
                 }
                 index = wanted - 1
             }
-            tabsModel.selectedTabID = visible[index].id
-            tabsModel.pendingScrollToTabID = visible[index].id
+            visible[index].selectInWindow()
         case .split:
             let pane = try requirePane()
             var direction = request.argument("direction", as: String.self) ?? "auto"
@@ -288,6 +293,7 @@ extension RexController {
             default: throw RexActionFailure.refused("pane.split takes direction right, left, down, up or auto")
             }
         case .closePane:
+            if request.sessionID == nil { try requireShowing(try requireTab()) }
             guard let binding = try requirePane().rexPaneBinding else { return }
             try await outcome(of: channel.send("block.close", channel.closePayload(sessionId: binding.sessionID, blockId: binding.blockID)))
         case .focusPane:
@@ -297,7 +303,7 @@ extension RexController {
                   ["right", "left", "down", "up"].contains(direction) else {
                 throw RexActionFailure.refused("pane.focus takes direction right, left, down or up")
             }
-            guard pane.containingTabID == tabsModel.selectedTabID else {
+            guard tab?.isSelectedInWindow == true else {
                 throw RexActionFailure.refused("The tab showing in rootshell does not hold that pane")
             }
             NotificationCenter.default.post(name: .navigateSplit, object: pane, userInfo: ["direction": direction])
@@ -321,7 +327,7 @@ extension RexController {
     }
 
     /// The tab and pane a request is about: its block when it names one,
-    /// else the selected tab when it is this connection's. A block that is
+    /// else the key window's tab when it is this connection's. A block that is
     /// not here (closed meanwhile, or in a session not shown) is nothing:
     /// falling back to the focused pane could act on the wrong one.
     private func target(sessionID: String?, blockID: String?) -> (TabModel?, Ghostty.TerminalView?) {
@@ -329,7 +335,7 @@ extension RexController {
             guard let view = paneViews[blockID] else { return (nil, nil) }
             return (tabs.values.first { $0.id == view.containingTabID }, view)
         }
-        let selected = tabsModel?.selectedTabID.flatMap { id in tabs.values.first { $0.id == id } }
+        let selected = keyTab ?? (sessionID == nil ? nil : frontTab)
         let tab = selected.flatMap { sessionID == nil || $0.rexSessionId == sessionID ? $0 : nil }
             ?? sessionID.flatMap { views[$0]?.activeWindowId }.flatMap { tabs[$0] }
             ?? (sessionID == nil ? tabs.values.first : nil)
@@ -357,8 +363,7 @@ extension RexController {
 
     /// A window of this connection to present over.
     var presentationWindow: UIWindow? {
-        if let selected = tabsModel?.selectedTabID,
-           let window = paneViews.values.first(where: { $0.containingTabID == selected && $0.window != nil })?.window {
+        if let window = frontTab?.splitTree.terminalLeaves.first(where: { $0.window != nil })?.window {
             return window
         }
         return paneViews.values.first(where: { $0.window != nil })?.window ?? gatewayTerminal?.window

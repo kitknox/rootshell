@@ -85,7 +85,7 @@ extension Ghostty.TerminalView {
         }
         guard rexGatewayHost == nil else { return }
         rexGatewayHost = showGateway(RexHostView(
-            controller: controller, disconnect: { [weak controller] in controller?.disconnect() }))
+            controller: controller, pageID: uuid, disconnect: { [weak controller] in controller?.disconnect() }))
     }
 
     /// The block's directory on the server: where the server last found its

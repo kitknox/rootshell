@@ -347,3 +347,14 @@ extension SplitPaneView {
         }
     }
 }
+
+extension UIViewController {
+    /// Hands a live child to the controller its view is about to go under.
+    func rehome(under parent: UIViewController) {
+        guard self.parent !== parent else { return }
+        willMove(toParent: nil)
+        removeFromParent()
+        parent.addChild(self)
+        didMove(toParent: parent)
+    }
+}

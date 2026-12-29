@@ -334,7 +334,7 @@ extension Ghostty.TerminalView {
     }
 
     func requestHerdrFitToWindow() {
-        guard let tabID = containingTabID, let tab = herdrPaneController?.tabsModel.tab(withID: tabID) else { return }
+        guard let tabID = containingTabID, let tab = herdrPaneController?.openTabs.first(where: { $0.id == tabID }) else { return }
         herdrPaneController?.requestFitToWindow(tab)
     }
 
@@ -360,7 +360,7 @@ extension Ghostty.TerminalView {
     func requestHerdrNewTab() -> Bool {
         let controller = herdrPaneController ?? herdrController
         guard let controller, controller.isActive else { return false }
-        let tab = containingTabID.flatMap { controller.tabsModel.tab(withID: $0) }
-        return controller.requestNewTab(inWorkspaceOf: tab?.isHerdrWindow == true ? tab : nil)
+        let tab = controller.openTabs.first { $0.id == containingTabID }
+        return controller.requestNewTab(inWorkspaceOf: tab)
     }
 }

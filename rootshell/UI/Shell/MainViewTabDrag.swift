@@ -264,11 +264,7 @@ struct TabDragModifier: ViewModifier {
 
                     // Commit a multiplexer tab's reorder to the server
                     // (user gesture, never reconcile-driven).
-                    if didMove, !tabsModel.isProjectGroupingActive {
-                        TmuxController.syncWindowOrderAfterUserMove(of: tab, in: tabsModel.tabs)
-                        HerdrController.syncTabOrderAfterUserMove(of: tab, in: tabsModel)
-                        RexController.controller(forTab: tab)?.syncWindowOrderAfterUserMove(of: tab)
-                    }
+                    if didMove { TabPlacement.commitOrder(of: [tab], in: tabsModel) }
                 }
             }
     }
@@ -279,7 +275,7 @@ struct TabDragModifier: ViewModifier {
         content
             .onDrag {
                 tabsModel.draggingTabID = tab.id
-                return TabTransferCoordinator.shared.beginDrag(sourceWindowId: windowId, tabID: tab.id)
+                return TabTransferCoordinator.shared.beginDrag(sourceWindowId: windowId, tabIDs: [tab.id])
             }
             .onDrop(of: [TabTransferCoordinator.dragUTType, .text], delegate: MainView.TabDropDelegate(
                 item: tab,

@@ -36,6 +36,7 @@ extension MainView {
         for terminalView in tab.splitTree.terminalLeaves {
             wireWindowScopedCallbacks(on: terminalView)
         }
+        installGatewayClose(for: tab)
     }
 
     /// Thin forwarder to the per-window alert controller. Kept on MainView

@@ -59,7 +59,7 @@ final class RexHostPaneView: SplitPaneView {
 
     override var canBecomeFirstResponder: Bool {
         window != nil && isLogicallyFocused && !overlayOwnsKeyboard
-            && controller?.tabsModel?.selectedTab?.focusedPane === self
+            && controller?.page?.pane === self
             && controller?.isPresentingGatewayDialog == false
             && window?.rootViewController?.presentedViewController == nil
     }
@@ -166,7 +166,7 @@ final class RexHostPaneView: SplitPaneView {
 
     private func installHostIfNeeded() {
         guard host == nil, window != nil, let controller else { return }
-        let content = RexHostView(controller: controller, disconnect: { [weak self] in self?.onDisconnect?() })
+        let content = RexHostView(controller: controller, pageID: uuid, disconnect: { [weak self] in self?.onDisconnect?() })
         let host = UIHostingController(rootView: content)
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -185,8 +185,19 @@ final class RexHostPaneView: SplitPaneView {
         self.host = host
     }
 
+    override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
+        guard let host else { return true }
+        guard let parentViewController else { return false }
+        host.rehome(under: parentViewController)
+        return true
+    }
+
     override func prepareForClose() {
-        controller?.stop()
+        if controller?.gatewayUUID == uuid {
+            controller?.stop()
+        } else if controller?.promptPageID == uuid {
+            controller?.cancelPrompts()
+        }
         host?.willMove(toParent: nil)
         host?.view.removeFromSuperview()
         host?.removeFromParent()

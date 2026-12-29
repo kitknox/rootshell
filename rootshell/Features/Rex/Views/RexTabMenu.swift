@@ -88,7 +88,7 @@ struct RexTabMerge {
     private let choices: [PaneTabMove.Choice]
 
     init?(tab: TabModel, controller: RexController) {
-        guard controller.isActive, let model = controller.tabsModel, model.fullScreenPaneID == nil,
+        guard controller.isActive, let model = tab.hostModel, model.fullScreenPaneID == nil,
               tab.isRexWindow, tab.splitTree.paneCount == 1, PaneTabMove.available(tab),
               let source = tab.tiledTerminal?.rexPaneBinding,
               let window = tab.rexWindowId, let view = controller.views[source.sessionID],
@@ -111,7 +111,7 @@ struct RexTabMerge {
     }
 
     private func merge(into id: UUID, as placement: RexMergePlacement) {
-        guard let model = controller.tabsModel, model.fullScreenPaneID == nil,
+        guard let model = tab.hostModel, model.fullScreenPaneID == nil,
               let target = model.tab(withID: id), PaneTabMove.available(tab), PaneTabMove.available(target),
               let anchor = target.tiledTerminal?.rexPaneBinding else { return }
         controller.requestMerge(source, from: tab, beside: anchor, in: target, as: placement)
@@ -182,7 +182,7 @@ struct RexTabMenuItems: View {
                 }
             }
             Button {
-                controller.reopenClosed()
+                controller.reopenClosed(from: tab.windowId)
             } label: {
                 Label("Reopen Closed", systemImage: "arrow.uturn.backward")
             }
@@ -262,7 +262,7 @@ struct RexSessionMenuItems: View {
         if let controller = RexController.controller(forTab: tab), let sessionID = tab.rexSessionId {
             Group {
                 Button {
-                    controller.requestNewWindow(inSession: sessionID)
+                    controller.requestNewWindow(inSession: sessionID, from: tab.windowId)
                 } label: {
                     Label("New Tab in Session", systemImage: "plus.rectangle.on.rectangle")
                 }
@@ -276,6 +276,7 @@ struct RexSessionMenuItems: View {
                 Button("Collapse Other Sessions", systemImage: "rectangle.compress.vertical") {
                     controller.setSessionDisclosure(.collapseOthers, sessionID: sessionID)
                 }
+                ResetTabLayoutButton(projection: controller, session: sessionID)
             }
             .disabled(!controller.isActive)
             Button {
@@ -303,8 +304,9 @@ struct RexSessionMenuItems: View {
 }
 
 /// Menu of a Rex server's header row in the sidebar.
-struct RexServerMenuItems: View {
+struct RexServerMenuItems<Placement: View>: View {
     let controller: RexController
+    @ViewBuilder let placement: Placement
 
     var body: some View {
         HostAddressCopyActions(hostname: controller.connectionInfo().copyableHostname)
@@ -317,17 +319,19 @@ struct RexServerMenuItems: View {
             Button("Join All", systemImage: "rectangle.stack.badge.plus") { controller.joinAllSessions() }
                 .disabled(!controller.canJoinAll)
             Button {
-                controller.createSession(label: nil)
+                controller.createSession(label: nil, from: TabPlacement.frontWindow?.windowId)
             } label: {
                 Label("New Session", systemImage: "plus.rectangle.on.rectangle")
             }
             Button {
-                controller.reopenClosed()
+                controller.reopenClosed(from: TabPlacement.frontWindow?.windowId)
             } label: {
                 Label("Reopen Closed", systemImage: "arrow.uturn.backward")
             }
         }
         .disabled(!controller.isActive)
+        Divider()
+        placement
         Divider()
         Button(role: .destructive) {
             controller.disconnect()

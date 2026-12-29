@@ -91,7 +91,7 @@ extension RexController {
 
         // Request ownership and the latest layout before opening the stream.
         // The snapshot can still arrive at the block's previous size.
-        let visible = tabsModel?.selectedTabID == view.containingTabID
+        let visible = tabs.values.contains { $0.id == view.containingTabID && $0.isSelectedInWindow }
         _ = channel.send("session.own_block", RexOwnBlock(
             sessionId: session.sessionID, blockIds: [blockID], mode: visible ? "take" : "request"))
         if view.herdrTargetGrid == nil, let size = view.surfaceSize, size.columns > 0, size.rows > 0 {
@@ -466,23 +466,25 @@ extension RexController {
 
     // MARK: - Tab selection
 
-    /// The tab showing changed: its panes' blocks follow this client.
-    func selectedTabDidChange() {
-        guard let tabsModel, let selected = tabsModel.selectedTabID else { return }
+    /// The tab showing in `model`'s window changed: its panes' blocks follow
+    /// this client. Those another client took in other windows stay with it.
+    func selectedTabDidChange(in model: TabsModel) {
         updateGatewayTabVisibility()
-        if let tab = tabsModel.selectedTab, tab.rexGatewayUUID == gatewayUUID, let id = tab.rexSessionId {
+        guard let tab = model.selectedTab, tab.rexGatewayUUID == gatewayUUID else { return }
+        if let id = tab.rexSessionId {
             refreshGatewayGroup()
+            statusTab(in: model).map { if $0.isRexStatusCopy { $0.rexGatewayGroupSessionID = id } }
             RexSessionStore.setSessionID(id, for: sessionStoreKey)
         }
         guard isActive else { return }
-        for (blockID, view) in paneViews where view.containingTabID == selected {
+        for (blockID, view) in paneViews where view.containingTabID == tab.id {
             if let session = paneSessions[blockID] { takeOwnership(of: session) }
         }
     }
 
     static func selectedTabDidChange(in model: TabsModel) {
-        for controller in all where controller.tabsModel === model {
-            controller.selectedTabDidChange()
+        for controller in all where controller.isHosted(by: model) {
+            controller.selectedTabDidChange(in: model)
         }
     }
 

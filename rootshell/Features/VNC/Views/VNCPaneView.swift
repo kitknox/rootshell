@@ -601,11 +601,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// the input responder need a valid VC chain. The view stays parented to
     /// the pane.
     func rehostHostingController(under parent: UIViewController) {
-        guard let controller = hostingController, controller.parent !== parent else { return }
-        controller.willMove(toParent: nil)
-        controller.removeFromParent()
-        parent.addChild(controller)
-        controller.didMove(toParent: parent)
+        hostingController?.rehome(under: parent)
     }
 
     /// Restore VC parentage to the pane's current ancestor after the

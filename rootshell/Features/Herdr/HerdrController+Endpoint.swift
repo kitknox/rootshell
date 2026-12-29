@@ -8,7 +8,7 @@ extension HerdrController {
     /// retain their views, but never compete with this client's geometry.
     func reconcileEndpoint() {
         guard mode == .legacy, !endpointUnsupported, !didEnd else { return }
-        let selected = tabs.first { $0.value.id == tabsModel.selectedTabID }?.key
+        let selected = frontTab?.herdrTabId
         let active = selected != nil && !legacySuspended && !Ghostty.isAppBackgroundedAtomic
         for view in paneViews.values {
             if view.herdrEndpointPane == nil {
@@ -162,7 +162,7 @@ extension HerdrController {
     }
 
     private func endpointGeometry() -> HerdrTabGeometryState.Size? {
-        guard let tab = tabs.values.first(where: { $0.id == tabsModel.selectedTabID }),
+        guard let tab = frontTab,
               let view = tab.splitTree.terminalLeaves.first(where: { $0.enclosingSplitHost?.hasLaidOutHerdrPane($0) == true }),
               !view.suppressPTYSizeUpdates, !KeyboardTracker.shared.isHoldingResizesForKeyboard,
               let size = view.enclosingSplitHost?.herdrWindowGeometry() else { return nil }
@@ -178,7 +178,7 @@ extension HerdrController {
 
     private func applyEndpointFrame(_ frame: HerdrEndpointSurface.Frame) {
         guard endpointActive, let tabID = endpointTabID, let tab = tabs[tabID],
-              tab.id == tabsModel.selectedTabID, !frame.panes.isEmpty,
+              tab.isSelectedInWindow, !frame.panes.isEmpty,
               frame.panes.allSatisfy({ paneInfos[$0.id]?.tab_id == tabID }) else { return }
         let panes = frame.panes.map { pane in
             HerdrControl.LayoutPane(pane_id: pane.id, focused: pane.focused, rect: .init(

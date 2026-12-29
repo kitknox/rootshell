@@ -302,8 +302,13 @@ final class TmuxController {
 
     /// tmux window id -> the tab modeling it.
     private var windowTabs: [Int: TabModel] = [:]
-    /// tmux window id -> rootshell app window id hosting that projected tab.
-    private var windowHostIds: [Int: String] = [:]
+    /// Names the tmux server for saved tab places. Until it answers, the one
+    /// this connection reached last time.
+    private var placementServer: String?
+    /// The session and windows of the last topology, to tell a closed window
+    /// from one in a session no longer shown.
+    private var prunedSessionId: Int?
+    private var prunedWindowIds: Set<Int> = []
     /// Keyed by pane so simultaneous breaks in different scenes stay independent.
     private var pendingPaneBreaks: [Int: TmuxPaneBreak] = [:]
     /// tmux pane id -> the pane view rendering it.
@@ -489,6 +494,9 @@ final class TmuxController {
     /// Unlike `isActive`, stays true while detaching, so a gateway close before
     /// `%exit` still prunes. ROOTSHELL-TMUX (id=tmux-gateway-close-cascade)
     var hasProjectedWindows: Bool { !windowTabs.isEmpty }
+    /// Not those out of sight while the server closes them.
+    var openTabs: [TabModel] { windowTabs.filter { !windowCloseState.contains($0.key) }.map(\.value) }
+    var gatewayWindowId: String { baseWindowId }
 
     /// Blocks new tmux commands after `detach-client`; they would land in the shell.
     private(set) var isDetaching = false
@@ -534,56 +542,56 @@ final class TmuxController {
         startRecoveryWatchdog()
     }
 
+    static var all: [TmuxController] { controllersByOwnerSurface.values.compactMap(\.controller) }
+
     private func hostWindowId(forWindowId windowId: Int) -> String {
-        if let existing = windowHostIds[windowId] ?? windowTabs[windowId]?.windowId { return existing }
-        if let host = pendingPaneBreaks.values.first(where: { $0.destinationWindowID == windowId })?.appWindowID,
-           TmuxWindowRegistry.tabsModel(for: host) != nil || TerminalWindowRegistry.tabsModel(for: host) != nil {
-            return host
-        }
-        return baseWindowId
+        windowTabs[windowId]?.windowId ?? breakHostId(forWindowId: windowId) ?? baseWindowId
+    }
+
+    /// The app window a pane was broken out in, whose new window this is.
+    private func breakHostId(forWindowId windowId: Int) -> String? {
+        pendingPaneBreaks.values.first { $0.destinationWindowID == windowId }
+            .flatMap { TmuxWindowRegistry.tabsModel(for: $0.appWindowID) == nil ? nil : $0.appWindowID }
     }
 
     private func hostTabsModel(forWindowId windowId: Int) -> TabsModel {
-        let hostId = hostWindowId(forWindowId: windowId)
-        return TmuxWindowRegistry.tabsModel(for: hostId)
-            ?? TerminalWindowRegistry.tabsModel(for: hostId)
-            ?? tabsModel
+        TmuxWindowRegistry.tabsModel(for: hostWindowId(forWindowId: windowId)) ?? tabsModel
     }
 
-    private func setHostWindowId(_ appWindowId: String, forWindowId windowId: Int) {
-        windowHostIds[windowId] = appWindowId
-    }
+    /// The app windows showing this gateway or any of its tabs.
+    private var hostWindowIds: Set<String> { Set(windowTabs.values.map(\.windowId) + [baseWindowId]) }
 
     private func modelContainingTab(id tabID: UUID) -> TabsModel? {
-        if weakTabsModel?.tab(withID: tabID) != nil {
-            return weakTabsModel
-        }
-        let hostIds = Set(windowHostIds.values + [baseWindowId])
-        for hostId in hostIds {
-            if let model = TmuxWindowRegistry.tabsModel(for: hostId),
-               model.tab(withID: tabID) != nil {
-                return model
-            }
-            if let model = TerminalWindowRegistry.tabsModel(for: hostId),
-               model.tab(withID: tabID) != nil {
-                return model
-            }
-        }
-        return nil
+        TmuxWindowRegistry.allWindows().first { $0.model.tab(withID: tabID) != nil }?.model
     }
 
-    func noteGatewayMoved(toAppWindowId appWindowId: String) {
-        baseWindowId = appWindowId
-        weakTabsModel = TmuxWindowRegistry.tabsModel(for: appWindowId)
-            ?? TerminalWindowRegistry.tabsModel(for: appWindowId)
-            ?? weakTabsModel
+    func gatewayDidMove(toWindow windowId: String, model: TabsModel) {
+        baseWindowId = windowId
+        weakTabsModel = model
     }
 
-    static func noteWindowTabMoved(_ tab: TabModel, tmuxWindowId: Int, toAppWindowId appWindowId: String) {
-        guard let view = tab.splitTree.terminalLeaves.first(where: { $0.isTmuxPane }),
-              let binding = view.tmuxPaneBinding,
-              let controller = Self.controller(forOwnerSurface: binding.parentSurface) else { return }
-        controller.setHostWindowId(appWindowId, forWindowId: tmuxWindowId)
+    // MARK: - Saved places
+
+    private func placementKey(forWindowId windowId: Int) -> RemoteTabKey? {
+        if placementServer == nil {
+            placementServer = connectionKey.flatMap(TmuxGatewaySessionStore.lastServer(forConnection:))
+        }
+        return placementServer.map { RemoteTabKey(server: "tmux:" + $0, window: "@\(windowId)") }
+    }
+
+    /// tmux said which server this is. Its window ids mean nothing on another.
+    func confirmPlacementServer(_ identity: String) {
+        if let connectionKey { TmuxGatewaySessionStore.setLastServer(identity, forConnection: connectionKey) }
+        if let old = placementServer, old != identity {
+            // Same socket: the old server is gone. Another one may be running.
+            func socket(_ identity: String) -> [Substring] { identity.split(separator: ",").dropLast(2) }
+            TabPlacement.serverDidChange(from: "tmux:" + old, for: self, isGone: socket(old) == socket(identity))
+        }
+        placementServer = identity
+        for (windowId, tab) in windowTabs {
+            if let key = placementKey(forWindowId: windowId) { TabPlacement.identify(tab, as: key, for: self) }
+        }
+        applyServerOrder()
     }
 
     deinit {
@@ -634,29 +642,36 @@ final class TmuxController {
         pendingSplitFocusExpiry.removeValue(forKey: windowId)
     }
 
-    /// Armed by a local new-window request so the next new window tab is
-    /// selected (remote focus is otherwise ignored). Expires so a failed
-    /// `new-window` can't capture an unrelated remote window later.
-    private var pendingSelectNewWindow = false
-    private var pendingSelectNewWindowExpiry: Task<Void, Never>?
-
-    func noteNewWindowRequest() {
-        pendingSelectNewWindow = true
-        pendingSelectNewWindowExpiry?.cancel()
-        pendingSelectNewWindowExpiry = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard let self, !Task.isCancelled else { return }
-            self.pendingSelectNewWindow = false
-            self.pendingSelectNewWindowExpiry = nil
-        }
+    /// Windows this client asked for, by id: each tab opens in the app window
+    /// that asked and is selected (remote focus is otherwise ignored).
+    private var requestedWindows: [Int: RequestedWindow] = [:]
+    private struct RequestedWindow {
+        let appWindowId: String?
     }
 
-    private func consumePendingSelectNewWindow() -> Bool {
-        guard pendingSelectNewWindow else { return false }
-        pendingSelectNewWindow = false
-        pendingSelectNewWindowExpiry?.cancel()
-        pendingSelectNewWindowExpiry = nil
-        return true
+    /// Sends a `new-window` command and shows the window it makes. tmux's
+    /// reply and its tab can come in either order.
+    func openWindow(_ command: String, from appWindowId: String?) async throws {
+        let reply = try await sendCommandWithReply(command + " -PF \"#{window_id}\"")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard reply.hasPrefix("@"), let id = Int(reply.dropFirst()) else { return }
+        guard let tab = windowTabs[id], tab.hostModel != nil else {
+            requestedWindows[id] = RequestedWindow(appWindowId: appWindowId)
+            return
+        }
+        guard !tab.isHiddenTmuxWindow else { return }
+        TabPlacement.bring(tab, to: appWindowId, for: self)
+        tab.show()
+    }
+
+    func requestWindow(_ command: String, from appWindowId: String?) {
+        Task { [weak self] in
+            do {
+                try await self?.openWindow(command, from: appWindowId)
+            } catch {
+                Ghostty.logger.error("tmux new-window failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     func apply(_ ops: [TmuxReconcileOp]) {
@@ -756,7 +771,7 @@ final class TmuxController {
                 batchFocus = nil
                 break
             case .syncEnd:
-                reorderTmuxTabsByIndex()
+                applyServerOrder()
                 selectPendingSessionSwitchWindowIfReady(fallbackFocus: batchFocus)
             case let .ensureWindow(windowId, width, height, index):
                 storeReportedWindowCells(windowId: windowId, cols: width, rows: height)
@@ -786,8 +801,7 @@ final class TmuxController {
         if isFullTopology, !batchFailed { lastAppliedTopologyOps = ops }
         // Occlude new panes in non-selected windows now, before any tab switch.
         if !Set(paneViews.keys).subtracting(paneIDsBeforeApply).isEmpty {
-            let hostWindowIDs = Set(windowHostIds.values).union([baseWindowId])
-            for hostWindowID in hostWindowIDs {
+            for hostWindowID in hostWindowIds {
                 TerminalWindowRegistry.refreshSelectionAfterMutation(
                     in: hostWindowID,
                     allowFocus: false)
@@ -1058,8 +1072,6 @@ final class TmuxController {
     }
 
     private func ensureWindow(_ windowId: Int, index: Int) {
-        let hostModel = hostTabsModel(forWindowId: windowId)
-
         // Keep the retained projection out of the UI until confirmation or rollback.
         if windowCloseState.contains(windowId) {
             windowTabs[windowId]?.tmuxWindowIndex = index
@@ -1068,7 +1080,7 @@ final class TmuxController {
 
         // (id=tmux-window-order)
         if let existing = windowTabs[windowId] {
-            if hostModel.tabs.contains(where: { $0 === existing }) || isDetaching || didEnd {
+            if existing.hostModel != nil || isDetaching || didEnd {
                 // While detaching a missing tab is an intentional close; keep the
                 // entry so the %exit prune still runs. ROOTSHELL-TMUX (id=tmux-window-tab-close-server)
                 existing.tmuxWindowIndex = index
@@ -1098,8 +1110,9 @@ final class TmuxController {
             clearPendingSplitFocus(windowId: windowId)
         }
 
-        // Adopt a restored placeholder so the tab keeps its saved position.
-        if let placeholder = hostModel.tabs.first(where: { t in
+        // Adopt a restored placeholder, in whichever window it is, so the tab
+        // keeps its saved position.
+        if let placeholder = TmuxWindowRegistry.allWindows().flatMap(\.model.tabs).first(where: { t in
             t.awaitingTmuxReconcile &&
             t.pendingTmuxWindowId == windowId &&
             t.owningGatewayTerminalUUID == ownerTerminalUUID
@@ -1112,7 +1125,9 @@ final class TmuxController {
             // (id=tmux-hidden-windows)
             placeholder.isHiddenTmuxWindow = hiddenWindowIds.contains(windowId)
             windowTabs[windowId] = placeholder
-            setHostWindowId(placeholder.windowId, forWindowId: windowId)
+            if let key = placementKey(forWindowId: windowId) {
+                TabPlacement.identify(placeholder, as: key, for: self)
+            }
             if let fontSize = placeholder.tmuxFontSizeOverride {
                 windowFontSize[windowId] = fontSize
             }
@@ -1120,7 +1135,7 @@ final class TmuxController {
             return
         }
 
-        let tab = TabModel(windowId: hostWindowId(forWindowId: windowId))
+        let tab = TabModel(windowId: baseWindowId)
         tab.title = "tmux \(windowId)"
         tab.isTmuxWindow = true
         tab.tmuxWindowId = windowId
@@ -1128,39 +1143,17 @@ final class TmuxController {
         tab.owningGatewayTerminalUUID = ownerTerminalUUID
         // Hidden windows never take selection. (id=tmux-hidden-windows)
         tab.isHiddenTmuxWindow = hiddenWindowIds.contains(windowId)
+        let breakHost = breakHostId(forWindowId: windowId)
+        let requested = requestedWindows.removeValue(forKey: windowId)
         windowTabs[windowId] = tab
-        setHostWindowId(tab.windowId, forWindowId: windowId)
-        hostModel.tabs.append(tab)
+        TabPlacement.insert(
+            tab, as: placementKey(forWindowId: windowId), for: self,
+            requestedIn: breakHost ?? requested?.appWindowId)
         TmuxDebugLogger.shared.event("RESTORE", "new window tab win=\(windowId) hidden=\(tab.isHiddenTmuxWindow)")
-        if !tab.isHiddenTmuxWindow {
-            if !pendingPaneBreaks.values.contains(where: { $0.destinationWindowID == windowId }),
-               consumePendingSelectNewWindow() {
-                hostModel.selectedTabID = tab.id
-                hostModel.pendingScrollToTabID = tab.id
-            } else if hostModel.selectedTabID == nil {
-                hostModel.selectedTabID = tab.id
-            }
-        }
-    }
-
-    /// Permutes this gateway's tmux tabs within their existing slots by window index.
-    /// ROOTSHELL-TMUX (id=tmux-window-order)
-    private func reorderTmuxTabsByIndex() {
-        let windowsByHost = Dictionary(grouping: windowTabs.keys) { hostWindowId(forWindowId: $0) }
-        for (_, windowIds) in windowsByHost {
-            let hostModel = windowIds.first.map { hostTabsModel(forWindowId: $0) } ?? tabsModel
-            let myTabIDs = Set(windowIds.compactMap { windowTabs[$0]?.id })
-            let slots = hostModel.tabs.indices.filter { myTabIDs.contains(hostModel.tabs[$0].id) }
-            guard slots.count > 1 else { continue }
-            let current = slots.map { hostModel.tabs[$0] }
-            let sorted = current.sorted { $0.tmuxWindowIndex < $1.tmuxWindowIndex }
-            if current.elementsEqual(sorted, by: { $0 === $1 }) { continue }
-            // One assignment: each write to `tabs` runs its whole didSet.
-            var reordered = hostModel.tabs
-            for (slot, tab) in zip(slots, sorted) {
-                reordered[slot] = tab
-            }
-            hostModel.tabs = reordered
+        if requested != nil, !tab.isHiddenTmuxWindow {
+            tab.show()
+        } else if !tab.isHiddenTmuxWindow, tab.hostModel?.selectedTabID == nil {
+            tab.selectInWindow()
         }
     }
 
@@ -1544,7 +1537,8 @@ final class TmuxController {
             return
         }
         let previous = tab.focusedTerminal
-        for other in paneViews.values where other !== view {
+        // Each window keeps its own focused pane.
+        for other in paneViews.values where other !== view && other.windowId == view.windowId {
             other.isLogicallyFocused = false
             // A stale flag grabs focus on reparent and echoes select-pane back to
             // tmux. ROOTSHELL-TMUX (id=tmux-focus-stale-flag)
@@ -1959,7 +1953,7 @@ final class TmuxController {
         let hadWindows = !windowTabs.isEmpty
         let priorPaneCount = paneViews.count
         let priorWindowCount = windowTabs.count
-        let hostIdsBeforePrune = Set(windowHostIds.values + [baseWindowId])
+        let hostIdsBeforePrune = hostWindowIds
 
         windowCloseState.prune(keeping: windowIds)
 
@@ -1977,17 +1971,23 @@ final class TmuxController {
                 return (hostId, (model.tabs.map(\.id), selectedID, successorID))
             })
 
-        for (windowId, tab) in windowsToRemove {
+        for tab in windowsToRemove.values {
             // Closing local panes inside scene teardown can wedge UIKit. The window
             // cleans up its own tabs; one pending close already left its list.
-            if let closingHostWindowId, hostWindowId(forWindowId: windowId) == closingHostWindowId {
-                if !hostTabsModel(forWindowId: windowId).tabs.contains(where: { $0 === tab }) {
-                    DispatchQueue.main.async { tab.closeMultiplexerLocalPanes() }
-                }
-                continue
+            if tab.windowId == closingHostWindowId, tab.hostModel == nil {
+                DispatchQueue.main.async { tab.closeMultiplexerLocalPanes() }
+            } else {
+                TabPlacement.playDeparture(of: tab)
             }
-            tab.playCloseEffect()
-            tab.closeMultiplexerLocalPanes()
+        }
+        // Closed on the server, rather than left behind by a detach or by a
+        // switch to another session, whose windows replace these.
+        let staysInSession = !pendingSessionSwitch && prunedSessionId == currentSessionId
+            && !windowIds.isDisjoint(with: prunedWindowIds)
+        prunedSessionId = currentSessionId
+        prunedWindowIds = windowIds
+        if staysInSession, !didEnd, !isDetaching {
+            TabPlacement.forget(Set(windowsToRemove.values.compactMap(\.placementKey)))
         }
 
         // cleanup() unregisters the surface; a bare removal would leave it dangling.
@@ -2006,7 +2006,6 @@ final class TmuxController {
             let hostModel = hostTabsModel(forWindowId: windowId)
             hostModel.tabs.removeAll { $0.id == tab.id }
             windowTabs.removeValue(forKey: windowId)
-            windowHostIds.removeValue(forKey: windowId)
             windowFontSize.removeValue(forKey: windowId)
             lastPushedWindowSize.removeValue(forKey: windowId)
             lastLayoutPaneCount.removeValue(forKey: windowId)
@@ -2034,9 +2033,10 @@ final class TmuxController {
         enforceGatewayVisibleWhenGroupHidden()
 
         // Placeholders still awaiting here are orphans; ensureWindow ran first.
-        // Include secondary scenes whose only saved window vanished, so
-        // there is no longer a live window-to-host mapping for that scene.
-        TmuxWindowRegistry.removeAwaitingPlaceholders(ownerTerminalUUID: ownerTerminalUUID, keeping: windowIds)
+        // That includes one whose window already has a tab, opened before the
+        // placeholder's own app window was restored.
+        TmuxWindowRegistry.removeAwaitingPlaceholders(
+            ownerTerminalUUID: ownerTerminalUUID, keeping: windowIds.subtracting(windowTabs.keys))
 
         // All windows gone after having some: control mode ended (`%exit`).
         TmuxDebugLogger.shared.event("PRUNE", "removedPanes=\(priorPaneCount - paneViews.count) removedWindows=\(priorWindowCount - windowTabs.count) windowsRemaining=\(windowTabs.count)")
@@ -2086,6 +2086,7 @@ final class TmuxController {
             NotificationCenter.default.post(
                 name: .tmuxControlModeDidEnd,
                 object: ownerTerminalUUIDForNotifications)
+            TabPlacement.projectionDidEnd(self)
         } else {
             for (hostId, snapshot) in hostSnapshots {
                 guard let selectedID = snapshot.selectedID,
@@ -2108,7 +2109,7 @@ final class TmuxController {
         }
 
         // Safety net for a selection still pointing at a removed tab.
-        let repairHostIds = hostIdsBeforePrune.union(windowHostIds.values)
+        let repairHostIds = hostIdsBeforePrune.union(hostWindowIds)
         for hostId in repairHostIds where hostId != closingHostWindowId {
             guard let model = TerminalWindowRegistry.tabsModel(for: hostId)
                 ?? TmuxWindowRegistry.tabsModel(for: hostId) else { continue }
@@ -2701,7 +2702,7 @@ final class TmuxController {
             hostModel.tabs.insert(tab, at: min(index, hostModel.tabs.count))
         }
         reArmWindowSize(windowId: windowId)
-        reorderTmuxTabsByIndex()
+        applyServerOrder()
         hostModel.repairSelectionIfNeeded()
         TerminalWindowRegistry.refreshSelectionAfterMutation(
             in: hostWindowId(forWindowId: windowId), allowFocus: false)
@@ -2771,8 +2772,7 @@ final class TmuxController {
     }
 
     func ensureSelectionVisible() {
-        let hostIds = Set(windowHostIds.values + [baseWindowId])
-        for hostId in hostIds {
+        for hostId in hostWindowIds {
             (TerminalWindowRegistry.tabsModel(for: hostId) ?? TmuxWindowRegistry.tabsModel(for: hostId))?
                 .repairSelectionIfNeeded()
         }
@@ -3989,19 +3989,17 @@ extension Ghostty.TerminalView {
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
               controller.isActive
         else { return }
-        controller.noteNewWindowRequest()
-        sendTmuxCommand("new-window -a\(Self.tmuxStartDirectoryFlag(startDirectory)) -t @\(binding.windowId)\n",
-                        to: binding.parentSurface)
+        controller.requestWindow(
+            "new-window -a\(Self.tmuxStartDirectoryFlag(startDirectory)) -t @\(binding.windowId)", from: windowId)
     }
 
     /// Returns false when this view isn't a live gateway.
     @MainActor
     @discardableResult
     func requestTmuxNewWindowFromGateway(startDirectory: String? = nil) -> Bool {
-        guard let surface, let controller = tmuxController, controller.isActive
+        guard surface != nil, let controller = tmuxController, controller.isActive
         else { return false }
-        controller.noteNewWindowRequest()
-        sendTmuxCommand("new-window -a\(Self.tmuxStartDirectoryFlag(startDirectory))\n", to: surface)
+        controller.requestWindow("new-window -a\(Self.tmuxStartDirectoryFlag(startDirectory))", from: windowId)
         return true
     }
 
@@ -4226,28 +4224,20 @@ extension TmuxController {
     /// order matches the server, so the confirming reconcile can't echo.
     /// ROOTSHELL-TMUX (id=tmux-window-reorder-server)
     @MainActor
-    static func syncWindowOrderAfterUserMove(of tab: TabModel, in tabs: [TabModel]) {
-        guard tab.isTmuxWindow, tab.tmuxWindowId != nil,
-              let owner = tab.owningGatewayTerminalUUID else { return }
-
+    func commitOrder(of moved: [TabModel], in model: TabsModel) {
         // Placeholders have no server window yet.
-        let siblings = tabs.filter {
-            $0.isTmuxWindow &&
-            $0.owningGatewayTerminalUUID == owner &&
-            $0.tmuxWindowId != nil &&
-            !$0.awaitingTmuxReconcile
+        func windows(_ tabs: [TabModel]) -> [Int] {
+            tabs.filter { $0.projectionOwnerID == projectionOwnerID && $0.isTmuxWindow && !$0.awaitingTmuxReconcile }
+                .compactMap(\.tmuxWindowId)
         }
-        guard siblings.count > 1,
-              let position = siblings.firstIndex(where: { $0.id == tab.id }) else { return }
-
-        let serverOrder = siblings.sorted { $0.tmuxWindowIndex < $1.tmuxWindowIndex }
-        guard serverOrder.map(\.id) != siblings.map(\.id) else { return }
-
-        guard let paneView = tab.splitTree.terminalLeaves.first(where: { $0.isTmuxPane }) else { return }
-        if position > 0, let target = siblings[position - 1].tmuxWindowId {
-            paneView.requestTmuxMoveWindow(afterWindowId: target)
-        } else if let target = siblings[position + 1].tmuxWindowId {
-            paneView.requestTmuxMoveWindow(beforeWindowId: target)
+        for move in TabLayout.serverMoves(of: windows(moved), among: windows(model.tabs), in: windows(projectedTabs)) {
+            guard let pane = moved.first(where: { $0.tmuxWindowId == move.moving })?
+                .splitTree.terminalLeaves.first(where: { $0.isTmuxPane }) else { continue }
+            if let target = move.after {
+                pane.requestTmuxMoveWindow(afterWindowId: target)
+            } else if let target = move.before {
+                pane.requestTmuxMoveWindow(beforeWindowId: target)
+            }
         }
     }
 }

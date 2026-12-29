@@ -46,6 +46,7 @@ extension HerdrController {
             tabInfos[tab.tab_id] = tab
             ensureTab(tab)
         }
+        identifyTabs()
         let livePaneIds = Set(snapshot.panes.map(\.pane_id))
         let liveTerminalIds = Set(snapshot.panes.map(\.terminal_id))
         for pane in snapshot.panes {
@@ -138,7 +139,7 @@ extension HerdrController {
         applyInitialSelection(serverFocusedPaneID: snapshot.focused_pane_id, maySelectTab: maySelectInitialTab)
         for tab in tabs.values { refreshTitle(of: tab) }
         // Re-attach every pane whose surface already runs, focused tab first.
-        queueAttaches(priorityTab: tabsModel.selectedTabID)
+        queueAttaches()
         pushGeometryForHostedTabs()
         autoHideGatewayIfWanted()
         // The initial focus is processed above, so this is the first pass
@@ -256,7 +257,7 @@ extension HerdrController {
         tabInfos[info.tab_id] = info
         tabOrder.append(info)
         if let existing = tabs[info.tab_id] {
-            if tabsModel.tabs.contains(where: { $0 === existing }) {
+            if existing.hostModel != nil {
                 refreshTitle(of: existing)
                 return
             }
@@ -270,16 +271,37 @@ extension HerdrController {
         tab.herdrWorkspaceId = info.workspace_id
         tab.owningGatewayTerminalUUID = gatewayUUID
         tabs[info.tab_id] = tab
-        tabsModel.tabs.append(tab)
+        TabPlacement.insert(tab, as: placementKey(forTab: info.tab_id), for: self)
         refreshTitle(of: tab)
         // Creation responses select their exact tab; unrelated events never
         // consume a pending New Tab action (including in legacy mode).
-        if tabsModel.selectedTabID == nil {
+        if tabsModel.selectedTabID == nil, tab.hostModel === tabsModel {
             tabsModel.selectedTabID = tab.id
         }
         // Raw layouts can precede the polled creation events.
         if let layout = lastLayouts[info.tab_id] { applyLayout(layout) }
         publishSessionState()
+    }
+
+    /// Tab ids start over with each server process, which its boot id names.
+    private var placementServer: String? {
+        (mode == .raw ? bootId : endpointMetadata?.boot_id).map { "herdr:" + $0 }
+    }
+
+    private func placementKey(forTab id: String) -> RemoteTabKey? {
+        placementServer.map { RemoteTabKey(server: $0, window: id) }
+    }
+
+    /// For tabs kept across a server's restart, which can use their ids for
+    /// others, and those stock herdr listed before it named its server.
+    func identifyTabs() {
+        guard let server = placementServer else { return }
+        for old in Set(tabs.values.compactMap(\.placementKey?.server)) where old != server {
+            TabPlacement.serverDidChange(from: old, for: self, isGone: true)
+        }
+        for (id, tab) in tabs where tab.placementKey == nil {
+            if let key = placementKey(forTab: id) { TabPlacement.identify(tab, as: key, for: self) }
+        }
     }
 
     func tabDidClose(tabId: String) {
@@ -323,7 +345,7 @@ extension HerdrController {
     /// Confirmed server order with unacknowledged user moves layered on top.
     func projectedTabOrder() -> [String] {
         let orderedIDs = tabOrder.orderedIDs(
-            in: tabsModel.tabs.compactMap { tab in
+            in: hostModels(of: openTabs).flatMap(\.tabs).compactMap { tab in
                 guard let id = tab.herdrTabId, tabs[id] === tab else { return nil }
                 return tabInfos[id]
             },
@@ -332,33 +354,11 @@ extension HerdrController {
         return pendingTabReorders.reduce(orderedIDs) { $1.applying(to: $0) }
     }
 
-    /// Orders this gateway's projected tabs by workspace then server list order,
-    /// permuting only the slots they already occupy.
+    /// Orders this gateway's projected tabs by workspace then server list order.
     func reorderTabs() {
         defer { publishManagementState() }
-        tabOrderDeferredForDrag = false
-        let mine = Set(tabs.values.map(\.id))
-        let slots = tabsModel.tabs.indices.filter { mine.contains(tabsModel.tabs[$0].id) }
-        guard slots.count > 1 else { return }
-        let current = slots.map { tabsModel.tabs[$0] }
-        // Hover moves are local until drop. In particular, fallback's regular
-        // snapshots must not erase a drag before its final order is committed.
-        if current.contains(where: { TabTransferCoordinator.shared.isActiveDrag(sourceWindowId: hostWindowId, tabID: $0.id) }) {
-            tabOrderDeferredForDrag = true
-            return
-        }
-        let sorted = projectedTabOrder().compactMap { tabs[$0] }
-        guard sorted.count == current.count else { return }
-        if !current.elementsEqual(sorted, by: { $0 === $1 }) {
-            var reordered = tabsModel.tabs
-            for (slot, tab) in zip(slots, sorted) {
-                reordered[slot] = tab
-            }
-            tabsModel.tabs = reordered
-        }
-        // A remembered native group permutation must not mask a server move,
-        // even when the backing array was already in the confirmed order.
-        tabsModel.synchronizeGroupOrder(sorted.map(\.id), in: .herdr(ownerID: gatewayUUID))
+        tabOrderDeferredForDrag = TabPlacement.arrange(
+            projectedTabs, group: .herdr(ownerID: gatewayUUID), defersForDrag: true)
     }
 
     /// Workspace labels feed the tab group titles; bump grouping so the
@@ -465,6 +465,10 @@ extension HerdrController {
             if let tab = tabs[pane.tab_id], existing.containingTabID != tab.id {
                 existing.containingTabID = tab.id
             }
+            if let tab = tabs[pane.tab_id], existing.windowId != tab.windowId {
+                existing.retargetWindow(to: tab.windowId)
+                existing.setOverlayOwnsKeyboard(tab.hostModel?.overlayOwnsKeyboard == true)
+            }
             existing.seedHerdrTitle(pane.terminal_title ?? pane.title)
             publishProject(for: pane, view: existing)
             existing.setForegroundProgram(pane.foregroundProgram, from: .herdr)
@@ -474,13 +478,15 @@ extension HerdrController {
             Self.logger.error("herdr control: no app for pane \(pane.pane_id)")
             return
         }
-        let view = Ghostty.TerminalView(app, ghosttyApp: ghosttyApp, connectionConfig: .local(), windowId: hostWindowId)
-        view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
+        let host = tabs[pane.tab_id]
+        let view = Ghostty.TerminalView(
+            app, ghosttyApp: ghosttyApp, connectionConfig: .local(), windowId: host?.windowId ?? hostWindowId)
+        view.setOverlayOwnsKeyboard((host?.hostModel ?? tabsModel).overlayOwnsKeyboard)
         view.herdrPaneBinding = binding
         view.usesHerdrFallbackScrolling = mode == .legacy
         if let tab = tabs[pane.tab_id] {
             view.containingTabID = tab.id
-            view.setOcclusion(tabsModel.selectedTabID == tab.id)
+            view.setOcclusion(tab.isSelectedInWindow)
         } else {
             view.setOcclusion(false)
         }
@@ -496,15 +502,9 @@ extension HerdrController {
         tabOrder.prune(to: tabIds)
         let staleTabs = tabs.filter { !tabIds.contains($0.key) }
         if staleTabs.values.contains(where: \.holdsLocalPanes) { localPanesDidClose() }
-        for tab in staleTabs.values {
-            tab.playCloseEffect()
-            tab.closeMultiplexerLocalPanes()
-        }
-        let removedIDs = Set(staleTabs.values.map(\.id))
-        let selectedID = tabsModel.selectedTabID
-        let followsPaneMove = paneMoveSelectionRevision == tabsModel.selectionRevision
-        let removesSelection = selectedID.map { removedIDs.contains($0) } ?? false
-        let successorID = tabsModel.selectionAfterRemovingTabs(removedIDs)
+        for tab in staleTabs.values { TabPlacement.playDeparture(of: tab) }
+        if !didEnd { TabPlacement.forget(Set(staleTabs.values.compactMap(\.placementKey))) }
+        let followsPaneMove = paneMoveSelection.map { $0.revision == $0.model.selectionRevision } == true
         for (paneId, _) in paneInfos where !paneIds.contains(paneId) {
             paneInfos.removeValue(forKey: paneId)
         }
@@ -515,7 +515,11 @@ extension HerdrController {
         for (terminalId, view) in staleViews {
             retirePane(view: view, terminalId: terminalId)
         }
-        tabsModel.tabs.removeAll { removedIDs.contains($0.id) }
+        TabPlacement.remove(Array(staleTabs.values), of: self, landsOnGateway: staleTabs.count == tabs.count)
+        // Closing the emptied source tab is part of the move. Its automatic
+        // tab selection must not cancel following the moved pane; an
+        // intervening user selection still does.
+        if followsPaneMove, let model = paneMoveSelection?.model { paneMoveSelection = (model, model.selectionRevision) }
         for (tabId, _) in staleTabs {
             tabs.removeValue(forKey: tabId)
             tabInfos.removeValue(forKey: tabId)
@@ -532,19 +536,6 @@ extension HerdrController {
         if tabs.isEmpty {
             focusWatchdog?.cancel()
             revealEmptyGatewayIfNeeded()
-        }
-        if removesSelection {
-            let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
-            let replacement = tabs.isEmpty ? gatewayTabID : nil
-            tabsModel.selectedTabID = replacement
-                ?? visible.first(where: { $0.id == successorID })?.id
-                ?? visible.first(where: { $0.owningGatewayTerminalUUID == gatewayUUID })?.id
-                ?? visible.first?.id
-            tabsModel.pendingScrollToTabID = tabsModel.selectedTabID
-            // Closing the emptied source tab is part of the move. Its
-            // automatic tab selection must not cancel following the
-            // moved pane; an intervening user selection still does.
-            if followsPaneMove { paneMoveSelectionRevision = tabsModel.selectionRevision }
         }
         publishSessionState()
         if !staleViews.isEmpty {
@@ -596,7 +587,7 @@ extension HerdrController {
                 }
                 // Removing any leaf rebuilds the hosting view, including
                 // when the focused pane itself survives unchanged.
-                if let terminal = tab.focusedTerminal, tabsModel.selectedTabID == tab.id {
+                if let terminal = tab.focusedTerminal, tab.isSelectedInWindow {
                     focusPane(terminal, in: tab)
                 }
             }
@@ -700,14 +691,14 @@ extension HerdrController {
         if !tab.hasFocusedLocalPane, let view = layoutFocus ?? survivingFocus ?? tree.shownTerminalLeaves.first {
             // A matching focused-pane reference does not imply UIKit focus:
             // selection can precede this tree, or a rebuild can reparent it.
-            if tab.focusedPane !== view || (tabsModel.selectedTabID == tab.id &&
+            if tab.focusedPane !== view || (tab.isSelectedInWindow &&
                 (structureChanged || !view.isLogicallyFocused || !view.isFirstResponder)) {
                 focusPane(view, in: tab)
             }
         }
         guard treeChanged || targetGridChanged || previousLayout != layout || barrier != nil else { return }
         refreshTitle(of: tab)
-        tabsModel.syncDisplayedTab()
+        tab.hostModel?.syncDisplayedTab()
         // Ratios changed under the panes; force each surface to re-sync its
         // grid after the layout pass (mirrors the tmux path).
         let views = node.paneIds.compactMap { paneInfos[$0]?.terminal_id }.compactMap { paneViews[$0] }
@@ -766,7 +757,7 @@ extension HerdrController {
                       let root = self.buildSplitNode(layout.root),
                       Set(root.leaves().map { ObjectIdentifier($0) }).count == paneIDs.count else { return }
                 tab.splitTree = tab.multiplexerLayout(root: root, zoomed: tab.splitTree.zoomed)
-                self.tabsModel.syncDisplayedTab()
+                tab.hostModel?.syncDisplayedTab()
             } catch is CancellationError { } catch {
                 Self.logger.debug("herdr zoomed layout export failed: \(error.localizedDescription)")
             }
@@ -872,17 +863,20 @@ extension HerdrController {
         // Whatever gets selected below re-syncs; this covers staying put.
         defer { tabsModel.syncDisplayedTab() }
         guard maySelectTab else { return }
-        if let restored, let tab = tabs[restored.tabID] {
-            tabsModel.selectedTabID = tab.id
-            tabsModel.pendingScrollToTabID = tab.id
+        // Other windows keep their own selection. The saved tab may also have
+        // closed on the host: fall back to the session's current pane. An
+        // empty session keeps its gateway UI.
+        func here(_ id: String?) -> TabModel? {
+            id.flatMap { tabs[$0] }.flatMap { $0.hostModel === tabsModel ? $0 : nil }
+        }
+        if let tab = here(restored?.tabID) {
+            tab.selectInWindow()
             showPanesIfSelected(in: tab)
             if !tab.hasFocusedLocalPane, let view = tab.focusedTerminal ?? tab.splitTree.shownTerminalLeaves.first {
                 focusPane(view, in: tab)
             }
-        } else if let serverFocusedPaneID {
-            // The saved tab may have closed on the host. Fall back to the
-            // session's current pane; an empty session keeps its gateway UI.
-            selectTab(containingPane: serverFocusedPaneID, focusPane: true)
+        } else if let serverFocusedPaneID, here(paneInfos[serverFocusedPaneID]?.tab_id) != nil {
+            selectTab(containingPane: serverFocusedPaneID, focusPane: true, activating: false)
         }
     }
 
@@ -891,7 +885,7 @@ extension HerdrController {
     /// into surface creation. Reconcile when their tree actually arrives;
     /// first-frame and tab-switch retries deliberately do not unhide panes.
     func showPanesIfSelected(in tab: TabModel) {
-        guard tabsModel.selectedTabID == tab.id, !Ghostty.isAppBackgroundedAtomic else { return }
+        guard tab.isSelectedInWindow, !Ghostty.isAppBackgroundedAtomic else { return }
         for view in tab.splitTree.terminalLeaves {
             view.setOcclusion(true)
         }
@@ -905,7 +899,7 @@ extension HerdrController {
         // Background layouts and remote focus events only change the pane
         // remembered by that tab. They must not disarm the selected pane's
         // focus or give a hidden view a pending first-responder request.
-        guard tabsModel.selectedTabID == tab.id else {
+        guard tab.isSelectedInWindow else {
             // A moved pane can remain in the old tab's focusedPane until its
             // next layout. Only disarm panes that still belong to this tab.
             for pane in [previous, view].compactMap({ $0 }) where pane.containingTabID == tab.id {
@@ -915,12 +909,13 @@ extension HerdrController {
             }
             return
         }
-        for other in paneViews.values where other !== view {
+        // Each window keeps its own focused pane.
+        for other in paneViews.values where other !== view && other.windowId == view.windowId {
             other.isLogicallyFocused = false
             other.shouldBecomeFirstResponderWhenReady = false
             other.clearStaleGhosttyFocus()
         }
-        view.setOverlayOwnsKeyboard(tabsModel.overlayOwnsKeyboard)
+        view.setOverlayOwnsKeyboard((tab.hostModel ?? tabsModel).overlayOwnsKeyboard)
         view.isLogicallyFocused = true
         view.shouldBecomeFirstResponderWhenReady = true
         let acquired = view.reassertFirstResponderIfFocused()
@@ -934,7 +929,7 @@ extension HerdrController {
     private func armFocusWatchdog(for view: Ghostty.TerminalView, tab: TabModel) {
         focusWatchdog?.cancel()
         guard let terminalId = view.herdrPaneBinding?.terminalId else { return }
-        let model = tabsModel
+        let model = tab.hostModel ?? tabsModel
         let tabID = tab.id
         let selectionRevision = model.selectionRevision
         let paneFocusRevision = tab.paneFocusRevision
@@ -975,7 +970,7 @@ extension HerdrController {
             refreshTitle(of: tab)
             return
         }
-        if tab.focusedPane !== view || (tabsModel.selectedTabID == tab.id &&
+        if tab.focusedPane !== view || (tab.isSelectedInWindow &&
             (!view.isLogicallyFocused || !view.isFirstResponder)) {
             focusPane(view, in: tab)
         }
@@ -991,10 +986,11 @@ extension HerdrController {
         publishSessionState()
     }
 
-    func selectTab(containingPane paneId: String, focusPane focus: Bool) {
+    /// `activating` brings the tab's window forward: for what the user asked
+    /// for, never for a restore.
+    func selectTab(containingPane paneId: String, focusPane focus: Bool, activating: Bool = true) {
         guard let info = paneInfos[paneId], let tab = tabs[info.tab_id] else { return }
-        tabsModel.selectedTabID = tab.id
-        tabsModel.pendingScrollToTabID = tab.id
+        if activating { tab.show() } else { tab.selectInWindow() }
         showPanesIfSelected(in: tab)
         if focus, let view = paneViews[info.terminal_id] {
             focusPane(view, in: tab)
