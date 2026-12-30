@@ -377,6 +377,11 @@ final class TerminalTouchSculptedKeycap: TerminalTouchKeycap {
             if toolbarKey && !selected {
                 surface = TerminalTouchKeyColor(palette?.background ?? TerminalTouchKeyboardAppearance.toolbar, traits: traitCollection)
                 ink = TerminalTouchKeyColor(palette?.toolbarInk ?? .label, traits: traitCollection)
+                if let palette, palette.keysSeparated {
+                    // Off the bed like the keys, but half as far, so the row stays quieter.
+                    surface = surface.mixed(toward: TerminalTouchKeyColor(palette.key, traits: traitCollection), amount: 0.5)
+                    ink = TerminalTouchKeyColor(pressed ? palette.pressedInk : palette.ink, traits: traitCollection)
+                }
                 surface = surface.mixed(toward: ink, amount: pressed ? 0.12 : 0.035)
             }
             return .init(surface: surface, ink: ink, role: role, pressed: pressed, selected: selected,

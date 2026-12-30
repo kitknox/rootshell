@@ -10,11 +10,18 @@ struct TerminalTouchKeyboardPalette: Equatable {
     let ink: UIColor
     let toolbarInk: UIColor
     let isLight: Bool
+    /// The key color was moved off the bed's to be seen on a light theme.
+    let keysSeparated: Bool
 
-    init?(colors: ThemeManager.ThemeInfo.ThemeColors) {
+    /// `separatesKeys` is for styles whose keys take the palette's key color as it is.
+    init?(colors: ThemeManager.ThemeInfo.ThemeColors, separatesKeys: Bool) {
         guard let base = EffectiveSurface.resolve(backgroundHex: colors.background)?.terminal,
               let derived = ThemeUIColorDerivation.derive(from: colors) else { return nil }
-        let key = derived.sheetRowBackground
+        // A light theme's row color is within 3% of the bed, so keys vanish into it.
+        keysSeparated = separatesKeys && base.isLight && PaletteManager.shared.improveTextContrast
+        let key = keysSeparated
+            ? ThemeContrast.ink(derived.sheetRowBackground, on: base, minimum: 1.3)
+            : derived.sheetRowBackground
         let preferred = Color(hex: colors.foreground) ?? derived.tabText
         func rgb(_ color: Color) -> TerminalTouchKeyboardModel.RGB {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

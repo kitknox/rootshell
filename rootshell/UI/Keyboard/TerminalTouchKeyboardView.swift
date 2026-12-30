@@ -1579,7 +1579,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     private func updateAppearance() {
         palette = SettingsStore.shared.value(Settings.Keyboard.touchThemeAware)
-            ? (host?.touchKeyboardThemeColors ?? ThemeManager.shared.currentThemeInfo?.colors).flatMap { TerminalTouchKeyboardPalette(colors: $0) } : nil
+            ? (host?.touchKeyboardThemeColors ?? ThemeManager.shared.currentThemeInfo?.colors).flatMap {
+                TerminalTouchKeyboardPalette(colors: $0, separatesKeys: keyboardStyle == .flat || keyboardStyle == .sculpted)
+            } : nil
         let style: UIUserInterfaceStyle = palette.map { $0.isLight ? .light : .dark } ?? .unspecified
         if overrideUserInterfaceStyle != style {
             overrideUserInterfaceStyle = style
