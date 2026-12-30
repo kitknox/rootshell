@@ -39,13 +39,25 @@ nonisolated final class CrocComm: @unchecked Sendable {
 
         if !options.socks5Proxy.isEmpty && !CrocFileUtils.isLocalIP(host) && host != "localhost" {
             let connection = try await connectDirect(to: options.socks5Proxy, timeout: timeout, options: options)
-            try await performSOCKS5Handshake(on: connection, targetHost: resolvedHost ?? host, targetPort: port)
+            do {
+                try await performSOCKS5Handshake(on: connection, targetHost: resolvedHost ?? host, targetPort: port)
+            } catch {
+                // The state handler retains the connection until it is cancelled.
+                connection.cancel()
+                throw error
+            }
             return CrocComm(connection: connection)
         }
 
         if !options.httpProxy.isEmpty && !CrocFileUtils.isLocalIP(host) && host != "localhost" {
             let connection = try await connectDirect(to: options.httpProxy, timeout: timeout, options: options)
-            try await performHTTPConnectHandshake(on: connection, targetHost: resolvedHost ?? host, targetPort: port)
+            do {
+                try await performHTTPConnectHandshake(on: connection, targetHost: resolvedHost ?? host, targetPort: port)
+            } catch {
+                // The state handler retains the connection until it is cancelled.
+                connection.cancel()
+                throw error
+            }
             return CrocComm(connection: connection)
         }
 
@@ -135,8 +147,12 @@ nonisolated final class CrocComm: @unchecked Sendable {
             request.append(ipv6)
         } else {
             let hostData = Data(targetHost.utf8)
+            // The protocol carries the length in one byte.
+            guard let hostLength = UInt8(exactly: hostData.count) else {
+                throw CrocError.connectionFailed("SOCKS5 host name is too long")
+            }
             request.append(0x03)
-            request.append(UInt8(hostData.count))
+            request.append(hostLength)
             request.append(hostData)
         }
 
