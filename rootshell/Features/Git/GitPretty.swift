@@ -601,14 +601,21 @@ struct GitCommitFormatter {
                 }
             case "<", ">":
                 // %>>( and %><( pad on the left too; close enough to right-align.
+                let start = index
                 var right = code == ">"
                 if index < chars.count, chars[index] == "<" || chars[index] == ">" {
                     right = true
                     index += 1
                 }
-                if let spec = argument() {
-                    let fields = spec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-                    pad = (min(Int(fields.first ?? "") ?? 0, 4096), right, fields.count > 1 ? fields[1] : nil)
+                // Like git, a bad width or mode leaves the text as typed, less a "%+" style prefix.
+                let fields = (argument() ?? "").split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+                let mode = fields.count > 1 ? String(fields[1]) : nil
+                if let width = Int(fields[0].trimmingCharacters(in: .whitespaces)), width > 0,
+                   mode == nil || ["trunc", "ltrunc", "mtrunc"].contains(mode) {
+                    pad = (min(width, 4096), right, mode)
+                } else {
+                    result += (modifier == nil ? "%" : "") + String(code)
+                    index = start
                 }
             case "w": _ = argument()
             case "(":
