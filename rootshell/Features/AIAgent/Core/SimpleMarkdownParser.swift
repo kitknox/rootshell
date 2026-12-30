@@ -31,7 +31,8 @@ enum SimpleMarkdownParser {
     /// - Returns: Array of parsed blocks
     nonisolated static func parse(_ markdown: String) -> [Block] {
         var blocks: [Block] = []
-        let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        // Not isNewline: it also matches VT, FF and U+2028, which code blocks must keep
+        let lines = markdown.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init)
         var index = 0
         var blockCounter = 0
 
@@ -73,10 +74,11 @@ enum SimpleMarkdownParser {
             }
 
             // Check for header (# at start of line)
-            if let match = line.firstMatch(of: /^(#{1,6})\s+(.+)$/) {
-                let level = match.1.count
-                let text = String(match.2)
-                blocks.append(Block(id: nextId(from: index), content: .header(level: level, text: text)))
+            if let header = parseHeader(line) {
+                // An empty heading (often one still streaming in) shows nothing
+                if !header.text.isEmpty {
+                    blocks.append(Block(id: nextId(from: index), content: .header(level: header.level, text: header.text)))
+                }
                 index += 1
                 continue
             }
@@ -109,7 +111,7 @@ enum SimpleMarkdownParser {
                 if pLine.hasPrefix("```") {
                     break
                 }
-                if pLine.firstMatch(of: /^#{1,6}\s+/) != nil {
+                if parseHeader(pLine) != nil {
                     break
                 }
                 // Stop if we hit a table
@@ -129,6 +131,15 @@ enum SimpleMarkdownParser {
         }
 
         return blocks
+    }
+
+    // MARK: - Header Detection
+
+    /// Shared by the header branch and the paragraph stop. If the two disagree
+    /// about a line, neither consumes it and the parse loop never ends.
+    nonisolated private static func parseHeader(_ line: String) -> (level: Int, text: String)? {
+        guard let match = line.prefixMatch(of: /(#{1,6})\s+/) else { return nil }
+        return (level: match.1.count, text: String(line[match.range.upperBound...]))
     }
 
     // MARK: - Table Detection
