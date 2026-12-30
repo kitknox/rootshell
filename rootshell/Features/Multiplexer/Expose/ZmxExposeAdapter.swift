@@ -287,7 +287,8 @@ nonisolated struct ZmxExposeAdapter: MultiplexerExposeAdapter {
     private static let maxRows = captureRows
 
     private static func quantize(_ value: Int, bucket: Int, floor: Int, ceiling: Int) -> Int {
-        let rounded = ((max(value, 0) + bucket - 1) / bucket) * bucket
+        // Clamp first: a remote cursor row can be Int.max, and rounding it up traps.
+        let rounded = ((min(max(value, 0), ceiling) + bucket - 1) / bucket) * bucket
         return min(max(rounded, floor), ceiling)
     }
 
