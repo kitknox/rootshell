@@ -827,7 +827,7 @@ extension LocalShellSession {
             guard let self = self else { return }
 
             // Clear screen and home cursor
-            self.onOutput?("\u{1b}[2J\u{1b}[H")
+            self.onOutput?(ShellBuiltins.clearScreenSequence)
 
             // Update tab title
             let currentPath = sessionCurrentDirectory

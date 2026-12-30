@@ -87,7 +87,7 @@ nonisolated struct LocalShellProcess: Sendable {
         static let baseCommands: Set<String> = ["ssh", "scp", "ping", "ping6", "command", "which", "help"]
         static let interactive: Set<String> = [
             "merry", "vim", "nvim", "vi", "joe", "less", "hx", "rf", "mosh", "roam", "tssh", "trzsz",
-            "sftp", "ssh-copy-id", "editrc", "editprompt", "reset", "clear", "say"
+            "sftp", "ssh-copy-id", "editrc", "editprompt", "reset", "say"
         ]
 
         func run(_ argv: [String], sessionID: UUID, directory: String, io: ShellCommandIO,

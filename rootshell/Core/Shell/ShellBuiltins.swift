@@ -39,6 +39,7 @@ nonisolated enum ShellBuiltins {
         case "pwd":        return builtinPwd
         case "jobs":       return builtinJobs
         case "wait":       return builtinWait
+        case "clear":      return builtinClear
         default:           return nil
         }
     }
@@ -49,7 +50,7 @@ nonisolated enum ShellBuiltins {
     private static let interpreterOnlyBuiltins: Set<String> = [
         "sleep", "printf", "test", "[", "read", "true", "false", ":",
         "local", "return", "break", "continue", "shift", "set",
-        "trap", "eval", "type", "let", "jobs", "wait"
+        "trap", "eval", "type", "let", "jobs", "wait", "clear"
     ]
 
     /// Check if a command name is a builtin that only works through the interpreter
@@ -63,6 +64,22 @@ nonisolated enum ShellBuiltins {
     static func builtinTrue(_: [String], _ env: ShellEnvironment, _: ShellInterpreter) -> Int32 { 0 }
     static func builtinFalse(_: [String], _ env: ShellEnvironment, _: ShellInterpreter) -> Int32 { 1 }
     static func builtinColon(_: [String], _ env: ShellEnvironment, _: ShellInterpreter) -> Int32 { 0 }
+
+    // MARK: - clear
+
+    /// Keeps scrollback, like Ctrl-L. `reset` is the command that drops it.
+    static let clearScreenSequence = "\u{1b}[2J\u{1b}[H"
+
+    static func builtinClear(_ args: [String], _ env: ShellEnvironment,
+                              _ interp: ShellInterpreter) -> Int32 {
+        // -x asks to keep scrollback, which is already the behavior.
+        guard args.allSatisfy({ $0 == "-x" }) else {
+            interp.writeErrorLine("usage: clear [-x]")
+            return 1
+        }
+        interp.writeString(clearScreenSequence)
+        return 0
+    }
 
     // MARK: - echo
 
