@@ -114,11 +114,10 @@ final class DayNightThemeManager: ObservableObject {
     /// At app launch time, key window may not exist yet, so we also try the
     /// window scene's traitCollection directly.
     static func currentInterfaceStyleIsLight() -> Bool {
-        // Try key window first (most reliable when available)
-        if let windowScene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first {
-            // Try key window
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let windowScene = scenes.first(where: { $0.activationState == .foregroundActive })
+            ?? scenes.first(where: isForeground) ?? scenes.first {
+            // Try key window first (most reliable when available)
             if let keyWindow = windowScene.keyWindow {
                 return keyWindow.traitCollection.userInterfaceStyle != .dark
             }
@@ -139,9 +138,10 @@ final class DayNightThemeManager: ObservableObject {
     // MARK: - Private Methods
 
     private func setupNotifications() {
-        // Handle app returning to foreground. didBecomeActive also covers a trait
-        // change that arrives while the state still reads .background.
-        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+        // Handle the app or one of its windows coming or going. The activations also
+        // cover a trait change that arrives while the state still reads .background.
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification,
+                     UIScene.didActivateNotification, UIScene.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(
                 forName: name,
                 object: nil,
@@ -162,9 +162,6 @@ final class DayNightThemeManager: ObservableObject {
         ) { [weak self] _ in
             guard let strongSelf = self else { return }
             Task { @MainActor in
-                #if !targetEnvironment(macCatalyst)
-                guard UIApplication.shared.applicationState != .background else { return }
-                #endif
                 strongSelf.syncWithInterfaceStyle()
             }
         }
@@ -178,12 +175,6 @@ final class DayNightThemeManager: ObservableObject {
             guard let strongSelf = self else { return }
             let scene = notification.object as? UIScene
             Task { @MainActor in
-                #if !targetEnvironment(macCatalyst)
-                if UIApplication.shared.applicationState == .background {
-                    strongSelf.reattachOrphanedTraitObserver(disconnecting: scene)
-                    return
-                }
-                #endif
                 strongSelf.syncWithInterfaceStyle(disconnecting: scene)
             }
         }
@@ -262,6 +253,7 @@ final class DayNightThemeManager: ObservableObject {
         guard enabled else { return }
 
         reattachOrphanedTraitObserver(disconnecting: scene)
+        guard Self.hasForegroundScene(excluding: scene) else { return }
 
         let nowLight = Self.currentInterfaceStyleIsLight()
         if nowLight != isCurrentlyLight {
@@ -342,11 +334,10 @@ final class DayNightThemeManager: ObservableObject {
     private func attachTraitObserver(to window: UIWindow) {
         let observer = TraitObserverView { [weak self] isLight in
             guard let self else { return }
-            #if !targetEnvironment(macCatalyst)
-            // Background flips are the system's light/dark snapshot passes;
-            // syncWithInterfaceStyle applies the real change on return.
-            guard UIApplication.shared.applicationState != .background else { return }
-            #endif
+            // Background flips are the system's light/dark snapshot passes, which one
+            // window gets while another is in use. syncWithInterfaceStyle applies
+            // the real change.
+            guard let scene = self.traitObserverView?.window?.windowScene, Self.isForeground(scene) else { return }
             guard self.isCurrentlyLight != isLight else { return }
             Self.logger.info("System appearance changed to \(isLight ? "light" : "dark")")
             self.isCurrentlyLight = isLight
@@ -361,7 +352,8 @@ final class DayNightThemeManager: ObservableObject {
         // During init(), the window may not have existed yet, causing
         // isCurrentlyLight to default to true (light). Correct it now.
         let actuallyLight = window.traitCollection.userInterfaceStyle != .dark
-        if actuallyLight != isCurrentlyLight {
+        if actuallyLight != isCurrentlyLight,
+           !hasAppliedInitialTheme || window.windowScene.map(Self.isForeground) == true {
             Self.logger.info("Correcting initial appearance to \(actuallyLight ? "light" : "dark")")
             isCurrentlyLight = actuallyLight
             if hasAppliedInitialTheme { applyCurrentTheme() }
@@ -382,12 +374,14 @@ final class DayNightThemeManager: ObservableObject {
         }
     }
 
-    /// A closed window stops delivering trait changes to the observer inside it.
+    /// A closed window stops delivering trait changes to the observer inside it, and
+    /// a background window's are ignored while another is in the foreground.
     private func reattachOrphanedTraitObserver(disconnecting disconnected: UIScene? = nil) {
         guard let observer = traitObserverView else { return }
         if let scene = observer.window?.windowScene, scene !== disconnected,
-           scene.activationState != .unattached { return }
-        Self.logger.info("Trait observer's window closed, reattaching")
+           Self.isForeground(scene)
+            || (scene.activationState != .unattached && !Self.hasForegroundScene(excluding: disconnected)) { return }
+        Self.logger.info("Trait observer's window closed or in the background, reattaching")
         teardownTraitObserver()
         setupTraitObserver(excluding: disconnected)
     }
@@ -398,13 +392,29 @@ final class DayNightThemeManager: ObservableObject {
         cleanupPendingObservers()
     }
 
+    /// Whether the scene's style is the real one. Mac Catalyst takes no app
+    /// switcher snapshots, so any attached scene counts there.
+    private static func isForeground(_ scene: UIScene) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        scene.activationState != .unattached
+        #else
+        scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive
+        #endif
+    }
+
+    private static func hasForegroundScene(excluding excludedScene: UIScene? = nil) -> Bool {
+        UIApplication.shared.connectedScenes.contains {
+            $0 is UIWindowScene && $0 !== excludedScene && isForeground($0)
+        }
+    }
+
     /// Key window of a foreground scene first; a disconnecting scene can still be listed.
     private static func keyWindow(excluding excludedScene: UIScene? = nil) -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0 !== excludedScene }
         let foreground = scenes.filter { $0.activationState == .foregroundActive }
-        return (foreground + scenes).lazy.compactMap(\.keyWindow).first
+        return (foreground + scenes.filter(isForeground) + scenes).lazy.compactMap(\.keyWindow).first
     }
 }
 
