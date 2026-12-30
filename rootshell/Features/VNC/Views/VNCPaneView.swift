@@ -136,6 +136,25 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     let keyboardCapture: VNCKeyboardCapture
     /// The last screen seen, shown until the session draws its own.
     let snapshots: RemoteScreenSnapshotRecorder
+    /// Standard mode only: High Performance has no pause.
+    private lazy var hiddenPicturePause = VNCHiddenPicturePause(
+        canPause: { [session] in
+            !session.isHighPerformanceMode && session.connectionState.isConnected
+                && session.isPresentingPicture && !session.isPictureInPictureActive
+        },
+        pause: { [session, snapshots] in
+            guard await session.setPictureUpdatesPaused(true) else { return false }
+            // The picture only gets older from here.
+            snapshots.captureClosingFrame()
+            return true
+        },
+        resume: { [weak self, session] in
+            let isResumed = await session.setPictureUpdatesPaused(false)
+            // A pre-disconnect action holds the closing frame for itself.
+            if let self, self.preDisconnectPhase == nil { self.snapshots.resumeCaptures() }
+            // The Mac does not send again what changed during the pause.
+            if isResumed { _ = await session.refreshedImage(timeout: .seconds(10)) }
+        })
     /// Last seen in this pane only, keyed by the Mac's display ID.
     @Published var displayThumbnails: [UInt32: CGImage] = [:]
     @Published var hudSlot: VNCHUDSlot?
@@ -998,6 +1017,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         }
         logConnectionStateChangeIfNeeded(state)
         snapshots.sessionConnectionChanged(isConnected: state.isConnected)
+        if !state.isConnected { hiddenPicturePause.connectionLost() }
         #if os(iOS) && !targetEnvironment(macCatalyst)
         if !state.isConnected { VNCPictureInPicture.shared.invalidate(self) }
         #endif
@@ -1321,12 +1341,13 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         // updates while occluded; one reconciling update fires on return.
         session.suspendsRemoteDisplaySizeUpdates = !visible
         // Clear-only: presentation suspend is set by the pause sweeps, not by
-        // occlusion. Hidden tabs must keep composing frames in the foreground
-        // (the Apple-login Vision pipeline consumes them), so occlusion(false)
-        // never suspends here.
+        // occlusion. Hidden tabs must keep composing the frames they get in
+        // the foreground (the Apple-login Vision pipeline consumes them), so
+        // occlusion(false) never suspends here.
         if visible {
             session.suspendsDisplayPresentation = false
         }
+        hiddenPicturePause.setHidden(!visible)
     }
 
     @discardableResult
@@ -1412,6 +1433,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         #endif
         connectionTask?.cancel()
         connectionTask = nil
+        hiddenPicturePause.stop()
         debugHeartbeatTask?.cancel()
         debugHeartbeatTask = nil
         preDisconnectTask?.cancel()
