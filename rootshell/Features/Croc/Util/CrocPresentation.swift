@@ -83,7 +83,9 @@ nonisolated enum CrocPresentation {
         }
 
         guard let base = Int64(numberString) else { return nil }
-        return base * multiplier
+        // Too large for Int64 is as good as no limit.
+        let (rate, overflow) = base.multipliedReportingOverflow(by: multiplier)
+        return overflow ? nil : rate
     }
 
     static func renderQRCode(for string: String) -> String? {
