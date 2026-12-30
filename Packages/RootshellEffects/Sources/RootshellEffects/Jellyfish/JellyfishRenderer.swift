@@ -53,6 +53,8 @@ nonisolated final class JellyfishRenderer: NSObject, @unchecked Sendable {
     private var generation = 0
     private var region = CGRect.null
     private var scale: CGFloat = 0
+    /// The main thread has yet to show a frame in a new place.
+    private var handingOver = false
 
     /// Pipelines are built on the render thread, so opening a terminal never
     /// waits for them. Both callbacks arrive there too.
@@ -137,12 +139,8 @@ nonisolated final class JellyfishRenderer: NSObject, @unchecked Sendable {
     private func hide() {
         guard !region.isNull else { return }
         region = .null
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.isHidden = true
         layer.drawableSize = CGSize(width: 1, height: 1)
-        CATransaction.commit()
-        CATransaction.flush()
+        DispatchQueue.main.async { [layer] in layer.isHidden = true }
         scene?.releaseTextures()
     }
 
@@ -185,32 +183,15 @@ nonisolated final class JellyfishRenderer: NSObject, @unchecked Sendable {
 
     private func draw(_ area: CGRect, _ posted: JellyfishSurfaceState) {
         guard let scene else { return }
-        // Drop the frame rather than queue behind the GPU.
-        guard inFlight.wait(timeout: .now()) == .success else { return }
+        // Drop the frame rather than queue behind the main thread or the GPU.
+        guard !handingOver, inFlight.wait(timeout: .now()) == .success else { return }
         var submitted = false
         defer { if !submitted { inFlight.signal() } }
 
         let next = fittedRegion(area, in: posted.bounds), moved = next != region || posted.scale != scale
         let fit = min(1, Self.maximumPixels / Double(max(next.width, next.height) * posted.scale))
-        if moved {
-            // The layer and its picture change together.
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            layer.presentsWithTransaction = true
-            layer.isHidden = false
-            layer.contentsScale = posted.scale
-            layer.frame = next
-            layer.drawableSize = CGSize(width: (next.width * posted.scale * fit).rounded(), height: (next.height * posted.scale * fit).rounded())
-            region = next
-            scale = posted.scale
-        }
-        defer {
-            if moved {
-                CATransaction.commit()
-                CATransaction.flush()
-                layer.presentsWithTransaction = false
-            }
-        }
+        // Set every frame, so a resize that failed leaves nothing behind.
+        layer.drawableSize = CGSize(width: (next.width * posted.scale * fit).rounded(), height: (next.height * posted.scale * fit).rounded())
         guard let drawable = layer.nextDrawable(), let command = scene.assets.queue.makeCommandBuffer() else { return }
         command.label = "Jellyfish frame"
         do {
@@ -231,7 +212,17 @@ nonisolated final class JellyfishRenderer: NSObject, @unchecked Sendable {
         if moved {
             command.commit()
             command.waitUntilScheduled()
-            drawable.present()
+            // The layer and its picture change together.
+            region = next
+            scale = posted.scale
+            handingOver = true
+            thread.present([drawable], on: [layer]) { [layer] in
+                layer.isHidden = false
+                layer.contentsScale = posted.scale
+                layer.frame = next
+            } then: { [self] in
+                handingOver = false
+            }
         } else {
             command.present(drawable)
             command.commit()

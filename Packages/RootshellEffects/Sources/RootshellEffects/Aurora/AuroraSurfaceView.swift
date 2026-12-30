@@ -36,6 +36,8 @@ nonisolated final class AuroraRenderer: NSObject, @unchecked Sendable {
     private var lastTick: CFTimeInterval?
     private var fraction = EffectSceneFraction()
     private var region = CGSize.zero
+    /// The main thread has yet to show a frame of a new size.
+    private var handingOver = false
 
     /// Pipelines are built on the render thread, so opening a terminal never waits for them.
     @MainActor init(device: MTLDevice, host: CALayer) {
@@ -50,11 +52,7 @@ nonisolated final class AuroraRenderer: NSObject, @unchecked Sendable {
         layer.isHidden = true
         layer.anchorPoint = .zero
         layer.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull(), "hidden": NSNull()]
-        // Resizing a layer marks its parent for layout. A parent of its own keeps
-        // the view from being laid out on the render thread.
-        let stage = CALayer()
-        stage.addSublayer(layer)
-        host.addSublayer(stage)
+        host.addSublayer(layer)
         thread.perform { [self] in attach() }
     }
 
@@ -105,10 +103,7 @@ nonisolated final class AuroraRenderer: NSObject, @unchecked Sendable {
         }
         if posted.look.intensity <= 0, region != .zero {
             region = .zero
-            CATransaction.begin()
-            layer.isHidden = true
-            CATransaction.commit()
-            CATransaction.flush()
+            DispatchQueue.main.async { [layer] in layer.isHidden = true }
         }
     }
 
@@ -125,8 +120,8 @@ nonisolated final class AuroraRenderer: NSObject, @unchecked Sendable {
     }
 
     private func draw(_ scene: AuroraScene, bounds: CGSize, at now: CFTimeInterval) {
-        // Drop the frame rather than queue behind the GPU.
-        guard inFlight.wait(timeout: .now()) == .success else { return }
+        // Drop the frame rather than queue behind the main thread or the GPU.
+        guard !handingOver, inFlight.wait(timeout: .now()) == .success else { return }
         var submitted = false
         defer { if !submitted { inFlight.signal() } }
 
@@ -134,23 +129,8 @@ nonisolated final class AuroraRenderer: NSObject, @unchecked Sendable {
         let share = fraction.value(at: now)
         let covered = bounds.height * AuroraScene.coverage * max(share, fraction.target)
         let next = CGSize(width: bounds.width, height: covered.rounded(.up)), moved = next != region
-        if moved {
-            // The layer and its picture change together.
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            layer.presentsWithTransaction = true
-            layer.isHidden = false
-            layer.frame = CGRect(origin: .zero, size: next)
-            layer.drawableSize = AuroraScene.pixels(for: next)
-            region = next
-        }
-        defer {
-            if moved {
-                CATransaction.commit()
-                CATransaction.flush()
-                layer.presentsWithTransaction = false
-            }
-        }
+        // Set every frame, so a resize that failed leaves nothing behind.
+        layer.drawableSize = AuroraScene.pixels(for: next)
         guard let drawable = layer.nextDrawable(), let command = scene.assets.queue.makeCommandBuffer() else { return }
         command.label = "Aurora frame"
         do {
@@ -170,7 +150,15 @@ nonisolated final class AuroraRenderer: NSObject, @unchecked Sendable {
         if moved {
             command.commit()
             command.waitUntilScheduled()
-            drawable.present()
+            // The layer and its picture change together.
+            region = next
+            handingOver = true
+            thread.present([drawable], on: [layer]) { [layer] in
+                layer.isHidden = false
+                layer.frame = CGRect(origin: .zero, size: next)
+            } then: { [self] in
+                handingOver = false
+            }
         } else {
             command.present(drawable)
             command.commit()

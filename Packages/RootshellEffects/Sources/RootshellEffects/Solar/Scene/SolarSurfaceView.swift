@@ -66,6 +66,8 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
     private var stillTimer: Timer?
     private var releaseTimer: Timer?
     private var layout = Layout()
+    /// The main thread has yet to show a frame with a new layout.
+    private var handingOver = false
     private var fraction = EffectSceneFraction()
     private var lastSky = -Double.infinity
     private var skyWanted = true
@@ -195,8 +197,8 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
     private func draw(now: Double) {
         autoreleasepool {
             guard let context, let scene, let input, bounds.width >= 1, bounds.height >= 1 else { return }
-            // Drop the frame rather than queue behind the GPU.
-            guard inFlight.wait(timeout: .now()) == .success else { return }
+            // Drop the frame rather than queue behind the main thread or the GPU.
+            guard !handingOver, inFlight.wait(timeout: .now()) == .success else { return }
             var submitted = false
             defer { if !submitted { inFlight.signal() } }
 
@@ -223,18 +225,14 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
             let skyDue = skyWanted || relaid || holdsWater || now - lastSky >= 1 / max(demand.sky, 0.01) - 0.5 / max(linkRate, 1)
             guard let command = context.queue.makeCommandBuffer() else { return }
             command.label = "Solar frame"
-            if relaid {
-                // Both layers change shape in one transaction with their pictures.
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                apply(next)
-            }
-            var drawables: [CAMetalDrawable] = []
+            // Set every frame, so a resize that failed leaves nothing behind.
+            resizeDrawables(next)
+            var drawables: [CAMetalDrawable] = [], skyShown = false
             do {
                 scene.prepareMaps(command)
                 try scene.encodeShared(command, now: now, sky: skyDue)
                 let split = next.split.map { $0 * next.twelfths / Self.grain }, shared = Self.overlap * next.twelfths / Self.grain
-                if skyDue, let drawable = encode(command, sky, top: 0, layer: split == nil ? .whole : .upper(overlap: shared)) { drawables.append(drawable) }
+                if skyDue, let drawable = encode(command, sky, top: 0, layer: split == nil ? .whole : .upper(overlap: shared)) { drawables.append(drawable); skyShown = true }
                 if let split, let drawable = encode(command, sea, top: split, layer: .lower(overlap: shared)) { drawables.append(drawable) }
                 if next.falls, let drawable = encodeFall(command) { drawables.append(drawable) }
             } catch {
@@ -251,17 +249,25 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
             if relaid {
                 command.commit()
                 command.waitUntilScheduled()
-                for drawable in drawables { drawable.present() }
-                CATransaction.commit()
-                CATransaction.flush()
-                sky.layer.presentsWithTransaction = false
-                sea.layer.presentsWithTransaction = false
-                fall.layer.presentsWithTransaction = false
+                // The layers change shape in one transaction with their pictures, all of them or none.
+                if drawables.count == rows(next).count(where: { $0.rows != nil }) {
+                    layout = next
+                    handingOver = true
+                    thread.present(drawables, on: [sky.layer, sea.layer, fall.layer]) { [self] in
+                        arrange(next)
+                    } then: { [self] in
+                        handingOver = false
+                        // A still picture has no display link to catch up with what changed meanwhile.
+                        sync()
+                    }
+                } else {
+                    skyShown = false
+                }
             } else {
                 for drawable in drawables { command.present(drawable) }
                 command.commit()
             }
-            if skyDue, !drawables.isEmpty { lastSky = now; skyWanted = false }
+            if skyShown { lastSky = now; skyWanted = false }
         }
         refreshActivity()
     }
@@ -276,22 +282,29 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
         return Layout(device: SIMD2(device.x, rows), twelfths: twelfths, split: nil, scale: scale)
     }
 
-    private func apply(_ next: Layout) {
-        layout = next
-        let width = CGFloat(next.device.x) / next.scale
-        let split = next.split ?? next.device.y
-        func set(_ target: Target, from: Int, to: Int) {
-            let layer = target.layer
-            layer.presentsWithTransaction = true
-            layer.contentsScale = next.scale
-            layer.frame = CGRect(x: 0, y: CGFloat(from) / next.scale, width: width, height: CGFloat(to - from) / next.scale)
-            layer.drawableSize = CGSize(width: max(next.device.x * next.twelfths / Self.grain, 1), height: max((to - from) * next.twelfths / Self.grain, 1))
+    /// The device rows each layer covers; nil while it is hidden.
+    private func rows(_ next: Layout) -> [(target: Target, rows: Range<Int>?)] {
+        [(sky, 0..<(next.split.map { $0 + Self.overlap } ?? next.device.y)),
+         (sea, next.split.map { $0..<next.device.y }),
+         (fall, next.falls ? 0..<next.device.y : nil)]
+    }
+
+    private func resizeDrawables(_ next: Layout) {
+        for case let (target, rows?) in rows(next) {
+            target.layer.drawableSize = CGSize(width: max(next.device.x * next.twelfths / Self.grain, 1),
+                                               height: max(rows.count * next.twelfths / Self.grain, 1))
         }
-        set(sky, from: 0, to: next.split == nil ? split : split + Self.overlap)
-        sea.layer.isHidden = next.split == nil
-        if next.split != nil { set(sea, from: split, to: next.device.y) }
-        fall.layer.isHidden = !next.falls
-        if next.falls { set(fall, from: 0, to: next.device.y) }
+    }
+
+    /// Main thread.
+    private func arrange(_ next: Layout) {
+        for (target, rows) in rows(next) {
+            target.layer.isHidden = rows == nil
+            guard let rows else { continue }
+            target.layer.contentsScale = next.scale
+            target.layer.frame = CGRect(x: 0, y: CGFloat(rows.lowerBound) / next.scale,
+                                        width: CGFloat(next.device.x) / next.scale, height: CGFloat(rows.count) / next.scale)
+        }
     }
 
     private func encode(_ command: MTLCommandBuffer, _ target: Target, top: Int, layer: SolarScene.Layer) -> CAMetalDrawable? {
