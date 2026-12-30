@@ -26,6 +26,9 @@ nonisolated enum ConfigOverlayCodec {
             if configKey == "background-blur", let i = Int(exactly: d.rounded()) { return [String(i)] }
             return [Int(exactly: d).map { String($0) } ?? String(d)]
         case .string(let s):
+            // A value that would not stay on one line is never written: the
+            // parser would read the text after a line break as another setting.
+            guard ConfigLine.isWritable(s) else { return nil }
             if configKey == "macos-option-as-alt" {
                 switch s {
                 case "on": return ["true"]
@@ -35,6 +38,7 @@ nonisolated enum ConfigOverlayCodec {
             }
             return [quoteIfNeeded(s)]
         case .stringArray(let items):
+            guard items.allSatisfy(ConfigLine.isWritable) else { return nil }
             return items.map(quoteIfNeeded)
         case .data:
             return nil

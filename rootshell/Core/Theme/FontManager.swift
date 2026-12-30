@@ -117,6 +117,7 @@ class FontManager: ObservableObject {
         case registrationFailed(String)
         case noFontsFound
         case reservedFamily(String)
+        case unsupportedName(String)
 
         var errorDescription: String? {
             switch self {
@@ -132,6 +133,8 @@ class FontManager: ObservableObject {
                 return "No valid font files were found in the selection"
             case .reservedFamily(let name):
                 return "\(name) is reserved for the app's interface and cannot be imported"
+            case .unsupportedName(let name):
+                return "\(name) has a font name with control or line-break characters and cannot be imported"
             }
         }
     }
@@ -614,6 +617,14 @@ class FontManager: ObservableObject {
             let ctFont = CTFontCreateWithGraphicsFont(cgFont, 12, nil, nil)
             let familyName = CTFontCopyFamilyName(ctFont) as String
             let styleName = CTFontCopyName(ctFont, kCTFontStyleNameKey) as String?
+
+            // The family and style names are written into the terminal config,
+            // one setting per line: a line break in them would add settings.
+            guard ConfigLine.isWritable(familyName), styleName.map(ConfigLine.isWritable) ?? true else {
+                let name = url.lastPathComponent
+                rollbackOnFailure()
+                throw FontImportError.unsupportedName(name)
+            }
 
             // UI-only utility families would collide with the bundled copy and
             // surface in the terminal font list via customFontFamilies
@@ -1335,11 +1346,14 @@ class FontManager: ObservableObject {
         guard let name = fontFace(for: currentFontFamily), weightAxis(for: currentFontFamily) == nil else { return [] }
         let all = faces(for: currentFontFamily)
         guard let chosen = all.first(where: { !$0.isItalic && $0.styleName == name }) else { return [] }
-        var lines = ["font-style = \(name)"]
+        // Style names come from the font files: one that would not stay on a
+        // single config line is left out.
+        guard let regular = ConfigLine.make("font-style", name) else { return [] }
+        var lines = [regular]
         let italic = all.first {
             $0.isItalic && abs($0.weight - chosen.weight) < 0.01 && abs($0.width - chosen.width) < 0.01
         }
-        if let italic { lines.append("font-style-italic = \(italic.styleName)") }
+        if let italic, let line = ConfigLine.make("font-style-italic", italic.styleName) { lines.append(line) }
         return lines
     }
 

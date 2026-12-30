@@ -197,6 +197,10 @@ extension Ghostty {
         /// - Parameter family: The font family name (e.g., "FiraCode Nerd Font Mono")
         /// - Returns: true if the font family was set successfully, false otherwise
         func setFontFamily(_ family: String) -> Bool {
+            guard ConfigLine.isWritable(family) else {
+                logger.error("Refusing a font family name with control or line-break characters")
+                return false
+            }
             logger.info("Setting font family to: \(family)")
 
             // Write config file with font family setting
@@ -274,12 +278,11 @@ extension Ghostty {
             // Build config content with available settings
             var configLines: [String] = []
 
-            if let theme = themeName {
-                configLines.append("theme = \(theme)")
-            } else {
-                // Preserve current theme from saved preferences
-                let currentTheme = ThemeManager.shared.currentTheme
-                configLines.append("theme = \(currentTheme)")
+            // Preserve current theme from saved preferences when none is given.
+            // Theme and font names can come from imported files: a name that
+            // would not stay on one line is left out, so Ghostty uses its default.
+            if let line = ConfigLine.make("theme", themeName ?? ThemeManager.shared.currentTheme) {
+                configLines.append(line)
             }
 
             if let size = fontSize {
@@ -291,11 +294,10 @@ extension Ghostty {
             }
 
             // Font family - only write if explicitly set (nil = use Ghostty default)
-            if let family = fontFamily {
-                configLines.append("font-family = \(family)")
-            } else if let currentFamily = FontManager.shared.currentFontFamily {
-                // Preserve current font family from saved preferences
-                configLines.append("font-family = \(currentFamily)")
+            // (or preserve the current font family from saved preferences)
+            if let family = fontFamily ?? FontManager.shared.currentFontFamily,
+               let line = ConfigLine.make("font-family", family) {
+                configLines.append(line)
             }
             // If no font family is set, don't write font-family to use Ghostty's default
 
@@ -467,16 +469,19 @@ extension Ghostty {
             // Build config content
             var configLines: [String] = []
 
-            // Use the specified theme
-            configLines.append("theme = \(themeName)")
+            // Use the specified theme (left out if it would not stay on one line)
+            if let line = ConfigLine.make("theme", themeName) {
+                configLines.append(line)
+            }
 
             // Preserve current font size from saved preferences
             let currentSize = Int(FontManager.shared.currentFontSize)
             configLines.append("font-size = \(currentSize)")
 
             // Font family - preserve current if set
-            if let currentFamily = FontManager.shared.currentFontFamily {
-                configLines.append("font-family = \(currentFamily)")
+            if let currentFamily = FontManager.shared.currentFontFamily,
+               let line = ConfigLine.make("font-family", currentFamily) {
+                configLines.append(line)
             }
 
             // Mac Catalyst: Spawn shell directly instead of via /usr/bin/login
