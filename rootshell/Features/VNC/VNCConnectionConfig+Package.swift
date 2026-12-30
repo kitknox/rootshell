@@ -52,6 +52,7 @@ extension VNCConnectionConfig {
         }
         configuration.highPerformanceBandwidth =
             usesLowBandwidthHighPerformance ? .constrained : .full
+        configuration.pausesHighPerformanceMedia = true
         if quality != .adaptive, configuration.displaySizingMode == .remoteDisplay,
            remoteSystem != .linux {
             configuration.streamResolution = switch streamResolution {
