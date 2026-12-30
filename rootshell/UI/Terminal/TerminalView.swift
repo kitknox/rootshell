@@ -638,14 +638,21 @@ extension Ghostty {
         var isRexPaneUnavailable = false {
             didSet { if oldValue != isRexPaneUnavailable { updatePaneOpacity() } }
         }
+        /// Whether the next dimming change fades instead of snapping.
+        var easesDimming = false
         var isDimmedInSplit = false {
             didSet { if oldValue != isDimmedInSplit { updatePaneOpacity() } }
         }
 
         private func updatePaneOpacity() {
             let focusOpacity = isDimmedInSplit ? SplitTreeHostingView.inactiveTerminalOpacity : 1
-            UIView.performWithoutAnimation {
-                self.alpha = self.isRexPaneUnavailable ? 0.55 : focusOpacity
+            let opacity = isRexPaneUnavailable ? 0.55 : focusOpacity
+            guard easesDimming else {
+                UIView.performWithoutAnimation { self.alpha = opacity }
+                return
+            }
+            UIView.animate(withDuration: 0.28, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.alpha = opacity
             }
         }
 

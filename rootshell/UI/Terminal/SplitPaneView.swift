@@ -39,6 +39,35 @@ class SplitPaneView: UIView, Identifiable {
     /// out (but retains its container) so exit re-attaches via normal layout.
     var isDetachedForFullScreen: Bool = false
 
+    /// Where the finger or pointer that is moving the focus here landed.
+    private var focusTouch: (point: CGPoint, time: CFTimeInterval)?
+
+    /// Asks for the focus from a touch or click at `point` in this pane.
+    func requestFocus(at point: CGPoint) {
+        focusTouch = (point, CACurrentMediaTime())
+        NotificationCenter.default.post(name: .focusSplit, object: self)
+    }
+
+    /// The touch behind a focus change that is happening now, once.
+    func takeFocusTouch() -> CGPoint? {
+        defer { focusTouch = nil }
+        return focusTouch.flatMap { CACurrentMediaTime() - $0.time < 0.5 ? $0.point : nil }
+    }
+
+    /// Set by a swipe that brings this pane on screen: 1 when it comes from the
+    /// right, -1 from the left. Kept here because the swipe replaces the split host.
+    private var swipeArrival: (direction: CGFloat, time: CFTimeInterval)?
+
+    func noteSwipeArrival(direction: CGFloat?) {
+        swipeArrival = direction.map { ($0, CACurrentMediaTime()) }
+    }
+
+    /// Which way the focus travelled to get here, once. A server may take a moment to answer.
+    func takeSwipeArrival() -> CGFloat? {
+        defer { swipeArrival = nil }
+        return swipeArrival.flatMap { CACurrentMediaTime() - $0.time < 2 ? $0.direction : nil }
+    }
+
     /// This pane's gesture began as a pane swipe and stays one until it ends,
     /// even if the swipe is dropped or its host replaced: the rest of the
     /// movement must not turn into a tab swipe.

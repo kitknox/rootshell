@@ -17,6 +17,7 @@ struct SettingsAppearanceSection: View {
     var effectManager = EffectManager.shared
     @ObservedObject var iconManager = AppIconManager.shared
     @Setting(Settings.Shaders.tabCloseEffect) private var tabCloseEffect
+    @Setting(Settings.Shaders.paneFocusEffect) private var paneFocusEffect
     @Setting(Settings.Tabs.barHidden) private var tabBarHidden
 
     @ViewBuilder
@@ -167,6 +168,20 @@ struct SettingsAppearanceSection: View {
                 }
                 .themedRow()
                 .settingContextMenu(Settings.Shaders.tabCloseEffect)
+
+                NavigationLink(value: SettingsSearchDestination.paneFocusEffects) {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "camera.metering.center.weighted")
+                        Text("Pane Focus Effects")
+                        SettingPinTag(Settings.Shaders.paneFocusEffect.erased)
+                        Spacer()
+                        Text(paneFocusEffect.title)
+                            .themedForeground(.secondary)
+                            .font(.subheadline)
+                    }
+                }
+                .themedRow()
+                .settingContextMenu(Settings.Shaders.paneFocusEffect)
 
                 NavigationLink(value: SettingsSearchDestination.customShaders) {
                     HStack(spacing: 12) {

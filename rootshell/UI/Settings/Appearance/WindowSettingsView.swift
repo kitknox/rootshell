@@ -6,6 +6,7 @@
 //  pages for the tab bar, tab switcher, panes, display, and text selection.
 //
 
+import RootshellEffects
 import SwiftUI
 
 // MARK: - Hub
@@ -848,6 +849,7 @@ struct WindowPanesSettingsView: View {
     @State private var paddingMoment = false
     @State private var paddingToken = 0
     @Setting(Settings.Window.dimInactivePanes) private var dimInactivePanes
+    @Setting(Settings.Shaders.paneFocusEffect) private var paneFocusEffect
     @Setting(Settings.Window.splitFocusBorderStyle) private var splitFocusBorderStyle
     @Setting(Settings.Window.splitFocusBorderColor) private var splitFocusBorderColor
     @Setting(Settings.Window.splitFocusBorderCustomColor) private var splitFocusBorderCustomHex
@@ -959,6 +961,18 @@ struct WindowPanesSettingsView: View {
                     }
                     .themedRow()
                 }
+
+                NavigationLink(value: SettingsSearchDestination.paneFocusEffects) {
+                    HStack {
+                        Text("Pane Focus Effects")
+                            .settingRow(Settings.Shaders.paneFocusEffect)
+                        Spacer()
+                        Text(paneFocusEffect.title)
+                            .themedForeground(.secondary)
+                            .font(.subheadline)
+                    }
+                }
+                .themedRow()
             } header: {
                 SettingGroupHeader("Split Panes", group: .window)
             } footer: {

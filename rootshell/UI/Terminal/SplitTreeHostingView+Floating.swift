@@ -12,6 +12,7 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import RootshellEffects
 import SwiftUI
 import UIKit
 
@@ -291,6 +292,9 @@ extension SplitTreeHostingView {
         return card
     }
 
+    /// A card under a finger moves without a layout pass for effects to follow.
+    var isDraggingFloatingCard: Bool { floatingLayerViews.values.contains { $0.dragStart != nil } }
+
     func cancelFloatingDrag(id: String) {
         guard let card = floatingLayerViews[id] else { return }
         card.dragStart = nil
@@ -308,6 +312,7 @@ extension SplitTreeHostingView {
         case .began:
             card.dragStart = (card.frame, floatingBounds(for: id))
             card.isLifted = true
+            focusEffectStage?.dismissLight()
             floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) }
         case .changed, .ended:
             guard let (start, area) = card.dragStart else { return }

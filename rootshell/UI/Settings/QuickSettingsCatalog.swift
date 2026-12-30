@@ -1,3 +1,4 @@
+import RootshellEffects
 import SwiftUI
 
 /// Deliberate opt-in: being a scalar registry value does not make a setting safe
@@ -278,6 +279,7 @@ enum QuickSettingsCatalog {
                 .requiring { SelectionManager.shared.selectionMode == .custom ? nil : String(localized: "Choose Custom Selection Style first.") },
             entry(Settings.Selection.backgroundHex, .color, set: { SelectionManager.shared.customBackgroundHex = $0 })
                 .requiring { SelectionManager.shared.selectionMode == .custom ? nil : String(localized: "Choose Custom Selection Style first.") },
+            choices(Settings.Shaders.paneFocusEffect, label: { $0.title }),
             choices(Settings.Shaders.animationMode, label: { $0.displayName }, set: { ShaderManager.shared.animationMode = $0 }),
             toggle(Settings.Shaders.themeGradientBackdrop, set: { EffectManager.shared.isBackdropEnabled = $0 }),
             toggle(Settings.Shaders.textAboveEffect, set: { EffectManager.shared.isTextAboveEffectEnabled = $0 }),

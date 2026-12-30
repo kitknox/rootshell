@@ -19,6 +19,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case palette
     case backgroundEffect
     case tabCloseEffects
+    case paneFocusEffects
     case backgroundEffectSidebar
     case backgroundEffectKeyboard
     case backgroundEffectWindow
@@ -181,6 +182,11 @@ extension SettingsSearchDestination {
             Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
                  keywords: ["close", "animation", "black hole", "shatter", "glass", "slime", "goo", "drip", "melt",
                             "crt", "tv", "television", "power off", "scanline", "retro"])
+        case .paneFocusEffects:
+            Meta(section: .appearance, title: String(localized: "Pane Focus Effects"), systemImage: "camera.metering.center.weighted",
+                 keywords: ["focus", "split", "pane", "animation", "blur", "lens", "camera", "autofocus", "jelly", "wobble",
+                            "ripple", "water", "foil", "shimmer", "sparkle", "pixie", "smoke", "fog", "glass", "ember", "fire",
+                            "degauss", "crt", "sleep", "doze"])
         case .backgroundEffect:
             Meta(section: .appearance, title: String(localized: "Background Effect"), systemImage: "sparkles",
                  keywords: ["effects", "wallpaper", "visuals", "aurora", "gradient", "theme gradient", "backdrop", "solar graph", "fireflies", "butterflies",
@@ -1422,6 +1428,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         AppearanceModeSettingsView()
     case .tabCloseEffects:
         TabCloseEffectSettingsView()
+    case .paneFocusEffects:
+        PaneFocusEffectSettingsView()
     case .backgroundEffect:
         EffectSettingsView()
     case .backgroundEffectSidebar:

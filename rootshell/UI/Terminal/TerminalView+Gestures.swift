@@ -65,7 +65,7 @@ extension Ghostty.TerminalView {
         }
         // Notify MainView to update focused terminal
         // setFocusedTerminal() will handle UIKit focus via focusDidChange()
-        NotificationCenter.default.post(name: .focusSplit, object: self)
+        requestFocus(at: gesture.location(in: self))
         // Note: Do NOT call becomeFirstResponder() directly - let MainView coordinate
         // Only reload input views to ensure keyboard traits are current.
         // Skip for pencil taps: reloading input views during a pencil
@@ -329,7 +329,7 @@ extension Ghostty.TerminalView {
         showCaptureMagnifier(at: startPoint)
         triggerHapticFeedback()
 
-        NotificationCenter.default.post(name: .focusSplit, object: self)
+        requestFocus(at: startPoint)
         reloadInputViews()
     }
 
@@ -556,7 +556,7 @@ extension Ghostty.TerminalView {
 
             triggerHapticFeedback()
 
-            NotificationCenter.default.post(name: .focusSplit, object: self)
+            requestFocus(at: location)
             reloadInputViews()
 
         case .changed:
@@ -857,7 +857,7 @@ extension Ghostty.TerminalView {
             let location = gesture.location(in: self)
             switch gesture.state {
             case .began:
-                NotificationCenter.default.post(name: .focusSplit, object: self)
+                requestFocus(at: location)
                 isSelecting = true
                 state.beginSelection(at: location)
             case .changed: state.drag(to: location)
@@ -886,7 +886,7 @@ extension Ghostty.TerminalView {
             sendMouseButton(GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_LEFT)
 
             // Route focus through notification system like handleTap
-            NotificationCenter.default.post(name: .focusSplit, object: self)
+            requestFocus(at: location)
             reloadInputViews()
 
         case .ended, .cancelled:
@@ -2744,7 +2744,7 @@ extension Ghostty.TerminalView {
         guard !isMouseCaptured, !coversGatewayShell else { return }
         // The press usually posts this too, but not before a surface or
         // herdr pane is ready.
-        NotificationCenter.default.post(name: .focusSplit, object: self)
+        requestFocus(at: point)
         if brightnessHUDHost != nil {
             hideBrightnessHUD()
         }
@@ -2771,7 +2771,7 @@ extension Ghostty.TerminalView {
         }
 
         // Notify MainView to update focused terminal
-        NotificationCenter.default.post(name: .focusSplit, object: self)
+        requestFocus(at: point)
 
         // Handle right-clicks early: for non-captured terminals, return immediately
         // so that UIContextMenuInteraction's probeForLink() is the first mouse_pos
@@ -2976,7 +2976,7 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
                 _ = becomeFirstResponder()
             }
             // Also notify focus system
-            NotificationCenter.default.post(name: .focusSplit, object: self)
+            requestFocus(at: location)
             #endif
 
             // Capture the start position FIRST before any delay
@@ -5111,7 +5111,7 @@ extension Ghostty.TerminalView: UIPencilInteractionDelegate {
             sendMouseButton(GHOSTTY_MOUSE_PRESS, button: GHOSTTY_MOUSE_RIGHT)
             sendMouseButton(GHOSTTY_MOUSE_RELEASE, button: GHOSTTY_MOUSE_RIGHT)
         } else {
-            NotificationCenter.default.post(name: .focusSplit, object: self)
+            requestFocus(at: point)
             presentTransientEditMenu(at: point, fullContextMenu: true)
         }
     }

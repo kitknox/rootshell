@@ -154,7 +154,11 @@ final class PaneSwipeController {
         guard let move, move.isPresented, let target = move.target, let host else { return finish() }
         self.move?.isSettling = true
         minimap?.fadeOut(after: 0.3)
+        // A zoomed neighbor is off screen until this lands.
+        let arrives = committing && host.visibleFrame(of: target) == nil
+        if arrives { target.noteSwipeArrival(direction: -move.sign) }
         let commits = committing && host.onFocusPane?(target) ?? false
+        if arrives, !commits { target.noteSwipeArrival(direction: nil) }
         guard self.move != nil else { return }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         if commits { UIImpactFeedbackGenerator(style: .light).impactOccurred() }

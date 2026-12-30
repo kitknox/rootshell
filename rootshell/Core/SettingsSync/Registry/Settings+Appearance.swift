@@ -248,6 +248,15 @@ nonisolated extension Settings {
         static let tabCloseEffect = SettingKey(
             "tabCloseEffect", default: TabCloseEffect.off, group: .shaders, configKey: "tab-close-effect",
             title: String(localized: "Tab Close Effects", comment: "Setting title"))
+        static let paneFocusEffect = SettingKey(
+            "paneFocusEffect", default: PaneFocusEffect.off, group: .shaders, configKey: "pane-focus-effect",
+            title: String(localized: "Pane Focus Effects", comment: "Setting title"))
+        static let paneFocusMoment = SettingKey(
+            "paneFocusMoment", default: PaneFocusMoment.both, group: .shaders, configKey: "pane-focus-effect-moment",
+            title: String(localized: "Play Pane Focus Effect On", comment: "Setting title"))
+        static let paneFocusStrength = SettingKey(
+            "paneFocusStrength", default: PaneFocusStrength.normal, group: .shaders, configKey: "pane-focus-effect-strength",
+            title: String(localized: "Pane Focus Effect Strength", comment: "Setting title"))
 
         static let animationMode = SettingKey(
             "shaderAnimationMode", default: ShaderManager.AnimationMode.whenFocused, group: .shaders,
@@ -309,6 +318,7 @@ nonisolated extension Settings {
             solarCachedLocation.erased, videoPausedDownloads, effectIncludesPinnedSidebar.erased,
             keyboardBackgroundEffect.erased, keyboardEffectId.erased, sidebarEffectId.erased,
             themeGradientBackdrop.erased, textAboveEffect.erased, tabCloseEffect.erased,
+            paneFocusEffect.erased, paneFocusMoment.erased, paneFocusStrength.erased,
         ]
     }
 }
