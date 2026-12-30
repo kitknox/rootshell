@@ -115,7 +115,9 @@ struct TransferQueueView: View {
     // MARK: - Formatting
 
     static func rateText(_ bytesPerSecond: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .file) + "/s"
+        // A server-reported size can push the rate past what Int64 holds.
+        let bytes = Int64(exactly: bytesPerSecond.rounded(.down)) ?? .max
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) + "/s"
     }
 
     static func remainingText(_ seconds: TimeInterval) -> String {

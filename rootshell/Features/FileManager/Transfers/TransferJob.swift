@@ -170,7 +170,8 @@ final class TransferJob: Identifiable {
     }
 
     func addBytes(_ count: Int64) {
-        rawCompletedBytes += count
+        // Server-side copies count the listed size, which the server can claim is Int64.max.
+        rawCompletedBytes = rawCompletedBytes.addingSaturating(count)
         publish(force: false)
     }
 

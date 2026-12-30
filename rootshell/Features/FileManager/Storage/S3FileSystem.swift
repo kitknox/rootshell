@@ -165,7 +165,7 @@ nonisolated struct S3FileSystem: Sendable {
         }
         for object in page.contents ?? [] {
             guard let name = try Self.listedName(object.key, under: prefix, in: base, strict: strict) else { continue }
-            entries.append(Self.entry(name, in: base, isDirectory: false, size: object.size ?? 0, modified: object.lastModified))
+            entries.append(Self.entry(name, in: base, isDirectory: false, size: max(0, object.size ?? 0), modified: object.lastModified))
         }
         return entries
     }
