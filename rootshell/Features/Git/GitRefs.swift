@@ -69,29 +69,30 @@ enum GitRefs {
             let descending = raw.hasPrefix("-")
             var key = descending ? String(raw.dropFirst()) : raw
             if key.hasPrefix("*") { key.removeFirst() }
-            let ordered: (GitRefInfo, GitRefInfo) -> Bool
+            // Compares positions: two ref names can differ in bytes yet be equal as Strings.
+            let current = refs
+            let ordered: (Int, Int) -> Bool
             switch key {
-            case "refname": ordered = { $0.name < $1.name }
+            case "refname": ordered = { current[$0].name < current[$1].name }
             case "version:refname", "v:refname":
-                ordered = { $0.name.compare($1.name, options: .numeric) == .orderedAscending }
+                ordered = { current[$0].name.compare(current[$1].name, options: .numeric) == .orderedAscending }
             case "objectname":
                 ordered = { lhs, rhs in
-                    var a = lhs.oid, b = rhs.oid
+                    var a = current[lhs].oid, b = current[rhs].oid
                     return git_oid_cmp(&a, &b) < 0
                 }
             case "committerdate", "authordate", "creatordate", "taggerdate":
-                let times = Dictionary(uniqueKeysWithValues: refs.map { ($0.name, date(of: $0, key: key, repo: repo)?.time ?? 0) })
-                ordered = { times[$0.name] ?? 0 < times[$1.name] ?? 0 }
+                let times = current.map { date(of: $0, key: key, repo: repo)?.time ?? 0 }
+                ordered = { times[$0] < times[$1] }
             default:
                 throw GitError.invalidArguments("unknown field name: \(key)")
             }
             // A stable sort keeps the order earlier keys produced.
-            let indexed = refs.enumerated().sorted { lhs, rhs in
-                if ordered(lhs.element, rhs.element) { return !descending }
-                if ordered(rhs.element, lhs.element) { return descending }
-                return lhs.offset < rhs.offset
-            }
-            refs = indexed.map(\.element)
+            refs = current.indices.sorted { lhs, rhs in
+                if ordered(lhs, rhs) { return !descending }
+                if ordered(rhs, lhs) { return descending }
+                return lhs < rhs
+            }.map { current[$0] }
         }
     }
 
