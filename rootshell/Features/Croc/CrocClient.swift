@@ -878,6 +878,7 @@ nonisolated final class CrocClient: @unchecked Sendable {
 
         // Validate files
         try CrocReceiver.validateFileInfo(filesToTransfer)
+        try CrocReceiver.validateFileInfo(emptyFoldersToTransfer)
 
         // Display and prompt for acceptance
         let totalSize = filesToTransfer.reduce(0) { $0 + $1.size }
@@ -914,10 +915,9 @@ nonisolated final class CrocClient: @unchecked Sendable {
             guard !cancelled else { throw CrocError.transferCancelled }
             let file = filesToTransfer[fileIndex]
 
+            let destPath = try CrocReceiver.destination(for: file, in: outDir)
+
             if file.size == 0 || !file.symlink.isEmpty {
-                let destPath = (outDir as NSString).appendingPathComponent(
-                    file.folderRemote.isEmpty ? file.name : (file.folderRemote as NSString).appendingPathComponent(file.name)
-                )
                 if !file.symlink.isEmpty {
                     try? FileManager.default.createSymbolicLink(atPath: destPath, withDestinationPath: file.symlink)
                 } else {
@@ -926,10 +926,6 @@ nonisolated final class CrocClient: @unchecked Sendable {
                 fileIndex += 1
                 continue
             }
-
-            let destPath = (outDir as NSString).appendingPathComponent(
-                file.folderRemote.isEmpty ? file.name : (file.folderRemote as NSString).appendingPathComponent(file.name)
-            )
 
             // Check if file already exists with matching hash (skip/resume).
             // Matches Go's updateIfRecipientHasFileInfo logic.
@@ -1069,7 +1065,7 @@ nonisolated final class CrocClient: @unchecked Sendable {
 
         // Create empty folders
         for folder in emptyFoldersToTransfer {
-            let folderPath = (outDir as NSString).appendingPathComponent(folder.folderRemote)
+            let folderPath = try CrocReceiver.destination(for: folder, in: outDir)
             try? FileManager.default.createDirectory(atPath: folderPath, withIntermediateDirectories: true)
         }
 

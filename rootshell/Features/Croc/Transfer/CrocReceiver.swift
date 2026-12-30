@@ -135,6 +135,26 @@ nonisolated enum CrocReceiver {
         }
     }
 
+    /// Where a peer's entry lands under `root`. Refuses `..` and any link below `root`,
+    /// which the same sender may have planted. Call it right before touching the path.
+    static func destination(for file: CrocFileInfo, in root: String) throws -> String {
+        let relative = (file.folderRemote as NSString).appendingPathComponent(file.name)
+        let parts = relative.split(separator: "/").filter { $0 != "." }
+        guard !parts.contains("..") else { throw CrocError.pathTraversalDetected(relative) }
+
+        var path = root
+        for (index, part) in parts.enumerated() {
+            path = (path as NSString).appendingPathComponent(String(part))
+            // Creating a link never follows one already at its own path.
+            if index == parts.count - 1, !file.symlink.isEmpty { break }
+            var info = stat()
+            if lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
+                throw CrocError.transferFailed("'\(relative)' would be written through a symbolic link")
+            }
+        }
+        return path
+    }
+
     /// Equivalent of Go's filepath.Clean — normalize path separators and resolve . and ..
     private static func cleanPath(_ path: String) -> String {
         guard !path.isEmpty else { return "." }
