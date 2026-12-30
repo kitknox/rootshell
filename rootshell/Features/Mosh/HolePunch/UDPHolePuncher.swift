@@ -530,7 +530,7 @@ final class UDPHolePuncher {
 
         var stdout = ""
         var stderr = ""
-        var exitCode: Int32 = 0
+        var exitCode = 0
         for try await event in streams {
             switch event {
             case .stdout(let buffer):
@@ -542,7 +542,7 @@ final class UDPHolePuncher {
                     stderr += str
                 }
             case .exitStatus(let status):
-                exitCode = Int32(status)
+                exitCode = status
             }
         }
 
