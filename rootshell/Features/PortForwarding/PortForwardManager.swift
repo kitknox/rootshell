@@ -184,15 +184,23 @@ final class PortForwardManager {
     func startAllForwards(allowSharedSOCKS: Bool = true) async {
         Self.logger.info("Starting \(self.config.forwards.count) port forwards")
 
-        for forward in config.localForwards {
+        // A synced or restored profile skips the editor's checks, and NIOSSH
+        // traps on a port outside its range.
+        for forward in config.forwards where forward.enabled && !forward.isValid {
+            let error = PortForwardError.invalidForward
+            updateStatus(forward, .failed(error.localizedDescription))
+            onForwardError?(forward, error)
+        }
+
+        for forward in config.localForwards where forward.isValid {
             await startLocalForward(forward)
         }
 
-        for forward in config.remoteForwards {
+        for forward in config.remoteForwards where forward.isValid {
             await startRemoteForward(forward)
         }
 
-        for forward in config.dynamicForwards {
+        for forward in config.dynamicForwards where forward.isValid {
             await startDynamicForward(forward, allowShared: allowSharedSOCKS)
         }
     }

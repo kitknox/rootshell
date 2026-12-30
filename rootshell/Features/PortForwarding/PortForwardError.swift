@@ -29,6 +29,11 @@ enum PortForwardError: LocalizedError {
     /// Invalid forward configuration
     case invalidConfiguration(String)
 
+    /// A saved forward that fails `PortForward.isValid`
+    static let invalidForward = PortForwardError.invalidConfiguration(
+        "ports must be 1 to 65535 and the target host can't be empty"
+    )
+
     var errorDescription: String? {
         switch self {
         case .bindFailed(let port, let underlying):

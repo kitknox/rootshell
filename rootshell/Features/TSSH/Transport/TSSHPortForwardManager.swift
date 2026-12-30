@@ -126,6 +126,14 @@ final class TrzszPortForwardManager {
 
         for forward in config.forwards where forward.enabled {
             guard !isStopped, !Task.isCancelled else { return }
+            // Each connection to a bad port would fail and count toward
+            // the connection looking dead.
+            guard forward.isValid else {
+                let error = PortForwardError.invalidForward
+                updateStatus(forward, .failed(error.localizedDescription))
+                onForwardError?(forward, error)
+                continue
+            }
             updateStatus(forward, .pending)
 
             // For dynamic forwards, check port registry first
