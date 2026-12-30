@@ -49,8 +49,8 @@ struct LocalVideoBackgroundRow: View {
 
     private var metadataLine: String {
         var parts: [String] = []
-        if video.duration > 0 {
-            parts.append(formatDuration(video.duration))
+        if video.duration > 0, let duration = formatDuration(video.duration) {
+            parts.append(duration)
         }
         if video.fileSize > 0 {
             parts.append(formatBytes(video.fileSize))
@@ -106,8 +106,9 @@ struct LocalVideoBackgroundRow: View {
         }
     }
 
-    private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
+    /// Nil when the file claims a length no real video has. Int32 also matches the `%d` below.
+    private func formatDuration(_ seconds: Double) -> String? {
+        guard let total = Int32(exactly: seconds.rounded()) else { return nil }
         let m = total / 60
         let s = total % 60
         return String(format: "%d:%02d", m, s)
