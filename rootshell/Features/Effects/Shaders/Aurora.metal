@@ -2,154 +2,173 @@
 //  Aurora.metal
 //  rootshell
 //
-//  Procedural aurora borealis: three parallax curtain layers built from
-//  value-noise fbm, with a bright folding lower edge, vertical ray streaks,
-//  an altitude color ramp (green edge -> teal -> magenta, purple fringe),
-//  and minutes-scale substorm breathing. All frequencies are incommensurate
-//  so the motion never visibly loops.
+//  Northern lights as thin folded sheets hanging along the magnetic field.
+//  Each curtain is a few hundred soft vertical rays placed along a moving
+//  curve and added together, so folds seen edge-on brighten by themselves.
+//  All the noise is per ray, in the vertex shader. A pixel costs one lookup,
+//  in a buffer coarser than the screen; a second pass turns light into color.
 //
 
 #include <metal_stdlib>
-#include <SwiftUI/SwiftUI_Metal.h>
 using namespace metal;
 
-static float auroraHash(float2 p) {
-    p = fract(p * float2(123.34, 345.45));
-    p += dot(p, p + 34.345);
-    return fract(p.x * p.y);
+/// Lengths on screen are in sky heights, from the top centre, down positive.
+/// Mirrors AuroraFrameRecord.
+struct AuroraFrame {
+    float4 camera;   // focal length, cos and sin of the upward tilt, finest ray width
+    float4 target;   // half width, height, first and last row of the fade into the terminal
+    float4 look;     // gain, 1 on light themes, brightest a dark theme gets
+    float4 lines[4]; // color of each emission line: fringe, base, mid, high
+};
+
+/// Mirrors AuroraCurtainRecord.
+struct AuroraCurtain {
+    float4 place;    // distance, first ray's place along the curtain, spacing, strength
+    float4 form;     // height, sheet thickness, seed, curl
+    float4 folds;    // phases of the four folds, longest first
+    float4 drift;    // ray drift, ray time, patch drift, patch time; all wrap at 256
+    float4 surge;    // centre, half width, strength
+};
+
+struct AuroraRay {
+    float4 position [[position]];
+    float2 at;                 // across the ray (-1...1), altitude texture coordinate
+    half4 light [[flat]];      // strength of each emission line
+};
+
+/// Altitudes covered by a ray, below and above its lower edge. Mirrors AuroraProfile.
+constant float auroraBelow = 0.08;
+
+static float auroraHash(int2 cell, uint seed) {
+    uint h = (uint(cell.x) & 255u) * 0x27d4eb2du ^ (uint(cell.y) & 255u) * 0x165667b1u ^ seed * 0x9e3779b1u;
+    h = (h ^ (h >> 15)) * 0x85ebca6bu;
+    h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+    return float((h ^ (h >> 16)) >> 8) / 16777215.0;
 }
 
-static float auroraNoise(float2 p) {
-    float2 i = floor(p);
-    float2 f = fract(p);
-    float2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(auroraHash(i),                    auroraHash(i + float2(1.0, 0.0)), u.x),
-               mix(auroraHash(i + float2(0.0, 1.0)), auroraHash(i + float2(1.0, 1.0)), u.x),
-               u.y);
+/// Value noise that repeats every 256 cells, so its clocks can wrap.
+static float auroraNoise(float2 p, uint seed) {
+    float2 cell = floor(p), f = p - cell;
+    int2 i = int2(cell);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(auroraHash(i, seed), auroraHash(i + int2(1, 0), seed), f.x),
+               mix(auroraHash(i + int2(0, 1), seed), auroraHash(i + int2(1, 1), seed), f.x), f.y);
 }
 
-/// 3-octave fbm, domain rotated per octave to hide grid alignment
-static float auroraFbm(float2 p) {
-    const float2x2 rot = float2x2(float2(0.8, -0.6), float2(0.6, 0.8));
-    float value = 0.0;
-    float amplitude = 0.5;
-    for (int i = 0; i < 3; i++) {
-        value += amplitude * auroraNoise(p);
-        p = rot * (p * 2.07);
-        amplitude *= 0.5;
-    }
-    return value;
+static float auroraSurge(float s, constant AuroraCurtain &c) {
+    float d = (s - c.surge.x) / c.surge.y;
+    return c.surge.z * exp(-d * d);
 }
 
-/// Aurora borealis background effect
-///
-/// Parameters:
-/// - position/color: provided by SwiftUI colorEffect
-/// - size: view dimensions in points
-/// - time: accumulated animation phase (already speed-scaled on the Swift side)
-/// - intensity: effect intensity (0.05-0.6 from settings)
-/// - cBase: lower-edge color (oxygen green)
-/// - cMid: mid-altitude color (teal)
-/// - cHigh: high-altitude color (red/magenta)
-/// - cFringe: lower-fringe color (purple)
-/// - lightMode: 0 = dark theme (composited plusLighter), 1 = light theme (multiply)
-/// - shimmer: 0/1 fast per-ray shimmer toggle
-[[ stitchable ]] half4 aurora(
-    float2 position,
-    half4 color,
-    float2 size,
-    float time,
-    float intensity,
-    half4 cBase,
-    half4 cMid,
-    half4 cHigh,
-    half4 cFringe,
-    float lightMode,
-    float shimmer
-) {
-    float2 uv = position / size;
+/// Where the curtain stands on the ground, from above: (across, away). The
+/// shorter folds loop back over themselves where the curtain is curling.
+static float2 auroraFootprint(float s, constant AuroraCurtain &c) {
+    uint seed = uint(c.form.z);
+    float curl = smoothstep(0.25, 0.8, auroraNoise(float2(s * 0.7 + c.drift.z, c.drift.w), seed + 7));
+    curl = c.form.w * (0.3 + 0.9 * curl + 0.5 * auroraSurge(s, c));
+    float4 angle = s * float4(0.9, 2.3, 5.1, 11.7) + c.folds;
+    float4 across = float4(0.16, 0.20 * curl, 0.20 * curl, 0.045 * curl);
+    float4 away = float4(0.42, 0.20 * curl, 0.12 * curl, 0.030 * curl);
+    return float2(s + dot(across, sin(angle)), c.place.x + dot(away, cos(angle)));
+}
 
-    // The bottom of the screen stays untouched so terminal text keeps full
-    // contrast: white is identity under multiply, transparent black under
-    // plusLighter and normal compositing.
-    if (uv.y > 0.62) {
-        return (lightMode > 0.5) ? half4(1.0h) : half4(0.0h);
-    }
+vertex AuroraRay auroraRayVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                 constant AuroraFrame &f [[buffer(0)]],
+                                 constant AuroraCurtain &c [[buffer(1)]],
+                                 constant float2 &bundle [[buffer(2)]]) { // rays per instance, 1 for the soft glow
+    float step = c.place.z * bundle.x;
+    float s = c.place.y + (float(iid) + 0.5) * step;
+    float2 foot = auroraFootprint(s, c), next = auroraFootprint(s + step, c);
+    float glow = bundle.y;
+    uint seed = uint(c.form.z);
 
-    float t = time;
-    float x0 = uv.x * size.x / max(size.y, 1.0);
+    // Broad bright and dim stretches wander along the curtain; rays ride on them.
+    float patch = auroraNoise(float2(s * 1.1 + c.drift.z, c.drift.w + 40.0), seed);
+    float surge = auroraSurge(s, c);
+    patch = 0.24 + 0.76 * smoothstep(0.15, 0.85, patch) + 1.1 * surge;
+    float coarse = auroraNoise(float2(s * 6.0 + c.drift.x, c.drift.y), seed + 1);
+    float fine = auroraNoise(float2(s * 23.0 - c.drift.x, c.drift.y * 2.0), seed + 2);
+    float ray = mix(coarse, fine, 0.45);
+    ray = mix(smoothstep(0.15, 0.85, ray), 0.45, glow);
+    float energy = patch * (0.28 + 1.05 * ray * ray);
 
-    // Slow shared domain warp so all three curtains belong to the same sky
-    float warp = auroraFbm(float2(x0 * 1.3 - t * 0.045, t * 0.017)) - 0.5;
+    float height = c.form.x * (0.6 + 0.35 * coarse + 0.3 * ray + 0.2 * surge);
+    float altitude = (vid & 2) ? 1.0 : -auroraBelow;
+    // The lower edge sinks a little where the light is strongest.
+    float edge = 1.0 - 0.05 * patch;
+    float up = edge + height * altitude;
 
-    // Back / mid / front layer constants (parallax depth)
-    float scales[3]   = {0.8, 1.15, 1.6};
-    float drifts[3]   = {0.021, 0.034, 0.052};
-    float brights[3]  = {0.45, 0.7, 1.0};
-    float phases[3]   = {0.0, 7.3, 13.7};
-    float edges[3]    = {0.38, 0.42, 0.46};
-    float highBias[3] = {0.30, 0.12, 0.0};
+    // Tilted camera looking away from the viewer and up.
+    float depth = up * f.camera.z + foot.y * f.camera.y;
+    float2 center = f.camera.x * float2(foot.x, foot.y * f.camera.z - up * f.camera.y) / depth + float2(0.0, 0.5);
 
-    float rayTime = mix(t * 0.05, t * 0.55, shimmer);
+    // The width is set at the lower edge, then narrows with distance.
+    float edgeDepth = edge * f.camera.z + foot.y * f.camera.y;
+    float nextDepth = edge * f.camera.z + next.y * f.camera.y;
+    float spacing = abs(next.x / nextDepth - foot.x / edgeDepth) * f.camera.x;
+    float width = max(max(c.form.y * f.camera.x / edgeDepth, f.camera.w), 1.7 * spacing);
+    width = mix(width, max(0.14, 2.0 * spacing), glow);
+    float side = (vid & 1) ? 1.0 : -1.0;
+    float2 at = float2(center.x + side * width * edgeDepth / depth, center.y);
 
-    float3 base   = float3(cBase.rgb);
-    float3 midC   = float3(cMid.rgb);
-    float3 high   = float3(cHigh.rgb);
-    float3 fringe = float3(cFringe.rgb);
+    // Same light from every metre of curtain, whatever its angle: 16/15 is the area under the bell.
+    float amount = c.place.w * energy * length(next - foot) * f.camera.x / edgeDepth / (width * 16.0 / 15.0);
+    amount *= mix(1.0, 0.4, glow);
 
-    float3 accum = float3(0.0);
-    float lumTotal = 0.0;
+    AuroraRay out;
+    out.position = float4(at.x / f.target.x, 1.0 - 2.0 * at.y / f.target.y, 0.5, 1.0);
+    out.position *= float4(depth, depth, depth, depth);
+    out.at = float2(side, (altitude + auroraBelow) / (1.0 + auroraBelow));
+    // Red oxygen glows for a minute or more after it is hit, so the top is
+    // smooth and slow; the purple hem only shows where the light is strong.
+    float hot = smoothstep(0.5, 1.6, energy);
+    out.light = half4(amount * float4(0.25 + 1.2 * hot, 1.0, 1.0, mix(0.6, 1.2, hot) * patch / max(energy, 0.05)));
+    if (glow > 0.5) { out.light *= half4(0.3h, 1.0h, 1.0h, 1.0h); }
+    return out;
+}
 
-    for (int i = 0; i < 3; i++) {
-        float x = x0 * scales[i] + phases[i] + warp * 0.9;
+fragment half4 auroraRay(AuroraRay in [[stage_in]], texture2d<half> profile [[texture(0)]]) {
+    constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+    half bell = saturate(1.0h - half(in.at.x * in.at.x));
+    return in.light * profile.sample(smooth, float2(in.at.y, 0.5)) * (bell * bell);
+}
 
-        // Folding lower edge of the curtain (the "skirt")
-        float edgeY = edges[i]
-            + 0.20 * (auroraFbm(float2(x * 0.9 - t * drifts[i], t * 0.013 + phases[i])) - 0.5);
+struct AuroraScreen { float4 position [[position]]; };
 
-        // Altitude above the lower edge: 0 at the edge, 1 near the curtain top
-        float altitude = (edgeY - uv.y) / 0.38;
+vertex AuroraScreen auroraScreenVertex(uint vid [[vertex_id]]) {
+    float2 corner = float2((vid << 1) & 2, vid & 2);
+    return { float4(corner * 2.0 - 1.0, 0.0, 1.0) };
+}
 
-        // Hard bright lower edge, exponential fade upward
-        float envelope = smoothstep(-0.06, 0.04, altitude) * exp(-max(altitude, 0.0) * 2.4);
-        if (envelope < 0.003) { continue; }
+/// Light by emission line in, premultiplied color out: added on dark themes,
+/// multiplied on light ones, where clear means unchanged in both.
+fragment half4 auroraScreen(AuroraScreen in [[stage_in]], constant AuroraFrame &f [[buffer(0)]],
+                            texture2d<half, access::read> sky [[texture(0)]]) {
+    uint2 pixel = uint2(in.position.xy);
+    float4 light = float4(sky.read(pixel));
+    float y = in.position.y / float(sky.get_height()) * f.target.y;
+    float fade = 1.0 - smoothstep(f.target.z, f.target.w, y);
+    light *= f.look.x * fade * fade;
+    float3 color = light.x * f.lines[0].rgb + light.y * f.lines[1].rgb + light.z * f.lines[2].rgb + light.w * f.lines[3].rgb;
+    // Green under red adds up to grey; real ones keep their color.
+    float grey = dot(color, float3(0.299, 0.587, 0.114));
+    color = max(mix(float3(grey), color, 1.28), 0.0);
 
-        // Vertical ray streaks: high-frequency noise in x, stretched
-        // vertically and sheared so rays follow the curtain folds
-        float rays = auroraNoise(float2(x * 16.0 + warp * 4.0 + uv.y * 1.8,
-                                        rayTime + phases[i] * 3.1));
-        rays = 0.35 + 0.65 * pow(rays, 1.6);
-
-        // Minutes-scale substorm breathing, incommensurate per layer
-        float breathe = 0.70 + 0.30 * (0.5 + 0.5 * sin(t * 0.043 + phases[i])
-                                             * sin(t * 0.011 + phases[i] * 1.7));
-
-        float lum = envelope * rays * breathe * brights[i];
-
-        // Altitude color ramp; distant layers lean toward the high-altitude hue
-        float3 c = mix(base, midC, smoothstep(0.12, 0.45, altitude));
-        c = mix(c, high, smoothstep(0.45, 0.95, altitude));
-        c = mix(fringe, c, smoothstep(-0.05, 0.05, altitude));
-        c = mix(c, high, highBias[i]);
-
-        accum += c * lum;
-        lumTotal += lum;
-    }
-
-    float gain = intensity * 1.8;
-
-    if (lightMode < 0.5) {
-        // Additive (plusLighter): glow over black, exponential soft-clip so
-        // stacked layers roll off instead of clipping to white
-        float3 rgb = 1.0 - exp(-accum * gain * 1.4);
-        float alpha = min(1.0, lumTotal * gain);
-        return half4(half3(rgb), half(alpha));
+    float4 out;
+    if (f.look.y < 0.5) {
+        // Rolls off early, so a fold seen edge-on glows instead of glaring.
+        float peak = max(max(color.r, color.g), max(color.b, 1e-4));
+        float3 rgb = color * (f.look.z * (1.0 - exp(-peak / f.look.z)) / peak);
+        out = float4(rgb, max(rgb.r, max(rgb.g, rgb.b)));
     } else {
-        // Multiply: white where empty, aurora reads as colored darkening.
-        // Darkening is capped so terminal text stays readable.
-        float darkening = min(0.5, lumTotal * gain);
-        float3 tint = (lumTotal > 1e-4) ? accum / lumTotal : float3(1.0);
-        float3 rgb = mix(float3(1.0), tint, darkening);
-        return half4(half3(rgb), 1.0h);
+        // Ink: the hue alone, as bright as the page allows, so mixed colors
+        // fade into the paper instead of greying it. Capped for dark text.
+        float ink = 0.5 * (1.0 - exp(-1.9 * dot(light, float4(1.0))));
+        out = float4(0.94 * color / max(max(color.r, color.g), max(color.b, 1e-4)) * ink, ink);
     }
+    // One step of noise hides the 8-bit steps in the faint, wide gradients.
+    float grain = fract(52.9829189 * fract(dot(float2(pixel), float2(0.06711056, 0.00583715)))) - 0.5;
+    out = saturate(out + grain / 255.0 * step(1e-4, out.a));
+    out.rgb = min(out.rgb, out.a);
+    return half4(out);
 }

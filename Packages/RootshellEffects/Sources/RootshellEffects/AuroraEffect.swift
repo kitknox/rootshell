@@ -2,15 +2,14 @@
 //  AuroraEffect.swift
 //  rootshell
 //
-//  Aurora borealis background effect, rendered by the Aurora.metal
-//  procedural shader: parallax curtain layers with a bright folding lower
-//  edge, vertical ray streaks, and an altitude color ramp.
+//  Aurora borealis background effect: settings and colors. Aurora/ and
+//  Aurora.metal draw it.
 //
 
 import SwiftUI
 import Combine
 
-/// Aurora borealis visual effect using a full-screen Metal shader
+/// Aurora borealis visual effect of folded curtains hanging in the upper sky
 public final class AuroraEffect: TerminalEffect, ObservableObject {
     public init() {}
 
@@ -109,7 +108,7 @@ public final class AuroraEffect: TerminalEffect, ObservableObject {
         var g: Double
         var b: Double
 
-        var color: Color { Color(red: r, green: g, blue: b) }
+        var vector: SIMD3<Float> { SIMD3(Float(r), Float(g), Float(b)) }
 
         /// Relative luminance (perceptual weights)
         var luminance: Double { 0.299 * r + 0.587 * g + 0.114 * b }
@@ -121,7 +120,6 @@ public final class AuroraEffect: TerminalEffect, ObservableObject {
         }
 
         static let white = RGB(r: 1, g: 1, b: 1)
-        static let black = RGB(r: 0, g: 0, b: 0)
 
         static func fromHex(_ hex: String) -> RGB? {
             var s = hex.trimmingCharacters(in: .whitespaces)
@@ -170,80 +168,33 @@ public final class AuroraEffect: TerminalEffect, ObservableObject {
         }
     }
 
-    /// Keep the curtains visible under the overlay blend: additive blending
-    /// swallows dark colors, multiply swallows light ones
-    private func tuned(_ c: RGB) -> RGB {
-        if isLightBackground {
-            var deep = c.mixed(toward: .black, 0.45)
-            if deep.luminance > 0.55 { deep = deep.mixed(toward: .black, 0.3) }
-            return deep
-        } else {
-            if c.luminance < 0.3 { return c.mixed(toward: .white, 0.35) }
-            return c
-        }
+    /// Added to a dark theme, a dark color would vanish. Light themes print the
+    /// hue alone, so its brightness doesn't matter there.
+    private func tuned(_ c: RGB) -> SIMD3<Float> {
+        (!isLightBackground && c.luminance < 0.3 ? c.mixed(toward: .white, 0.35) : c).vector
     }
 
-    /// Shader uniforms, tuned for the active blend mode
-    public var shaderColors: (base: Color, mid: Color, high: Color, fringe: Color) {
+    /// The settings as the renderer takes them.
+    func look(calm: Bool) -> AuroraLook {
         let raw = rawColors()
-        return (tuned(raw.base).color,
-                tuned(raw.mid).color,
-                tuned(raw.high).color,
-                tuned(raw.fringe).color)
+        return AuroraLook(fringe: tuned(raw.fringe), base: tuned(raw.base), mid: tuned(raw.mid), high: tuned(raw.high),
+                          intensity: intensity, speed: speed, shimmer: rayShimmer && !calm, isLight: isLightBackground)
     }
 }
 
 // MARK: - Aurora SwiftUI View
 
-/// Accumulates speed-scaled animation phase so live speed changes glide
-/// instead of jumping the whole sky to a new point in time
-private final class AuroraClock {
-    private var phase: Double = 0
-    private var lastDate: Date?
-
-    func phase(at date: Date, speed: Double) -> Double {
-        if let last = lastDate {
-            let dt = min(max(date.timeIntervalSince(last), 0), 0.5)
-            phase += dt * speed
-        }
-        lastDate = date
-        return phase
-    }
-}
-
-/// SwiftUI view that drives the Aurora.metal shader
 struct AuroraView: View {
-    let effect: AuroraEffect
+    @ObservedObject var effect: AuroraEffect
 
-    @State private var clock = AuroraClock()
     @Environment(\.terminalEffectBottomInset) private var bottomInset
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { geometry in
-            TimelineView(.animation(minimumInterval: (1.0 / 30.0) * EffectEnvironment.intervalScale())) { timeline in
-                let phase = clock.phase(at: timeline.date, speed: effect.speed)
-                let colors = effect.shaderColors
-                // The sky fits above the keyboard; below it is the untouched lower band.
-                let sky = CGSize(width: geometry.size.width,
-                                 height: max(1, geometry.size.height - bottomInset))
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.001))  // Nearly invisible base for shader
-                    .colorEffect(
-                        ShaderLibrary.aurora(
-                            .float2(sky),
-                            .float(Float(phase)),
-                            .float(Float(effect.intensity)),
-                            .color(colors.base),
-                            .color(colors.mid),
-                            .color(colors.high),
-                            .color(colors.fringe),
-                            .float(effect.isLightBackground ? 1 : 0),
-                            .float(effect.rayShimmer ? 1 : 0)
-                        )
-                    )
-            }
-        }
-        .allowsHitTesting(false)
+        let look = effect.look(calm: reduceMotion)
+        // Without the shimmer nothing moves a pixel between frames, even at 20.
+        AuroraSurface(look: look, frameRate: (look.shimmer ? 30 : 20) / max(EffectEnvironment.intervalScale(), 1),
+                      bottomInset: bottomInset)
+            .allowsHitTesting(false)
     }
 }
