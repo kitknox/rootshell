@@ -87,7 +87,7 @@ enum GitApply: GitWorkingDirectorySubcommand {
             if line.hasPrefix("diff --git ") {
                 inHunk = false
                 result.append(line)
-            } else if line.hasPrefix("@@ "), let end = line.range(of: " @@", range: line.index(line.startIndex, offsetBy: 2)..<line.endIndex) {
+            } else if line.hasPrefix("@@ "), let end = line.range(of: " @@", range: line.index(line.startIndex, offsetBy: 3)..<line.endIndex) {
                 inHunk = true
                 let ranges = line[line.index(line.startIndex, offsetBy: 3)..<end.lowerBound].split(separator: " ")
                 if ranges.count == 2 {
