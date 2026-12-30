@@ -269,16 +269,9 @@ static NSString * const RootShellFallbackShell = @"/bin/zsh -f";
     // Note: The child process sets itself as foreground via tcsetpgrp() before exec
     // We don't do it from the parent because tcsetpgrp() must be called from within the session
 
-    // IMPORTANT: Don't free argv/envp yet! The child process needs them for execve().
-    // After fork(), the child shares memory pages with parent (copy-on-write).
-    // If we free these arrays now, the child's pointers become invalid.
-    // We need to delay freeing until after child has called execve().
-    // Small memory leak, but necessary for correctness.
-    // TODO: Use vfork() instead of fork() to avoid this issue, or
-    // add synchronization to free after child execs.
-
-    // [self freeCStringArray:argv];  // Commented out - causes child to get garbage
-    // [self freeCStringArray:envp];  // Commented out - causes child to get garbage
+    // The child has its own copies after fork.
+    [self freeCStringArray:argv];
+    [self freeCStringArray:envp];
 
     return [[ShellSpawnResult alloc] initWithPID:pid pty:pty usedHomeDirectoryFallback:fallbackNotice != NULL];
 }

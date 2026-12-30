@@ -198,9 +198,8 @@
     close(stdoutPipe[1]);
     close(stderrPipe[1]);
 
-    // Note: Don't free envp yet - child may still need it before execve
-    // (copy-on-write memory sharing after fork)
-    // Small leak, but necessary for correctness
+    // The child has its own copy after fork.
+    [self freeEnvironment:envp];
 
     // Set non-blocking mode on read ends
     fcntl(stdoutPipe[0], F_SETFL, O_NONBLOCK);
