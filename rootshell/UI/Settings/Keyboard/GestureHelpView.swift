@@ -85,6 +85,12 @@ struct GestureHelpView: View {
                 requirement: "Requires the built-in Terminal Keyboard."
             )
             helpRow(
+                .twoFingerSwipe,
+                "Two-finger swipes",
+                "Slide two fingers across the keys in any direction to send arrow keys, as on a trackpad. Keep moving to send more. Keyboard Keys in Terminal Keyboard settings can give each direction its own action, such as a custom key, Paste, or the next tab.",
+                requirement: "Requires the built-in Terminal Keyboard."
+            )
+            helpRow(
                 .keyboardPages,
                 "Keyboard pages",
                 "Swipe left or right across the built-in keyboard's keys to cycle through Typing, Symbols, Navigation, and Shortcuts.",

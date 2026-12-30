@@ -61,9 +61,7 @@ extension Ghostty.TerminalView {
         #else
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         if keyboardAccessoryController?.usesTouchKeyboard == true {
-            // The layout on the keys, which a locked or Latin-only keyboard shows in place of the saved one.
-            guard SettingsStore.shared.value(Settings.Keyboard.touchSuggestions),
-                  keyboardAccessoryController?.touchKeyboard?.layout.usesEnglishTextModels == true, touchKeyboardCanSend,
+            guard keyboardAccessoryController?.touchKeyboard?.suggestionsEnabled == true, touchKeyboardCanSend,
                   keyboardAccessoryController?.touchKeyboard?.window != nil,
                   (keyboardAccessoryController?.touchKeyboard?.isFloating == true || KeyboardTracker.shared.isSoftwareKeyboardVisible),
                   markedTextString == nil, !koreanCompositionModel.hasActiveComposition,

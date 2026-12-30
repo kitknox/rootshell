@@ -3057,4 +3057,61 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         Model.SuggestionContext(document: document.document, eligibleCount: document.eligibleUTF16Count,
                                 generation: document.generation, documentGeneration: document.documentGeneration)
     }
+
+    // MARK: Two-finger swipes
+
+    private func swipe(_ first: CGVector, _ second: CGVector) -> Model.TwoFingerSwipe {
+        let origins = [CGPoint(x: 100, y: 100), CGPoint(x: 160, y: 110)]
+        var swipe = Model.TwoFingerSwipe(first: origins[0], second: origins[1], began: 0)
+        for (finger, travel) in [first, second].enumerated() {
+            swipe.move(finger: finger, to: CGPoint(x: origins[finger].x + travel.dx, y: origins[finger].y + travel.dy))
+        }
+        return swipe
+    }
+
+    func testTwoFingersMovingAlikeSwipe() {
+        XCTAssertEqual(swipe(CGVector(dx: -20, dy: 2), CGVector(dx: -18, dy: -3)).direction, .left)
+        XCTAssertEqual(swipe(CGVector(dx: 24, dy: 6), CGVector(dx: 14, dy: 0)).direction, .right)
+        XCTAssertEqual(swipe(CGVector(dx: 4, dy: -22), CGVector(dx: -2, dy: -18)).direction, .up)
+        XCTAssertEqual(swipe(CGVector(dx: 0, dy: 18), CGVector(dx: 0, dy: 18)).direction, .down)
+    }
+
+    func testTypingAndPinchingAreNotTwoFingerSwipes() {
+        // Finger roll on two keys, one thumb flicking while the other rests, a pinch, and a twist.
+        XCTAssertNil(swipe(CGVector(dx: 6, dy: 5), CGVector(dx: 7, dy: 4)).direction)
+        XCTAssertNil(swipe(CGVector(dx: 8, dy: 0), CGVector(dx: 0, dy: 0)).direction)
+        XCTAssertNil(swipe(CGVector(dx: 0, dy: -60), CGVector(dx: 1, dy: -2)).direction)
+        XCTAssertNil(swipe(CGVector(dx: 30, dy: 0), CGVector(dx: -30, dy: 0)).direction)
+        XCTAssertNil(swipe(CGVector(dx: 30, dy: 0), CGVector(dx: 0, dy: 30)).direction)
+    }
+
+    func testTwoFingerRowsDoNotAccelerate() {
+        func rows(travel: CGFloat, over duration: TimeInterval) -> Int {
+            var drag = Model.CursorDrag(at: .zero, time: 0, speedScale: 1,
+                                        rowHeight: Model.TwoFingerSwipe.rowHeight, acceleratesRows: false)
+            return (1...10).reduce(0) { total, step in
+                let share = Double(step) / 10
+                return total + (drag.move(to: CGPoint(x: 0, y: -travel * share), at: duration * share)?.count ?? 0)
+            }
+        }
+        XCTAssertEqual(rows(travel: 84, over: 0.05), 3)
+        XCTAssertEqual(rows(travel: 84, over: 2), 3)
+    }
+
+    func testTwoFingerArrowsRoundTrip() {
+        for direction in Model.TwoFingerSwipe.Direction.allCases {
+            XCTAssertEqual(Model.TwoFingerSwipe.Direction(arrow: direction.arrow), direction)
+        }
+        XCTAssertNil(Model.TwoFingerSwipe.Direction(arrow: "x"))
+    }
+
+    func testAbbreviationContextCoversExactlyTheAbbreviation() {
+        let context = Model.SuggestionContext(document: "sudo ;up", abbreviation: ";up", eligibleCount: 8,
+                                              generation: 1, documentGeneration: 1)
+        XCTAssertEqual(context?.word, ";up")
+        XCTAssertEqual(context?.range, NSRange(location: 5, length: 3))
+        // Text typed before the context began cannot be erased.
+        XCTAssertNil(Model.SuggestionContext(document: "sudo ;up", abbreviation: ";up", eligibleCount: 2,
+                                             generation: 1, documentGeneration: 1))
+    }
 }

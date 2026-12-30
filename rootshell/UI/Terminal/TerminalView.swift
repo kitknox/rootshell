@@ -103,7 +103,7 @@ extension Ghostty {
         static let navigationKeyHIDUsageMap: [String: UIKeyboardHIDUsage] = [
             "\u{1B}[H": .keyboardHome, "\u{1B}[F": .keyboardEnd,
             "\u{1B}[5~": .keyboardPageUp, "\u{1B}[6~": .keyboardPageDown,
-            "\u{1B}[3~": .keyboardDeleteForward
+            "\u{1B}[3~": .keyboardDeleteForward, "\u{1B}[2~": .keyboardInsert
         ]
 
         /// Named keys as the toolbar and terminal keyboard send them.
@@ -4876,6 +4876,7 @@ extension Ghostty {
                 clearPendingKeyboardSelections()
                 return
             }
+            KeyMacroRunner.shared.cancel(on: self)
             // Software-keyboard and input-method text arrives here, not through
             // `pressesBegan`, and the terminal is not a UITextField, so this is
             // the only path that sees it. It has to restart the always-on-display
@@ -5237,6 +5238,7 @@ extension Ghostty {
                 clearPendingKeyboardSelections()
                 return
             }
+            KeyMacroRunner.shared.cancel(on: self)
             // A UIKit suggestion selection is not a remote terminal selection.
             // Backspace must always reach the application's input editor, even
             // after correction invalidation.
@@ -6924,6 +6926,7 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         #if os(iOS) && !targetEnvironment(macCatalyst)
         guard keyboardAccessoryController?.blocksOnscreenKeys != true else { return }
         #endif
+        KeyMacroRunner.shared.cancel(on: self)
         // Debug logging
         Ghostty.logger.debug("TerminalView.keyPressed: key=\(key), modifiers rawValue=\(modifiers.rawValue)")
 
@@ -7007,7 +7010,8 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
             }
         }
 
-        if !modifiers.isEmpty, let usage = Self.navigationKeyHIDUsageMap[key] {
+        if !modifiers.isEmpty, let usage = Self.navigationKeyHIDUsageMap[key]
+            ?? Self.softwareFunctionKeyNumber(key).flatMap({ Self.softwareFunctionKeyUsage($0) }) {
             let mods = Self.ghosttyMods(modifiers)
             if sendKeyViaGhostty(keyCode: usage, action: .press, mods: mods) {
                 _ = sendKeyViaGhostty(keyCode: usage, action: .release, mods: mods)
@@ -7140,11 +7144,7 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
     /// (Ctrl+Shift+[ under Neovim). Cmd combos are offered to the app's shortcuts,
     /// as from the toolbar's own Cmd key; other single combos never match one.
     func sendKeyCombo(_ combo: SequenceStep.KeyCombo) -> Bool {
-        var modifiers: KeyModifiers = []
-        if combo.modifiers.contains(.ctrl) { modifiers.insert(.control) }
-        if combo.modifiers.contains(.alt) { modifiers.insert(.alt) }
-        if combo.modifiers.contains(.shift) { modifiers.insert(.shift) }
-        if combo.modifiers.contains(.cmd) { modifiers.insert(.command) }
+        var modifiers = combo.keyModifiers
 
         commitKoreanCompositionIfNeeded(external: true)
         pasteIsLate = false
@@ -7152,7 +7152,10 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         defer { isSendingKeyCombo = false }
         if handleSoftwareKeyShortcut(combo.key.input, modifiers: modifiers) { return true }
 
-        guard !combo.modifiers.isEmpty, !combo.modifiers.contains(.cmd) else { return false }
+        // Arrows and function keys take their bytes from the running program's modes.
+        var isCursorOrFunctionKey = false
+        if case .special(let key) = combo.key { isCursorOrFunctionKey = key.isCursorOrFunctionKey }
+        guard !combo.modifiers.isEmpty || isCursorOrFunctionKey, !combo.modifiers.contains(.cmd) else { return false }
         // A lone-ESC combo (Shift+Esc, Ctrl+[) keeps the raw path's discovery
         // dismissal and herdr/tmux gateway detach.
         if combo.terminalData() == Data([0x1B]),
@@ -7190,6 +7193,8 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         case .special(.end): usage = .keyboardEnd
         case .special(.pageUp): usage = .keyboardPageUp
         case .special(.pageDown): usage = .keyboardPageDown
+        case .special(.insert): usage = .keyboardInsert
+        case .special(let key): usage = key.functionNumber.flatMap { Self.softwareFunctionKeyUsage($0) }
         }
 
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
@@ -7201,4 +7206,11 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         _ = sendKeyViaGhostty(keyCode: usage, action: .release, mods: mods)
         return true
     }
+
+    func sendPaste(_ text: String) -> Bool {
+        pasteIsLate = false
+        return insertPastedText(text, recordHistory: false)
+    }
+
+    var canReceiveMacro: Bool { window != nil }
 }

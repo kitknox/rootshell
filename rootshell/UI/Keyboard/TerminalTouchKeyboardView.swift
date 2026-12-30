@@ -48,6 +48,10 @@ protocol TerminalTouchKeyboardHost: AnyObject {
     /// The same with `modifiers` and no others.
     func touchKeyboardSendExactly(_ key: String, modifiers: KeyModifiers, shifted: Character?)
     func touchKeyboardAccept(_ text: String, context: TerminalTouchKeyboardModel.SuggestionContext)
+    /// The abbreviation just typed, when it is one of these.
+    func touchKeyboardAbbreviation(among abbreviations: Set<String>) -> TerminalTouchKeyboardModel.SuggestionContext?
+    /// Deletes that abbreviation. False when what was typed has changed since.
+    func touchKeyboardErase(_ context: TerminalTouchKeyboardModel.SuggestionContext) -> Bool
     func touchKeyboardInvalidateSuggestions()
     #if canImport(FluidAudio) && !CHINA_BUILD
     /// Where the Dictation page delivers. A text field's lasts only while it has focus.
@@ -63,6 +67,8 @@ extension TerminalTouchKeyboardHost {
     func touchKeyboardAppearanceDidChange() {}
     var touchKeyboardPredictionContext: TerminalTouchKeyboardModel.PredictionSnapshot? { nil }
     var touchKeyboardHeldModifiers: KeyModifiers { [] }
+    func touchKeyboardAbbreviation(among abbreviations: Set<String>) -> TerminalTouchKeyboardModel.SuggestionContext? { nil }
+    func touchKeyboardErase(_ context: TerminalTouchKeyboardModel.SuggestionContext) -> Bool { false }
     func touchKeyboardConsumeHeldModifiers() {}
     func touchKeyboardSendExactly(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
         touchKeyboardSend(key, modifiers: modifiers, shifted: shifted)
@@ -877,7 +883,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var accentIndex = 0
     private let checker = UITextChecker()
     private var suggestionTask: Task<Void, Never>?
-    private var sequenceTask: Task<Void, Never>?
     private var drawerJoystickTask: Task<Void, Never>?
     private var drawerJoystickDirection: String?
     private var lastSuggestionContext: Model.SuggestionContext?
@@ -899,9 +904,20 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var chosenLayout: Model.Layout?
     /// A layout chosen while a finger holds a modifier, until that finger lifts.
     private var pendingLayout = Model.PendingLayout()
-    // Suggestions are an English model and stay off for other layouts.
-    private var suggestionsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchSuggestions)
+    // Word suggestions are an English model and stay off for other layouts.
+    private var suggestsWords = SettingsStore.shared.value(Settings.Keyboard.touchSuggestions)
         && SettingsStore.shared.value(Settings.Keyboard.touchLayout).usesEnglishTextModels
+    /// Custom keys by the abbreviation that offers them.
+    private var abbreviations = TerminalTouchKeyboardView.loadAbbreviations()
+    private static func loadAbbreviations() -> [String: UUID] {
+        Dictionary(KeyboardToolbarManager.shared.customKeys.compactMap { key in key.abbreviation.map { ($0, key.id) } },
+                   uniquingKeysWith: { first, _ in first })
+    }
+    /// Whether the suggestion bar shows. Abbreviations need no language, but do need a terminal to run in.
+    var suggestionsEnabled: Bool {
+        suggestsWords || (!abbreviations.isEmpty && toolbarContext == .terminal
+            && (textFieldMode == .off || textFieldMode == .toolbarCarried))
+    }
     // Touch-down uses only dictionaries that have already been probed.
     private var predictionSetting = SettingsStore.shared.value(Settings.Keyboard.touchLetterPrediction)
     private var predictionTask: Task<Void, Never>?
@@ -916,6 +932,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private weak var flickedCap: TerminalTouchKeycap?
     private var flicksEnabled = SettingsStore.shared.value(Settings.Keyboard.touchFlicks)
     private var holdSymbolsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHoldSymbols)
+    private var twoFingerSwipesEnabled = SettingsStore.shared.value(Settings.Keyboard.touchTwoFingerSwipes)
     private var cornerLabels = SettingsStore.shared.value(Settings.Keyboard.touchCornerLabels)
     private var heightSetting = TerminalTouchKeyboardView.resolvedHeightSetting()
     /// The detached keyboard sizes itself, so it keeps the default metrics.
@@ -992,6 +1009,20 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
     private var contacts: [ObjectIdentifier: Contact] = [:]
+    private struct TwoFingerDrag {
+        let fingers: [ObjectIdentifier]
+        var swipe: Model.TwoFingerSwipe
+        /// The fingers have moved together, so neither types.
+        var recognized = false
+        /// Sends the arrow keys of a swipe that moves the cursor.
+        var cursor: Model.CursorDrag?
+        /// Latched modifiers last the whole swipe, so Shift selects all of it.
+        var captured = CapturedModifiers()
+        /// When each finger last moved. Its key learns of that only if this is no swipe.
+        var moved: [ObjectIdentifier: TimeInterval] = [:]
+        var expiry: Task<Void, Never>?
+    }
+    private var twoFingerDrag: TwoFingerDrag?
     /// Set while a page change lays out its typing rows, with the fingers on
     /// toolbar modifiers still down.
     private var rebuildsTypingRows = false
@@ -1478,9 +1509,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             self.enabledLayouts = enabledLayouts
         }
         refreshPrediction(layoutChanged: layoutChanged)
-        let enabled = SettingsStore.shared.value(Settings.Keyboard.touchSuggestions) && layout.usesEnglishTextModels
-        if suggestionsEnabled != enabled {
-            suggestionsEnabled = enabled
+        let suggestsWords = SettingsStore.shared.value(Settings.Keyboard.touchSuggestions) && layout.usesEnglishTextModels
+        let abbreviations = Self.loadAbbreviations()
+        if self.suggestsWords != suggestsWords || self.abbreviations != abbreviations {
+            self.suggestsWords = suggestsWords
+            self.abbreviations = abbreviations
             lastSuggestionContext = nil
             host?.touchKeyboardInvalidateSuggestions()
             updateSuggestions()
@@ -1501,6 +1534,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         characterPreviewEnabled = SettingsStore.shared.value(Settings.Keyboard.touchCharacterPreview)
         flicksEnabled = SettingsStore.shared.value(Settings.Keyboard.touchFlicks)
         holdSymbolsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHoldSymbols)
+        twoFingerSwipesEnabled = SettingsStore.shared.value(Settings.Keyboard.touchTwoFingerSwipes)
         cornerLabels = SettingsStore.shared.value(Settings.Keyboard.touchCornerLabels)
         let splits = SettingsStore.shared.value(Settings.Keyboard.touchSplit)
         if splitsWithoutFold != splits {
@@ -2398,20 +2432,23 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         hidePageIndicator()
         guard canSendReclaimingFocus else { return }
-        sequenceTask?.cancel()
+        if let sequenceDelegate { KeyMacroRunner.shared.cancel(on: sequenceDelegate) }
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) { beginContact(touch) }
         refreshContactFeedback()
     }
 
     private func beginContact(_ touch: UITouch) {
         let point = touch.location(in: self)
-        guard var key = cap(at: point) else { return }
+        guard twoFingerDrag?.recognized != true, var key = cap(at: point) else { return }
         if let last = lastRelease,
            Model.isTouchBounce(down: point, at: touch.timestamp, lastUp: last.point, at: last.time) { return }
         let midWord = touch.timestamp - lastTextDown < Model.typingBurst
         if midWord, controls.contains(where: { $0 === key }), !Model.isClearlyInside(point, key.frame) { return }
-        // Tablet touches remain cancellable until release so a pinch can take over.
-        if traitCollection.userInterfaceIdiom != .pad {
+        endTwoFingerDrag()
+        let partner = twoFingerPartner(of: key, at: touch.timestamp)
+        // Tablet touches remain cancellable until release so a pinch can take over,
+        // and so does the first finger of what may be a two-finger swipe.
+        if traitCollection.userInterfaceIdiom != .pad, partner == nil {
             let shownPage = page
             commitPrecedingContacts(before: nextContactOrder &+ 1)
             // A committed Space can change pages; this touch lands on the new caps.
@@ -2483,11 +2520,14 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 restartSweepHold(contact)
             }
         } else {
+            if let partner { beginTwoFingerDrag(partner, contact, id: id, at: touch.timestamp) }
             showPreview(key)
             let deleteRepeat = key.key.action == .key("\u{7f}")
                 ? KeyRepeatTiming.touchKeyboardDelete(delay: Double(holdDelay) / 1000) : nil
             contact.task = Task { @MainActor [weak self, weak contact, key] in
                 try? await Task.sleep(for: .seconds(deleteRepeat?.delay ?? Double(holdDelay) / 1000))
+                // A finger that may be swiping holds nothing yet; the wait is bounded by the pair's window.
+                if let drag = self?.twoFingerDrag, drag.fingers.contains(id) { await drag.expiry?.value }
                 guard !Task.isCancelled, let self, let contact, self.contacts[id] === contact else { return }
                 // A slide held back during the merge window still disarms the hold.
                 if self.resolveDeferredMove(contact) { self.refreshContactFeedback() }
@@ -2557,8 +2597,124 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         beginContact(touch)
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    // MARK: Two-finger swipes
+
+    /// The finger a new touch on `key` may be swiping with: one that landed on
+    /// another typing key just before, and not in the middle of a word. A held
+    /// modifier is no part of the pair, so its swipe is a chord.
+    private func twoFingerPartner(of key: TerminalTouchKeycap, at time: TimeInterval) -> ObjectIdentifier? {
+        func isModifier(_ cap: TerminalTouchKeycap) -> Bool {
+            if case .modifier = cap.key.action { return true }
+            return false
+        }
+        guard twoFingerSwipesEnabled, isTypingKey(key), !isModifier(key) else { return nil }
+        let others = contacts.filter { !isModifier($0.value.initial) }
+        guard others.count == 1, let (id, other) = others.first, isTypingKey(other.initial), !other.consumed,
+              !other.fastTyping, !other.isFlicked, time - other.began <= Model.TwoFingerSwipe.landing else { return nil }
+        return id
+    }
+
+    private func beginTwoFingerDrag(_ partner: ObjectIdentifier, _ contact: Contact, id: ObjectIdentifier, at time: TimeInterval) {
+        guard let first = contacts[partner] else { return }
+        var drag = TwoFingerDrag(fingers: [partner, id],
+                                 swipe: Model.TwoFingerSwipe(first: first.latest, second: contact.latest, began: time))
+        // Fingers that have not swiped by now are two keys: type the first, as a second touch otherwise does.
+        drag.expiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Model.TwoFingerSwipe.window))
+            guard !Task.isCancelled, let self, self.twoFingerDrag?.recognized == false else { return }
+            self.endTwoFingerDrag()
+            guard self.traitCollection.userInterfaceIdiom != .pad, self.canSend else { return }
+            self.commitPrecedingContacts(before: contact.order)
+            self.refreshContactFeedback()
+        }
+        twoFingerDrag = drag
+    }
+
+    /// Fingers that never swiped go back to their keys, with the movement those were not told of.
+    private func endTwoFingerDrag() {
+        guard let drag = twoFingerDrag else { return }
+        drag.expiry?.cancel()
+        twoFingerDrag = nil
+        guard !drag.recognized else { return }
+        for (id, time) in drag.moved {
+            guard let contact = contacts[id], !contact.consumed,
+                  !trackFlick(contact, through: [(contact.latest, time)]), contact.selection != nil else { continue }
+            move(contact, to: contact.latest)
+        }
+        refreshContactFeedback()
+    }
+
+    private func trackTwoFingerDrag(_ touches: Set<UITouch>) {
+        guard var drag = twoFingerDrag else { return }
+        var time: TimeInterval = 0
         for touch in touches {
+            guard let finger = drag.fingers.firstIndex(of: ObjectIdentifier(touch)) else { continue }
+            let point = touch.location(in: self)
+            drag.swipe.move(finger: finger, to: point)
+            contacts[ObjectIdentifier(touch)]?.latest = point
+            drag.moved[ObjectIdentifier(touch)] = touch.timestamp
+            time = max(time, touch.timestamp)
+        }
+        guard time > 0 else { return }
+        if drag.recognized {
+            let step = drag.cursor?.move(to: drag.swipe.center, at: time)
+            twoFingerDrag = drag
+            guard let step, let direction = Model.TwoFingerSwipe.Direction(arrow: step.arrow),
+                  twoFingerAction(direction) == .arrows else { return }
+            sendArrow(step.arrow, count: step.count, with: drag.captured)
+            return
+        }
+        guard let direction = drag.swipe.direction, canSend else { twoFingerDrag = drag; return }
+        let action = twoFingerAction(direction)
+        drag.expiry?.cancel()
+        drag.recognized = true
+        drag.captured = modifiersNow
+        if action == .arrows {
+            drag.cursor = Model.CursorDrag(at: drag.swipe.center, time: time,
+                speedScale: Model.cursorSpeed(SettingsStore.shared.value(Settings.Keyboard.spaceCursorSpeed)),
+                rowHeight: Model.TwoFingerSwipe.rowHeight, acceleratesRows: false)
+        }
+        twoFingerDrag = drag
+        for contact in drag.fingers.compactMap({ contacts[$0] }) {
+            contact.consumed = true
+            contact.task?.cancel()
+            contact.actionFlick = nil
+            contact.current?.pressed = false
+            contact.initial.pressed = false
+            contact.current = nil
+        }
+        lastTextDown = -.infinity
+        refreshContactFeedback()
+        feedback()
+        switch action {
+        case .arrows: sendArrow(direction.arrow, count: 1, with: drag.captured)
+        case .preset(let preset): sequenceDelegate?.performSwipePreset(preset)
+        case .key(let output):
+            guard let key = outputKey(output) else { return }
+            performSymbol(key, from: key, with: drag.captured)
+        }
+    }
+
+    private func sendArrow(_ arrow: String, count: Int, with captured: CapturedModifiers) {
+        guard canSend else { return }
+        for _ in 0..<count { host?.touchKeyboardSendExactly(arrow, modifiers: captured.all, shifted: nil) }
+        spend(captured)
+    }
+
+    /// What a swipe does here. One this keyboard cannot do gives way to the arrow keys.
+    private func twoFingerAction(_ direction: Model.TwoFingerSwipe.Direction) -> TwoFingerAction {
+        let action = KeyboardToolbarManager.shared.touchKeys.twoFingerAction(direction)
+        switch action {
+        case .key(let output) where output != .none && outputKey(output) == nil: return .arrows
+        case .preset where sequenceDelegate == nil: return .arrows
+        default: return action
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let paired = twoFingerDrag?.fingers ?? []
+        trackTwoFingerDrag(touches)
+        for touch in touches where !paired.contains(ObjectIdentifier(touch)) {
             guard let contact = contacts[ObjectIdentifier(touch)] else { continue }
             guard validateToolbarContact(contact, touch: touch) else { continue }
             if contact.drawerDrag != nil {
@@ -2736,15 +2892,18 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// handled late, while the keys draw, is as quick as the finger made it.
     @discardableResult
     private func trackFlick(_ contact: Contact, touch: UITouch, with event: UIEvent?) -> Bool {
+        trackFlick(contact, through: (event?.coalescedTouches(for: touch) ?? [touch]).map { ($0.location(in: self), $0.timestamp) })
+    }
+
+    private func trackFlick(_ contact: Contact, through samples: [(point: CGPoint, time: TimeInterval)]) -> Bool {
         // A key of the toolbar's scrolling row is a button of its own, and chords without a contact here.
         if case .modifier(let modifier) = contact.initial.key.action, modifierState.isChorded(modifier) { contact.actionFlick = nil }
         let wasFlicked = contact.isFlicked
         var owned = false
-        for sample in event?.coalescedTouches(for: touch) ?? [touch] {
-            let point = sample.location(in: self)
+        for (point, time) in samples {
             owned = contact.selection != nil
-                ? contact.selection?.trackFlick(to: point, at: sample.timestamp) == true
-                : contact.actionFlick?.move(to: point, at: sample.timestamp) == true
+                ? contact.selection?.trackFlick(to: point, at: time) == true
+                : contact.actionFlick?.move(to: point, at: time) == true
         }
         guard owned else { return false }
         contact.deferredPoint = nil
@@ -2960,7 +3119,12 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         } else if let input = custom.plainSpecialKeyInput, !captured.all.isEmpty {
             send(input, modifiers: captured.all, with: captured)
             opensKeyboard?()
-        } else { sendCustomSequence(custom.sequence, with: captured, completion: opensKeyboard) }
+        } else {
+            spend(captured)
+            cancelInteraction(preservingModifiers: true)
+            host?.touchKeyboardInvalidateSuggestions()
+            sequenceDelegate?.sendSequenceSteps(custom.sequence, completion: opensKeyboard)
+        }
     }
 
     /// What a hold on a key offers, with its symbol first when it has one.
@@ -2992,6 +3156,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, with: event, cancelled: false) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches, with: event, cancelled: true) }
     private func finish(_ touches: Set<UITouch>, with event: UIEvent?, cancelled: Bool) {
+        if let fingers = twoFingerDrag?.fingers, touches.contains(where: { fingers.contains(ObjectIdentifier($0)) }) {
+            // A short swipe may be told only by where it ends.
+            if !cancelled { trackTwoFingerDrag(touches) }
+            endTwoFingerDrag()
+        }
         // Resolve letters before released modifiers when UIKit batches the chord.
         let ordered = touches.sorted {
             let a = contacts[ObjectIdentifier($0)]?.initial.key.action
@@ -3157,6 +3326,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             contact.task?.cancel(); contact.initial.pressed = false; contact.current?.pressed = false
         }
         contacts = kept
+        endTwoFingerDrag()
         for contact in drawerContacts { finishToolbarDrawerDrag(contact, activate: false) }
         allKeycaps.forEach { $0.finishVisualTransition() }
         // A modifier in the scrolling row is its button's own touch.
@@ -3171,7 +3341,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         layoutKeyCap?.pressed = false
         steampunkMachinery?.resetContactFeedback()
         retroBackdrop?.resetContactFeedback()
-        sequenceTask?.cancel(); sequenceTask = nil
         drawerJoystickTask?.cancel(); drawerJoystickTask = nil; drawerJoystickDirection = nil
         if !preservingSuggestions {
             suggestionTask?.cancel(); suggestionTask = nil
@@ -3601,6 +3770,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === placementPinch, twoFingerDrag?.recognized == true { return false }
         guard gestureRecognizer is TerminalKeyboardPageSwipe else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         // A held Space or accent selection owns the contact even if its drag
         // later travels far enough to look like a page swipe.
@@ -3646,7 +3816,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 guard let self else { return nil }
                 let enabled = [
                     (self.predictionSetting && self.layout.cachedPredictionDictionaries?.isEmpty == false, String(localized: "Letter Prediction")),
-                    (self.suggestionsEnabled, String(localized: "Suggestions")),
+                    (self.suggestsWords, String(localized: "Suggestions")),
                     (SettingsStore.shared.value(Settings.Keyboard.doubleSpaceForPeriod),
                      String(localized: "Double-Space Period Shortcut"))
                 ].filter { $0.0 }.map { $0.1 }
@@ -4298,35 +4468,23 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         return outgoing
     }
 
-    /// `completion` runs once every step is out; a cancelled send skips it.
-    private func sendCustomSequence(_ steps: [SequenceStep], with captured: CapturedModifiers,
-                                    completion: (@MainActor () -> Void)? = nil) {
-        spend(captured)
-        cancelInteraction(preservingModifiers: true)
-        host?.touchKeyboardInvalidateSuggestions()
-        // A lone combo goes out now, before another touch can cancel it.
-        if steps.count == 1, case .keyCombo(let combo) = steps[0], canSend,
-           sequenceDelegate?.sendKeyCombo(combo) == true { completion?(); return }
-        sequenceTask = Task { @MainActor [weak self] in
-            for (index, step) in steps.enumerated() {
-                guard !Task.isCancelled, let self, self.canSend else { return }
-                let data = step.terminalData()
-                var encoded = false
-                if case .keyCombo(let combo) = step {
-                    encoded = self.sequenceDelegate?.sendKeyCombo(combo) == true
-                }
-                // Sequence data shares the encoded keys' queue, so steps stay in order.
-                if !encoded, !data.isEmpty { self.sequenceDelegate?.sendSequenceData(data) }
-                if encoded, self.sequenceDelegate?.pasteIsLate == true, index < steps.count - 1 { return }
-                if data.last == 0x1b { try? await Task.sleep(for: .milliseconds(50)) }
-            }
-            guard !Task.isCancelled else { return }
-            completion?()
-        }
-    }
-
     func updateSuggestions() {
-        guard !isToolbarOnly, suggestionsEnabled, canSend, let context = host?.touchKeyboardSuggestionContext else {
+        if !isToolbarOnly, suggestionsEnabled, !abbreviations.isEmpty, canSend,
+           let context = host?.touchKeyboardAbbreviation(among: Set(abbreviations.keys)),
+           let id = abbreviations[context.word], let custom = KeyboardToolbarManager.shared.customKey(for: id) {
+            guard lastSuggestionContext != context else { return }
+            lastSuggestionContext = context
+            suggestionTask?.cancel()
+            suggestions.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            addSuggestion(custom.label, symbol: custom.availableIconName,
+                          accessibility: String(localized: "Replace \(context.word) with \(custom.label)")) { [weak self] in
+                guard let self, self.host?.touchKeyboardErase(context) == true else { return }
+                self.performCustom(id, with: CapturedModifiers())
+                self.updateSuggestions()
+            }
+            return
+        }
+        guard !isToolbarOnly, suggestsWords, canSend, let context = host?.touchKeyboardSuggestionContext else {
             suggestionTask?.cancel(); lastSuggestionContext = nil
             suggestions.arrangedSubviews.forEach { $0.removeFromSuperview() }
             return
@@ -4347,20 +4505,27 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 $0.count <= 32 && $0.allSatisfy { $0.isLetter } && seen.insert($0).inserted
             }.prefix(3)
             for candidate in candidates {
-                let button = UIButton(type: .system)
-                button.setTitle(candidate, for: .normal)
-                button.tintColor = .label
-                button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
-                button.accessibilityLabel = "Replace \(context.word) with \(candidate)"
-                button.addAction(UIAction { [weak self] _ in self?.feedback() }, for: .touchDown)
-                button.addAction(UIAction { [weak self] _ in
-                    guard let self, self.canSend else { return }
-                    self.host?.touchKeyboardAccept(candidate, context: context)
-                    self.updateSuggestions()
-                }, for: .touchUpInside)
-                self.suggestions.addArrangedSubview(button)
+                self.addSuggestion(candidate, accessibility: "Replace \(context.word) with \(candidate)") { [weak self] in
+                    self?.host?.touchKeyboardAccept(candidate, context: context)
+                    self?.updateSuggestions()
+                }
             }
         }
+    }
+
+    private func addSuggestion(_ title: String, symbol: String? = nil, accessibility: String, action: @escaping () -> Void) {
+        let button = UIButton(type: .system)
+        button.setTitle(symbol == nil ? title : " \(title)", for: .normal)
+        button.setImage(symbol.flatMap { UIImage(systemName: $0) }, for: .normal)
+        button.tintColor = .label
+        button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        button.accessibilityLabel = accessibility
+        button.addAction(UIAction { [weak self] _ in self?.feedback() }, for: .touchDown)
+        button.addAction(UIAction { [weak self] _ in
+            guard self?.canSend == true else { return }
+            action()
+        }, for: .touchUpInside)
+        suggestions.addArrangedSubview(button)
     }
 
     private func warmPredictionDictionaries() {

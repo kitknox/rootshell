@@ -1027,6 +1027,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("touch-keys-corner-labels", String(localized: "Corner Labels"), in: .touchKeys, icon: "textformat.superscript",
                 keywords: ["hint", "corner", "secondary", "keycap", "terminal keyboard"], available: isTouch),
 
+            row("touch-keys-two-finger", String(localized: "Two-Finger Swipes"), in: .touchKeys, icon: "hand.draw",
+                keywords: ["two finger", "gesture", "swipe", "arrow keys", "trackpad", "cursor", "terminal keyboard"], available: isTouch),
+            row("toolbar-macros", String(localized: "Custom Key Macros"), in: .toolbarKeys,
+                keywords: ["macro", "snippet", "abbreviation", "text shortcut", "text replacement", "delay", "wait",
+                           "repeat", "clipboard", "function key", "f1", "sequence"]),
+
             // MARK: Keyboard Shortcuts
             row("keybinds-ghostty-import", String(localized: "Import Keybinds from Ghostty Config"), in: .keyboardShortcuts, icon: "doc.badge.plus",
                 keywords: ["ghostty config", "keybind", "import", "reload"]),

@@ -3,7 +3,7 @@
 //  rootshell
 //
 //  What the terminal keyboard's keys do besides their own job: the flick
-//  symbol, the flick with Shift, and the hold list. Keys come from the same
+//  symbol, the flick with Shift, the hold list, and two-finger swipes. Keys come from the same
 //  catalog as the toolbars, and edits share the toolbars' undo.
 //
 
@@ -17,6 +17,9 @@ struct TouchKeysSettingsView: View {
     @State private var manager = KeyboardToolbarManager.shared
     @State private var historyScope = ToolbarHistoryScope()
     @State private var editing: TouchKey?
+    @State private var pickingSwipe: SwipeDirection?
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Setting(Settings.Keyboard.touchTwoFingerSwipes) private var twoFingerSwipes
     @State private var chosenLayout: Layout?
     @State private var page = Model.Page.letters
     @State private var showingReset = false
@@ -28,6 +31,7 @@ struct TouchKeysSettingsView: View {
 
     private typealias Model = TerminalTouchKeyboardModel
     private typealias Layout = Model.Layout
+    private typealias SwipeDirection = Model.TwoFingerSwipe.Direction
 
     private var layouts: [Layout] { defaultLayout.enabledLayouts(storedLayouts) }
     private var layout: Layout { chosenLayout.flatMap { layouts.contains($0) ? $0 : nil } ?? defaultLayout }
@@ -36,6 +40,7 @@ struct TouchKeysSettingsView: View {
         List {
             previewSection
             optionsSection
+            twoFingerSection
             ForEach(Array(characterRows.enumerated()), id: \.offset) { index, keys in
                 Section(Self.rowTitles[index]) { keyRows(keys) }
             }
@@ -61,7 +66,18 @@ struct TouchKeysSettingsView: View {
                 }
             }
         } message: {
-            Text("Every key goes back to its default symbols and accents, in every layout. Custom keys are kept.")
+            Text("Every key goes back to its default symbols and accents, in every layout, and two-finger swipes send arrow keys. Custom keys are kept.")
+        }
+        .sheet(item: $pickingSwipe) { direction in
+            TouchKeyPickerSheet(title: direction.title, offersNone: true,
+                                swipe: manager.touchKeys.twoFingerAction(direction)) { output in
+                setSwipe(.key(output), for: direction)
+            } create: { customKey in
+                setSwipe(.key(.slot(.custom(customKey.id))), for: direction, creating: customKey)
+            } pickSwipe: { action in
+                setSwipe(action, for: direction)
+            }
+            .themedSubSheet(sheetThemeColors)
         }
         .onAppear(perform: ownHistory)
         .onChange(of: undoManager, ownHistory)
@@ -147,6 +163,48 @@ struct TouchKeysSettingsView: View {
         }
     }
 
+    private var twoFingerSection: some View {
+        Section {
+            SettingDescribedToggle(
+                Settings.Keyboard.touchTwoFingerSwipes,
+                title: "Two-Finger Swipes",
+                description: "Slide two fingers across the keys to move the cursor like a trackpad, or give a direction its own action."
+            )
+            .themedRow()
+            if twoFingerSwipes {
+                ForEach(SwipeDirection.allCases) { direction in
+                    let action = manager.touchKeys.twoFingerAction(direction)
+                    Button { pickingSwipe = direction } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: direction.symbol)
+                                .foregroundStyle(.tint)
+                                .frame(width: 24)
+                            Text(direction.title)
+                            Spacer()
+                            Text(action.name(for: direction))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .themedRow()
+                }
+            }
+        } footer: {
+            if twoFingerSwipes {
+                Text("Arrow keys repeat for as long as your fingers move. Any other action runs once per swipe. A modifier you hold or tap first applies to the whole swipe. Cursor Speed in Terminal settings also applies here.")
+            }
+        }
+    }
+
+    private func setSwipe(_ action: TwoFingerAction, for direction: SwipeDirection, creating customKey: CustomKey? = nil) {
+        manager.undoably(String(localized: "Change Two-Finger Swipe"), with: undoManager) {
+            if let customKey { manager.addCustomKey(customKey) }
+            manager.updateTouchKeys { $0.setTwoFingerAction(action, for: direction) }
+        }
+    }
+
     private var moreMenu: some View {
         // Read here so the Undo and Redo rows are redrawn when the history changes.
         let _ = manager.historyRevision
@@ -166,6 +224,40 @@ struct TouchKeysSettingsView: View {
             .disabled(manager.touchKeys.isEmpty)
         } label: {
             Label("More", systemImage: "ellipsis.circle")
+        }
+    }
+}
+
+extension TerminalTouchKeyboardModel.TwoFingerSwipe.Direction: Identifiable {
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .left: String(localized: "Swipe Left", comment: "Two-finger swipe on the terminal keyboard")
+        case .right: String(localized: "Swipe Right", comment: "Two-finger swipe on the terminal keyboard")
+        case .up: String(localized: "Swipe Up", comment: "Two-finger swipe on the terminal keyboard")
+        case .down: String(localized: "Swipe Down", comment: "Two-finger swipe on the terminal keyboard")
+        }
+    }
+    var symbol: String { "arrow.\(rawValue)" }
+    var arrowName: String {
+        switch self {
+        case .left: String(localized: "Left Arrow", comment: "What a two-finger swipe sends")
+        case .right: String(localized: "Right Arrow", comment: "What a two-finger swipe sends")
+        case .up: String(localized: "Up Arrow", comment: "What a two-finger swipe sends")
+        case .down: String(localized: "Down Arrow", comment: "What a two-finger swipe sends")
+        }
+    }
+}
+
+private extension TwoFingerAction {
+    func name(for direction: TerminalTouchKeyboardModel.TwoFingerSwipe.Direction) -> String {
+        switch self {
+        case .arrows: direction.arrowName
+        case .preset(let preset): preset.displayName
+        case .key(.none): String(localized: "None")
+        case .key(.text(let text)): text
+        case .key(.slot(let slot)): ToolbarKeyChip.label(for: slot, manager: .shared)
         }
     }
 }
@@ -434,9 +526,12 @@ struct TouchKeyEditorView: View {
 private struct TouchKeyPickerSheet: View {
     let title: String
     let offersNone: Bool
+    /// Set for a two-finger swipe, which can also move the cursor, tabs or panes.
+    var swipe: TwoFingerAction?
     let pick: (TouchKeyOutput) -> Void
     /// Saves a new custom key and picks it.
     let create: (CustomKey) -> Void
+    var pickSwipe: (TwoFingerAction) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
     @State private var manager = KeyboardToolbarManager.shared
@@ -446,6 +541,7 @@ private struct TouchKeyPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if let swipe { swipeSections(swipe) }
                 if search.isEmpty {
                     Section {
                         HStack {
@@ -508,6 +604,30 @@ private struct TouchKeyPickerSheet: View {
                     PanelBarButton.close("Cancel") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// `none` has its own row, and the trackpad cursor is a toolbar key.
+    private static let swipePresets = SwipeGesturePreset.allCases.filter { $0 != .none && $0 != .toggleTrackpadCursor }
+
+    @ViewBuilder
+    private func swipeSections(_ current: TwoFingerAction) -> some View {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        if query.isEmpty {
+            Section { swipeRow(.arrows, String(localized: "Arrow Keys"), symbol: "arrow.up.and.down.and.arrow.left.and.right", current) }
+        }
+        let presets = Self.swipePresets.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
+        if !presets.isEmpty {
+            Section("Tabs, Panes, and Multiplexers") {
+                ForEach(presets) { swipeRow(.preset($0), $0.displayName, symbol: $0.symbol, current) }
+            }
+        }
+    }
+
+    private func swipeRow(_ action: TwoFingerAction, _ title: String, symbol: String, _ current: TwoFingerAction) -> some View {
+        SwipeChoiceRow(title: title, symbol: symbol, isSelected: action == current) {
+            pickSwipe(action)
+            dismiss()
         }
     }
 

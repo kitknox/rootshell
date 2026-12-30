@@ -33,21 +33,10 @@ struct CustomKeyEditorView: View {
     }
 
     enum ActiveSheet: Identifiable {
-        case addKeyCombo
-        case editKeyCombo(index: Int, combo: SequenceStep.KeyCombo)
-        case addText
-        case editText(index: Int, text: String)
+        case keyCombo
         case iconPicker
 
-        var id: String {
-            switch self {
-            case .addKeyCombo: return "addKeyCombo"
-            case .editKeyCombo(let index, _): return "editKeyCombo-\(index)"
-            case .addText: return "addText"
-            case .editText(let index, _): return "editText-\(index)"
-            case .iconPicker: return "iconPicker"
-            }
-        }
+        var id: Self { self }
     }
 
     @State private var label: String
@@ -59,8 +48,10 @@ struct CustomKeyEditorView: View {
     @State private var singleCombo: SequenceStep.KeyCombo?
     @State private var sequence: [SequenceStep]
     @State private var activeSheet: ActiveSheet?
+    @State private var stepSheet: SequenceStepSheet?
     @State private var showingDeleteConfirmation = false
     @State private var showsKeyboardOnce: Bool
+    @State private var abbreviation: String
 
     /// `context` is the toolbar whose settings opened the editor.
     init(existingKey: CustomKey? = nil, context: ToolbarContext, onSave: @escaping (CustomKey) -> Void,
@@ -71,6 +62,7 @@ struct CustomKeyEditorView: View {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         // Keys are shared by every toolbar; keep an existing flag editable anywhere.
         offersKeyboardOnce = context == .terminal || existingKey?.showsKeyboardOnce == true
+            || existingKey?.abbreviation != nil
         #else
         offersKeyboardOnce = false
         #endif
@@ -79,38 +71,29 @@ struct CustomKeyEditorView: View {
         _colorHex = State(initialValue: existingKey?.colorHex)
         _sequence = State(initialValue: existingKey?.sequence ?? [])
         _showsKeyboardOnce = State(initialValue: existingKey?.showsKeyboardOnce ?? false)
+        _abbreviation = State(initialValue: existingKey?.abbreviation ?? "")
 
         // Detect action type from existing key's sequence
         if let existing = existingKey {
             let steps = existing.sequence
-            let textSteps = steps.filter { if case .text = $0 { return true }; return false }
-            let comboSteps = steps.filter { if case .keyCombo = $0 { return true }; return false }
+            let returnKey = SequenceStep.keyCombo(SequenceStep.KeyCombo(modifiers: [], key: .special(.returnKey)))
 
-            // Check for single key combo (not a bare Return)
-            if textSteps.isEmpty && comboSteps.count == 1 {
-                if case .keyCombo(let c) = comboSteps[0],
-                   !(c.modifiers.isEmpty && c.key == .special(.returnKey)) {
-                    _actionType = State(initialValue: .keyCombo)
-                    _singleCombo = State(initialValue: c)
-                    _quickText = State(initialValue: "")
-                    _quickTextReturn = State(initialValue: true)
-                    return
-                }
+            // A single key combo (not a bare Return)
+            if steps.count == 1, case .keyCombo(let combo) = steps[0], steps[0] != returnKey {
+                _actionType = State(initialValue: .keyCombo)
+                _singleCombo = State(initialValue: combo)
+                _quickText = State(initialValue: "")
+                _quickTextReturn = State(initialValue: true)
+                return
             }
 
-            // Check for simple text + optional Return
-            let isReturnOnly = comboSteps.count <= 1 && comboSteps.allSatisfy {
-                if case .keyCombo(let c) = $0 { return c.modifiers.isEmpty && c.key == .special(.returnKey) }
-                return false
-            }
-            if textSteps.count == 1 && isReturnOnly {
-                if case .text(let t) = textSteps[0] {
-                    _actionType = State(initialValue: .text)
-                    _singleCombo = State(initialValue: nil)
-                    _quickText = State(initialValue: t)
-                    _quickTextReturn = State(initialValue: !comboSteps.isEmpty)
-                    return
-                }
+            // One line of text, with or without Return after it
+            if case .text(let text) = steps.first, !text.contains("\n"), steps.count == 1 || steps == [steps[0], returnKey] {
+                _actionType = State(initialValue: .text)
+                _singleCombo = State(initialValue: nil)
+                _quickText = State(initialValue: text)
+                _quickTextReturn = State(initialValue: steps.count == 2)
+                return
             }
 
             // Everything else is a sequence
@@ -128,6 +111,8 @@ struct CustomKeyEditorView: View {
 
     private var canSave: Bool {
         let hasLabel = !label.trimmingCharacters(in: .whitespaces).isEmpty
+        if abbreviationProblem != nil { return false }
+        if actionType == .sequence, SequenceStepsEditor.problem(in: sequence, keyID: existingKey?.id) != nil { return false }
         // A one-shot key may send nothing before showing the keyboard.
         if offersKeyboardOnce && showsKeyboardOnce { return hasLabel }
         switch actionType {
@@ -138,6 +123,16 @@ struct CustomKeyEditorView: View {
         case .sequence:
             return hasLabel && !sequence.isEmpty
         }
+    }
+
+    /// nil when the abbreviation is empty or fine.
+    private var abbreviationProblem: String? {
+        guard !abbreviation.isEmpty else { return nil }
+        guard KeyMacro.isUsableAbbreviation(abbreviation) else {
+            return String(localized: "Use \(KeyMacro.abbreviationRange.lowerBound) to \(KeyMacro.abbreviationRange.upperBound) letters, digits or symbols, with no spaces.")
+        }
+        let other = KeyboardToolbarManager.shared.customKeys.first { $0.abbreviation == abbreviation && $0.id != existingKey?.id }
+        return other.map { String(localized: "“\($0.label)” already uses this abbreviation.") }
     }
 
     /// Build the effective sequence from the current action type
@@ -172,11 +167,11 @@ struct CustomKeyEditorView: View {
             case .keyCombo:
                 keyComboSection
             case .sequence:
-                sequenceSection
-                addStepSection
+                SequenceStepsEditor(steps: $sequence, keyID: existingKey?.id, sheet: $stepSheet)
             }
 
             if offersKeyboardOnce {
+                abbreviationSection
                 keyboardSection
             }
             iconSection
@@ -198,32 +193,12 @@ struct CustomKeyEditorView: View {
                 .disabled(!canSave)
             }
         }
+        .sequenceStepSheet($stepSheet, steps: $sequence, keyID: existingKey?.id)
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
-            case .addKeyCombo:
-                KeyComboPickerSheet(confirmLabel: "Add") { combo in
-                    if actionType == .keyCombo {
-                        singleCombo = combo
-                    } else {
-                        sequence.append(.keyCombo(combo))
-                    }
-                }
-                .themedSubSheet(sheetThemeColors)
-            case .editKeyCombo(let index, let combo):
-                KeyComboPickerSheet(initialCombo: combo, confirmLabel: "Done") { newCombo in
-                    guard index < sequence.count else { return }
-                    sequence[index] = .keyCombo(newCombo)
-                }
-                .themedSubSheet(sheetThemeColors)
-            case .addText:
-                TextStepSheet(confirmLabel: "Add") { text in
-                    sequence.append(.text(text))
-                }
-                .themedSubSheet(sheetThemeColors)
-            case .editText(let index, let text):
-                TextStepSheet(initialText: text, confirmLabel: "Done") { newText in
-                    guard index < sequence.count else { return }
-                    sequence[index] = .text(newText)
+            case .keyCombo:
+                KeyComboPickerSheet(initialCombo: singleCombo, confirmLabel: singleCombo == nil ? "Add" : "Done") {
+                    singleCombo = $0
                 }
                 .themedSubSheet(sheetThemeColors)
             case .iconPicker:
@@ -293,14 +268,14 @@ struct CustomKeyEditorView: View {
                         .font(.system(.body, design: .monospaced))
                     Spacer()
                     Button("Change") {
-                        activeSheet = .addKeyCombo
+                        activeSheet = .keyCombo
                     }
                     .font(.subheadline)
                 }
                 .themedRow()
             } else {
                 Button {
-                    activeSheet = .addKeyCombo
+                    activeSheet = .keyCombo
                 } label: {
                     Label("Choose Key Combo", systemImage: "command")
                 }
@@ -372,111 +347,20 @@ struct CustomKeyEditorView: View {
         }
     }
 
-    private var sequenceSection: some View {
+    private var abbreviationSection: some View {
         Section {
-            if sequence.isEmpty {
-                Text("No steps yet. Add a key combo or text below.")
-                    .foregroundStyle(.secondary)
-                    .font(.subheadline)
-                    .themedRow()
+            TextField("Abbreviation", text: $abbreviation)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .themedRow()
+        } header: {
+            Text("Abbreviation (Optional)")
+        } footer: {
+            if let abbreviationProblem {
+                Text(abbreviationProblem).foregroundStyle(.red)
             } else {
-                ForEach(Array(sequence.enumerated()), id: \.offset) { index, step in
-                    HStack {
-                        Text("\(index + 1).")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24)
-
-                        Button {
-                            switch step {
-                            case .keyCombo(let combo):
-                                activeSheet = .editKeyCombo(index: index, combo: combo)
-                            case .text(let text):
-                                activeSheet = .editText(index: index, text: text)
-                            }
-                        } label: {
-                            HStack {
-                                stepView(step)
-                                Image(systemName: "pencil")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button {
-                            guard sequence.indices.contains(index) else { return }
-                            sequence.remove(at: index)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .themedRow()
-                }
-                .onMove { from, to in
-                    sequence.move(fromOffsets: from, toOffset: to)
-                }
+                Text("Type it on the terminal keyboard and this key appears above the letters. Tap it there to replace the abbreviation. Nothing expands on its own.")
             }
-        } header: {
-            Text("Sequence")
-        }
-    }
-
-    private var quickAddKeys: [(label: String, glyph: String, key: SequenceStep.SpecialKey)] {
-        [
-            ("Return", "\u{23CE}", .returnKey),
-            ("Tab", "\u{21E5}", .tab),
-            ("Escape", "\u{238B}", .escape),
-            ("Space", "\u{2423}", .space),
-        ]
-    }
-
-    private var addStepSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                ForEach(quickAddKeys, id: \.key) { item in
-                    Button {
-                        sequence.append(.keyCombo(SequenceStep.KeyCombo(
-                            modifiers: [],
-                            key: .special(item.key)
-                        )))
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(item.glyph)
-                                .font(.system(.body, design: .monospaced))
-                            Text(item.label)
-                                .font(.caption2)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .tertiarySystemGroupedBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-            .themedRow()
-
-            Button {
-                activeSheet = .addKeyCombo
-            } label: {
-                Label("Key Combo\u{2026}", systemImage: "command")
-            }
-            .themedRow()
-
-            Button {
-                activeSheet = .addText
-            } label: {
-                Label("Text\u{2026}", systemImage: "text.cursor")
-            }
-            .themedRow()
-        } header: {
-            Text("Add Step")
         }
     }
 
@@ -524,30 +408,6 @@ struct CustomKeyEditorView: View {
 
     // MARK: - Helpers
 
-    @ViewBuilder
-    private func stepView(_ step: SequenceStep) -> some View {
-        switch step {
-        case .keyCombo(let combo):
-            HStack(spacing: 2) {
-                ForEach(Array(SequenceStep.KeyModifier.allCases.filter { combo.modifiers.contains($0) }), id: \.self) { mod in
-                    Text(mod.displayGlyph)
-                        .font(.system(.body, design: .monospaced))
-                }
-                Text(combo.key.displayText)
-                    .font(.system(.body, design: .monospaced))
-            }
-        case .text(let string):
-            HStack(spacing: 4) {
-                Text("Text:")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-                Text("\"\(string)\"")
-                    .font(.system(.body, design: .monospaced))
-                    .lineLimit(1)
-            }
-        }
-    }
-
     private func migrateData(from oldValue: ActionType, to newValue: ActionType) {
         switch (oldValue, newValue) {
         case (.text, .sequence):
@@ -587,7 +447,8 @@ struct CustomKeyEditorView: View {
             iconName: iconName,
             sequence: effectiveSequence,
             colorHex: colorHex,
-            showsKeyboardOnce: showsKeyboardOnce
+            showsKeyboardOnce: showsKeyboardOnce,
+            abbreviation: abbreviation.isEmpty ? nil : abbreviation
         )
         onSave(key)
         dismiss()

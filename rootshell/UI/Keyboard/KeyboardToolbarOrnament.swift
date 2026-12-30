@@ -237,6 +237,8 @@ struct KeyboardToolbarRepresentable: UIViewRepresentable {
 
         var pasteIsLate: Bool { focusedTerminal?.pasteIsLate ?? false }
 
+        var macroTarget: KeyboardButtonDelegate? { focusedTerminal }
+
         func sendSequenceData(_ data: Data) {
             focusedTerminal?.sendSequenceData(data)
         }

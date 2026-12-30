@@ -1005,13 +1005,17 @@ nonisolated enum TerminalTouchKeyboardModel {
         static let maxArrowsPerMove = 64
 
         let speedScale: Double
+        private let rowHeight: CGFloat
+        private let acceleratesRows: Bool
         private var last: CGPoint
         private var lastTime: TimeInterval
         private var speed: Double = 0
         private var pending = CGVector.zero
 
-        init(at point: CGPoint, time: TimeInterval, speedScale: Double) {
+        init(at point: CGPoint, time: TimeInterval, speedScale: Double, rowHeight: CGFloat = Self.step.height,
+             acceleratesRows: Bool = true) {
             last = point; lastTime = time; self.speedScale = speedScale
+            self.rowHeight = rowHeight; self.acceleratesRows = acceleratesRows
         }
 
         /// 1x up to 250 pt/s, rising to 4.5x by about 1800 pt/s.
@@ -1030,7 +1034,7 @@ nonisolated enum TerminalTouchKeyboardModel {
             if dx * pending.dx < 0 { pending.dx = 0 }
             if dy * pending.dy < 0 { pending.dy = 0 }
             pending.dx += dx * gain / Self.step.width
-            pending.dy += dy * gain / Self.step.height
+            pending.dy += dy * (acceleratesRows ? gain : speedScale) / rowHeight
             let horizontal = abs(pending.dx) >= abs(pending.dy)
             let value = horizontal ? pending.dx : pending.dy
             // The tolerance keeps twelve 1/12 steps from summing just short of one.
@@ -1044,6 +1048,60 @@ nonisolated enum TerminalTouchKeyboardModel {
             }
             let arrow = horizontal ? (value > 0 ? "\u{1b}[C" : "\u{1b}[D") : (value > 0 ? "\u{1b}[B" : "\u{1b}[A")
             return (arrow, min(count, Self.maxArrowsPerMove))
+        }
+    }
+
+    /// Two fingers that land together on the keys and move the same way. Until
+    /// they have, each is still a key being typed.
+    struct TwoFingerSwipe {
+        enum Direction: String, CaseIterable, Codable, Sendable {
+            case left, right, up, down
+
+            var arrow: String {
+                switch self {
+                case .left: "\u{1b}[D"
+                case .right: "\u{1b}[C"
+                case .up: "\u{1b}[A"
+                case .down: "\u{1b}[B"
+                }
+            }
+            init?(arrow: String) {
+                guard let match = Self.allCases.first(where: { $0.arrow == arrow }) else { return nil }
+                self = match
+            }
+        }
+
+        /// How far apart the fingers can land. Two thumbs typing are slower than one hand's fingers.
+        static let landing: TimeInterval = 0.1
+        /// How long the fingers have to show it is a swipe. After that they are two keys.
+        static let window: TimeInterval = 0.3
+        static let reach: CGFloat = 18
+        /// A line of history or of a menu should not take a precise hand.
+        static let rowHeight: CGFloat = 28
+
+        let began: TimeInterval
+        private let origins: [CGPoint]
+        private var points: [CGPoint]
+
+        init(first: CGPoint, second: CGPoint, began: TimeInterval) {
+            origins = [first, second]; points = origins; self.began = began
+        }
+
+        mutating func move(finger: Int, to point: CGPoint) { points[finger] = point }
+
+        /// The point between the fingers.
+        var center: CGPoint { CGPoint(x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2) }
+        private var travel: [CGVector] {
+            zip(origins, points).map { CGVector(dx: $1.x - $0.x, dy: $1.y - $0.y) }
+        }
+
+        /// nil until both fingers have moved, and moved alike. A pinch never does.
+        var direction: Direction? {
+            let travel = travel, lengths = travel.map { hypot($0.dx, $0.dy) }
+            guard lengths[0] >= Self.reach / 2, lengths[1] >= Self.reach / 2, lengths[0] + lengths[1] >= Self.reach * 2,
+                  travel[0].dx * travel[1].dx + travel[0].dy * travel[1].dy >= 0.7 * lengths[0] * lengths[1] else { return nil }
+            let dx = travel[0].dx + travel[1].dx, dy = travel[0].dy + travel[1].dy
+            return abs(dx) >= abs(dy) ? (dx < 0 ? .left : .right) : (dy < 0 ? .up : .down)
         }
     }
 
@@ -1590,6 +1648,16 @@ nonisolated enum TerminalTouchKeyboardModel {
             let prefix = document.dropLast(word.count)
             // Never guess inside a path, identifier, flag, or shell expansion.
             guard prefix.isEmpty || prefix.last?.isWhitespace == true else { return nil }
+            self.init(document: document, endingIn: word, generation: generation, documentGeneration: documentGeneration)
+        }
+
+        /// `word` is an abbreviation that ends the document.
+        init?(document: String, abbreviation word: String, eligibleCount: Int, generation: UInt64, documentGeneration: UInt64) {
+            guard document.hasSuffix(word), word.utf16.count <= eligibleCount else { return nil }
+            self.init(document: document, endingIn: word, generation: generation, documentGeneration: documentGeneration)
+        }
+
+        private init(document: String, endingIn word: String, generation: UInt64, documentGeneration: UInt64) {
             self.document = document
             self.generation = generation
             self.documentGeneration = documentGeneration

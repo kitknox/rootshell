@@ -61,6 +61,7 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
 
     func touchKeyboardSendExactly(_ key: String, modifiers: KeyModifiers, shifted: Character?) {
         guard touchKeyboardCanSend else { return }
+        KeyMacroRunner.shared.cancel(on: self)
         // Special keys bypass insertText, but still interrupt consecutive spaces.
         resetDoubleSpaceTracking()
         // A shortcut wins before the named keys below reach the encoder.
@@ -111,6 +112,20 @@ extension Ghostty.TerminalView: TerminalTouchKeyboardHost {
     func touchKeyboardAccept(_ text: String, context: TerminalTouchKeyboardModel.SuggestionContext) {
         guard touchKeyboardCanSend, touchKeyboardSuggestionContext == context else { return }
         _ = applyWritingAssistanceReplacement(context.range, text: text + " ", generation: context.generation)
+    }
+
+    func touchKeyboardAbbreviation(among abbreviations: Set<String>) -> TerminalTouchKeyboardModel.SuggestionContext? {
+        guard keyboardAccessoryController?.usesTouchKeyboard == true,
+              refreshWritingAssistanceTraits(), activeKeyboardModifiers.isEmpty,
+              let word = KeyMacro.abbreviation(endingIn: correctionContext.document, among: abbreviations) else { return nil }
+        return TerminalTouchKeyboardModel.SuggestionContext(
+            document: correctionContext.document, abbreviation: word, eligibleCount: correctionContext.eligibleUTF16Count,
+            generation: correctionContext.generation, documentGeneration: correctionContext.documentGeneration)
+    }
+
+    func touchKeyboardErase(_ context: TerminalTouchKeyboardModel.SuggestionContext) -> Bool {
+        guard touchKeyboardCanSend, touchKeyboardAbbreviation(among: [context.word]) == context else { return false }
+        return applyWritingAssistanceReplacement(context.range, text: "", generation: context.generation)
     }
 
     func touchKeyboardInvalidateSuggestions() { invalidateWritingAssistance() }

@@ -357,7 +357,7 @@ struct KeyboardToolbarSettingsView: View {
             .themedRow()
             .settingContextMenu(Settings.KeyboardToolbar.touchKeys)
         } footer: {
-            Text("Put symbols, toolbar keys and custom keys on the terminal keyboard's own keys, for a flick up or a hold.")
+            Text("Put symbols, toolbar keys and custom keys on the terminal keyboard's own keys, for a flick up, a hold or a two-finger swipe.")
         }
         #endif
     }
@@ -705,7 +705,7 @@ struct KeyboardToolbarSettingsView: View {
         } header: {
             Text("Custom Keys")
         } footer: {
-            Text("Create buttons that send key sequences. Custom keys are shared by every toolbar; each toolbar places them from a row's + button.")
+            Text("Create buttons and macros from keys, text, waits, values and questions. Custom keys are shared by every toolbar; each toolbar places them from a row's + button.")
         }
     }
 

@@ -784,7 +784,21 @@ extension VNCKeyboardAccessoryCoordinator: KeyboardButtonDelegate {
     }
 
     func keyPressed(_ key: String, modifiers: KeyModifiers) {
+        KeyMacroRunner.shared.cancel(on: self)
         keyPressed(key, modifiers: modifiers, shifted: nil)
+    }
+
+    /// Every modifier reaches the remote screen, Command included.
+    func sendKeyCombo(_ combo: SequenceStep.KeyCombo) -> Bool {
+        keyPressed(combo.key.input, modifiers: combo.keyModifiers, shifted: nil)
+        return true
+    }
+
+    var macroView: UIView? { pane }
+    var canReceiveMacro: Bool { pane?.window != nil }
+    func macroKeyboardRestorer() -> () -> Void {
+        guard keyboardIsFirstResponder else { return {} }
+        return { [weak self] in self?.pane?.captureKeyboard() }
     }
 
     /// `shifted` is a keyboard layout's Shift output for the key; nil keeps US casing.

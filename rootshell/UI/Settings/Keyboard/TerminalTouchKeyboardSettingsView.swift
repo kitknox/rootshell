@@ -279,7 +279,7 @@ struct TerminalTouchKeyboardSettingsView: View {
             NavigationLink(value: SettingsSearchDestination.touchKeys) {
                 DescribedLabel(
                     title: "Keyboard Keys",
-                    description: "Choose what a flick up or a hold types, and which keys show it in the corner."
+                    description: "Choose what a flick up, a hold or a two-finger swipe does, and which keys show their symbol in the corner."
                 )
             }
             .themedRow()
@@ -485,6 +485,11 @@ struct TerminalTouchKeyboardSettingsView: View {
             KeyboardTipRow(
                 symbol: "arrow.left.and.right", title: "Move the cursor",
                 detail: "Hold Space and drag. Drag faster to move farther."
+            )
+            .themedRow()
+            KeyboardTipRow(
+                symbol: "hand.draw.fill", title: "Two-finger swipes",
+                detail: "Slide two fingers across the keys to send arrow keys. Keyboard Keys can give each direction its own action."
             )
             .themedRow()
             KeyboardTipRow(

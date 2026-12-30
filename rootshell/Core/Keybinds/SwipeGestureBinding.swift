@@ -84,6 +84,8 @@ enum SwipeGestureBinding: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case kind, value
+        /// The whole sequence, when older builds cannot read it.
+        case macro
     }
 
     private enum Kind: String, Codable {
@@ -98,7 +100,9 @@ enum SwipeGestureBinding: Codable, Hashable, Sendable {
             try container.encode(preset, forKey: .value)
         case .sequence(let steps):
             try container.encode(Kind.sequence, forKey: .kind)
-            try container.encode(steps, forKey: .value)
+            let basic = SequenceStep.forOlderBuilds(steps)
+            try container.encode(basic, forKey: .value)
+            if basic != steps { try container.encode(steps, forKey: .macro) }
         case .customKeyRef(let id):
             try container.encode(Kind.customKeyRef, forKey: .kind)
             try container.encode(id, forKey: .value)
@@ -114,7 +118,8 @@ enum SwipeGestureBinding: Codable, Hashable, Sendable {
             let raw = try container.decode(String.self, forKey: .value)
             self = .preset(SwipeGesturePreset(rawValue: raw) ?? .none)
         case .sequence:
-            self = .sequence(try container.decode([SequenceStep].self, forKey: .value))
+            self = .sequence(try (try? container.decodeIfPresent([SequenceStep].self, forKey: .macro))
+                ?? container.decode([SequenceStep].self, forKey: .value))
         case .customKeyRef:
             self = .customKeyRef(try container.decode(UUID.self, forKey: .value))
         }
@@ -124,7 +129,7 @@ enum SwipeGestureBinding: Codable, Hashable, Sendable {
 /// Built-in swipe presets. App-action presets (next/previous tab) post a
 /// notification; multiplexer presets expand into a [SequenceStep] for the
 /// shared sender to write to the terminal.
-enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+nonisolated enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case none
     case nextTab
     case previousTab
@@ -187,6 +192,7 @@ enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, 
     }
 
     /// For app-action presets, the notification name to post. Nil for terminal sequences.
+    @MainActor
     var notificationName: Notification.Name? {
         switch self {
         case .nextTab: return .nextTab
@@ -239,6 +245,7 @@ enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable, Hashable, 
         }
     }
 
+    @MainActor
     func resolvedSequence(using bindings: MultiplexerSwipeBindings?) -> [SequenceStep]? {
         bindings?.sequence(for: self) ?? fallbackSequence
     }

@@ -1012,7 +1012,7 @@ struct SavedToolbarLayout: Identifiable, Codable, Equatable, Sendable {
     var sourceName: String
     var date: Date
     var layout: ToolbarLayoutConfig
-    /// The custom keys the layout places, so restoring brings back any deleted since.
+    /// The custom keys the layout places and the ones those run, so restoring brings back any deleted since.
     var customKeys: [CustomKey]
 
     var source: ToolbarContext { ToolbarContext(rawValue: sourceName) ?? .terminal }
@@ -1031,19 +1031,24 @@ struct CustomKey: Identifiable, Codable, Hashable, Sendable {
     /// While the keyboard is hidden, sends the sequence, then shows the
     /// keyboard until one more input is sent.
     var showsKeyboardOnce: Bool
+    /// Typed on the terminal keyboard, this offers the key in the suggestion bar.
+    var abbreviation: String?
 
     init(id: UUID = UUID(), label: String, iconName: String? = nil, sequence: [SequenceStep] = [],
-         colorHex: String? = nil, showsKeyboardOnce: Bool = false) {
+         colorHex: String? = nil, showsKeyboardOnce: Bool = false, abbreviation: String? = nil) {
         self.id = id
         self.label = label
         self.iconName = iconName
         self.sequence = sequence
         self.colorHex = colorHex
         self.showsKeyboardOnce = showsKeyboardOnce
+        self.abbreviation = abbreviation
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, iconName, sequence, colorHex, showsKeyboardOnce
+        case id, label, iconName, sequence, colorHex, showsKeyboardOnce, abbreviation
+        /// The whole sequence, when older builds cannot read it.
+        case macro
     }
 
     init(from decoder: Decoder) throws {
@@ -1051,23 +1056,29 @@ struct CustomKey: Identifiable, Codable, Hashable, Sendable {
         id = try container.decode(UUID.self, forKey: .id)
         label = try container.decode(String.self, forKey: .label)
         iconName = try container.decodeIfPresent(String.self, forKey: .iconName)
-        sequence = try container.decode([SequenceStep].self, forKey: .sequence)
+        sequence = try (try? container.decodeIfPresent([SequenceStep].self, forKey: .macro))
+            ?? container.decode([SequenceStep].self, forKey: .sequence)
         colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex)
         showsKeyboardOnce = try container.decodeIfPresent(Bool.self, forKey: .showsKeyboardOnce) ?? false
+        abbreviation = try container.decodeIfPresent(String.self, forKey: .abbreviation)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(label, forKey: .label)
+        try container.encodeIfPresent(iconName, forKey: .iconName)
+        let basic = SequenceStep.forOlderBuilds(sequence)
+        try container.encode(basic, forKey: .sequence)
+        if basic != sequence { try container.encode(sequence, forKey: .macro) }
+        try container.encodeIfPresent(colorHex, forKey: .colorHex)
+        try container.encode(showsKeyboardOnce, forKey: .showsKeyboardOnce)
+        try container.encodeIfPresent(abbreviation, forKey: .abbreviation)
     }
 
     /// The icon, unless this OS lacks the symbol: a key synced from a newer one shows its label.
     var availableIconName: String? {
         iconName.flatMap { UIImage(systemName: $0) == nil ? nil : $0 }
-    }
-
-    /// Concatenate all steps into a single Data payload for writing to the terminal.
-    func terminalData() -> Data {
-        var result = Data()
-        for step in sequence {
-            result.append(step.terminalData())
-        }
-        return result
     }
 
     /// Human-readable summary of the sequence (e.g. "Ctrl+B -> Return")
@@ -1084,234 +1095,6 @@ struct CustomKey: Identifiable, Codable, Hashable, Sendable {
         }
         #endif
         return parts.joined(separator: " \u{2192} ")
-    }
-}
-
-// MARK: - SequenceStep
-
-/// One step in a custom key's sequence — either a key combination or raw text.
-enum SequenceStep: Codable, Hashable, Sendable {
-    case keyCombo(KeyCombo)
-    case text(String)
-
-    struct KeyCombo: Codable, Hashable, Sendable {
-        var modifiers: Set<KeyModifier>
-        var key: ComboKey
-    }
-
-    enum KeyModifier: String, Codable, CaseIterable, Hashable, Sendable {
-        case ctrl
-        case alt
-        case shift
-        case cmd
-
-        var displayGlyph: String {
-            switch self {
-            case .ctrl: return "\u{2303}"   // ⌃
-            case .alt: return "\u{2325}"    // ⌥
-            case .shift: return "\u{21E7}"  // ⇧
-            case .cmd: return "\u{2318}"    // ⌘
-            }
-        }
-
-        var displayName: String {
-            switch self {
-            case .ctrl: return "Ctrl"
-            case .alt: return "Alt"
-            case .shift: return "Shift"
-            case .cmd: return "Cmd"
-            }
-        }
-    }
-
-    enum ComboKey: Codable, Hashable, Sendable {
-        case letter(Character)
-        case digit(Character)
-        case symbol(Character)
-        case special(SpecialKey)
-
-        var displayText: String {
-            switch self {
-            case .letter(let c): return String(c).uppercased()
-            case .digit(let c): return String(c)
-            case .symbol(let c): return String(c)
-            case .special(let key): return key.displayName
-            }
-        }
-
-        /// The key as the toolbar's own keys name it.
-        var input: String {
-            switch self {
-            case .letter(let c), .digit(let c), .symbol(let c): return String(c)
-            case .special(let key): return String(decoding: key.baseData, as: UTF8.self)
-            }
-        }
-
-        // Custom Codable for Character
-        private enum CodingKeys: String, CodingKey {
-            case type, value
-        }
-
-        private enum CodableType: String, Codable {
-            case letter, digit, symbol, special
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            switch self {
-            case .letter(let c):
-                try container.encode(CodableType.letter, forKey: .type)
-                try container.encode(String(c), forKey: .value)
-            case .digit(let c):
-                try container.encode(CodableType.digit, forKey: .type)
-                try container.encode(String(c), forKey: .value)
-            case .symbol(let c):
-                try container.encode(CodableType.symbol, forKey: .type)
-                try container.encode(String(c), forKey: .value)
-            case .special(let key):
-                try container.encode(CodableType.special, forKey: .type)
-                try container.encode(key, forKey: .value)
-            }
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            let type = try container.decode(CodableType.self, forKey: .type)
-            switch type {
-            case .letter:
-                let s = try container.decode(String.self, forKey: .value)
-                self = .letter(s.first ?? "a")
-            case .digit:
-                let s = try container.decode(String.self, forKey: .value)
-                self = .digit(s.first ?? "0")
-            case .symbol:
-                let s = try container.decode(String.self, forKey: .value)
-                self = .symbol(s.first ?? "-")
-            case .special:
-                let key = try container.decode(SpecialKey.self, forKey: .value)
-                self = .special(key)
-            }
-        }
-    }
-
-    enum SpecialKey: String, Codable, CaseIterable, Hashable, Sendable {
-        case returnKey
-        case tab
-        case escape
-        case space
-        case backspace
-        case delete
-        case arrowUp
-        case arrowDown
-        case arrowLeft
-        case arrowRight
-        case home
-        case end
-        case pageUp
-        case pageDown
-
-        var displayName: String {
-            switch self {
-            case .returnKey: return "Return"
-            case .tab: return "Tab"
-            case .escape: return "Escape"
-            case .space: return "Space"
-            case .backspace: return "Backspace"
-            case .delete: return "Delete"
-            case .arrowUp: return "Arrow Up"
-            case .arrowDown: return "Arrow Down"
-            case .arrowLeft: return "Arrow Left"
-            case .arrowRight: return "Arrow Right"
-            case .home: return "Home"
-            case .end: return "End"
-            case .pageUp: return "Page Up"
-            case .pageDown: return "Page Down"
-            }
-        }
-
-        var displayGlyph: String {
-            switch self {
-            case .returnKey: return "\u{23CE}"  // ⏎
-            case .tab: return "\u{21E5}"        // ⇥
-            case .escape: return "\u{238B}"     // ⎋
-            case .space: return "\u{2423}"      // ␣
-            case .backspace: return "\u{232B}"  // ⌫
-            case .delete: return "\u{2326}"     // ⌦
-            case .arrowUp: return "\u{2191}"    // ↑
-            case .arrowDown: return "\u{2193}"  // ↓
-            case .arrowLeft: return "\u{2190}"  // ←
-            case .arrowRight: return "\u{2192}" // →
-            case .home: return "Home"
-            case .end: return "End"
-            case .pageUp: return "PgUp"
-            case .pageDown: return "PgDn"
-            }
-        }
-
-        /// Base escape sequence for this special key (without modifiers)
-        var baseData: Data {
-            switch self {
-            case .returnKey: return Data([0x0D])
-            case .tab: return Data([0x09])
-            case .escape: return Data([0x1B])
-            case .space: return Data([0x20])
-            case .backspace: return Data([0x7F])
-            case .delete: return Data([0x1B, 0x5B, 0x33, 0x7E])     // ESC[3~
-            case .arrowUp: return Data([0x1B, 0x5B, 0x41])          // ESC[A
-            case .arrowDown: return Data([0x1B, 0x5B, 0x42])        // ESC[B
-            case .arrowLeft: return Data([0x1B, 0x5B, 0x44])        // ESC[D
-            case .arrowRight: return Data([0x1B, 0x5B, 0x43])       // ESC[C
-            case .home: return Data([0x1B, 0x5B, 0x48])             // ESC[H
-            case .end: return Data([0x1B, 0x5B, 0x46])              // ESC[F
-            case .pageUp: return Data([0x1B, 0x5B, 0x35, 0x7E])     // ESC[5~
-            case .pageDown: return Data([0x1B, 0x5B, 0x36, 0x7E])   // ESC[6~
-            }
-        }
-
-        /// CSI parameter code for modified special keys (e.g. ESC[1;2A for Shift+Up)
-        /// Returns nil for keys that don't use CSI parameter encoding.
-        var csiCode: String? {
-            switch self {
-            case .arrowUp: return "A"
-            case .arrowDown: return "B"
-            case .arrowRight: return "C"
-            case .arrowLeft: return "D"
-            case .home: return "H"
-            case .end: return "F"
-            default: return nil
-            }
-        }
-
-        /// CSI tilde code for modified special keys (e.g. ESC[3;2~ for Shift+Delete)
-        var csiTildeCode: String? {
-            switch self {
-            case .delete: return "3"
-            case .pageUp: return "5"
-            case .pageDown: return "6"
-            default: return nil
-            }
-        }
-    }
-
-    // MARK: - Terminal Data Generation
-
-    func terminalData() -> Data {
-        switch self {
-        case .text(let string):
-            return Data(string.utf8)
-
-        case .keyCombo(let combo):
-            return combo.terminalData()
-        }
-    }
-
-    var displayText: String {
-        switch self {
-        case .text(let string):
-            return "\"\(string)\""
-        case .keyCombo(let combo):
-            return combo.displayText
-        }
     }
 }
 
@@ -1332,6 +1115,8 @@ extension CustomKey {
             case .special:
                 return nil
             }
+        default:
+            return nil
         }
     }
 
@@ -1340,165 +1125,60 @@ extension CustomKey {
     var plainSpecialKeyInput: String? {
         guard sequence.count == 1, case .keyCombo(let combo) = sequence[0],
               combo.modifiers.isEmpty, case .special(let key) = combo.key else { return nil }
-        return String(decoding: key.baseData, as: UTF8.self)
+        return combo.key.input
     }
 }
 
-extension SequenceStep.KeyCombo {
+// MARK: - Step names
 
+extension SequenceStep {
+    @MainActor
     var displayText: String {
-        let modGlyphs = SequenceStep.KeyModifier.allCases
-            .filter { modifiers.contains($0) }
-            .map(\.displayGlyph)
-        return (modGlyphs + [key.displayText]).joined(separator: "")
-    }
-
-    func terminalData() -> Data {
-        let hasCtrl = modifiers.contains(.ctrl)
-        let hasAlt = modifiers.contains(.alt)
-        let hasShift = modifiers.contains(.shift)
-
-        switch key {
-        case .letter(let c):
-            return letterData(c, ctrl: hasCtrl, alt: hasAlt, shift: hasShift)
-
-        case .digit(let c):
-            return characterData(c, ctrl: hasCtrl, alt: hasAlt, shift: hasShift)
-
-        case .symbol(let c):
-            return characterData(c, ctrl: hasCtrl, alt: hasAlt, shift: hasShift)
-
-        case .special(let specialKey):
-            return specialKeyData(specialKey, ctrl: hasCtrl, alt: hasAlt, shift: hasShift)
+        switch self {
+        case .text(let text), .paste(let text): return "\"\(text.replacingOccurrences(of: "\n", with: "\u{23CE}"))\""
+        case .keyCombo(let combo): return combo.displayText
+        case .insert(let variable): return variable.displayName
+        case .ask(let question):
+            return String(localized: "Ask: \(question.prompt)", comment: "Macro step: asks for a value by this name")
+        case .wait(let milliseconds):
+            return String(localized: "Wait \(Self.seconds(milliseconds))", comment: "Macro step: a pause of this long")
+        case .run(let id):
+            return KeyboardToolbarManager.shared.customKey(for: id)?.label
+                ?? String(localized: "Missing Custom Key", comment: "Swipe gesture binding: referenced custom key was deleted")
+        case .repeated(let step, let times): return "\(step.displayText) \u{00D7}\(times)"
         }
     }
 
-    private func letterData(_ char: Character, ctrl: Bool, alt: Bool, shift: Bool) -> Data {
-        let lower = char.lowercased().first ?? char
-        // Host-parsed or synced keys can carry non-ASCII letters (C-é): no legacy byte, so
-        // Ctrl goes out as CSI u like characterData, otherwise as UTF-8. NFC so decomposed é
-        // matches precomposed é; a letter with no single code point drops Ctrl.
-        guard var byte = lower.asciiValue, (0x61...0x7A).contains(byte) else {
-            let text = (shift ? char.uppercased() : String(char)).precomposedStringWithCanonicalMapping
-            if ctrl, text.unicodeScalars.count == 1, let scalar = text.unicodeScalars.first {
-                let modParam = 1 + (alt ? 2 : 0) + 4
-                return Data("\u{1B}[\(scalar.value);\(modParam)u".utf8)
-            }
-            return (alt ? Data([0x1B]) : Data()) + Data(text.utf8)
-        }
-
-        if ctrl {
-            // Ctrl+letter = letter - 0x60 (e.g. Ctrl+A = 0x01)
-            byte = byte - 0x60
-        } else if shift {
-            // Shift+letter = uppercase
-            byte = (char.uppercased().first ?? char).asciiValue ?? byte
-        }
-
-        if alt {
-            // Alt wraps in ESC prefix
-            return Data([0x1B, byte])
-        }
-
-        return Data([byte])
+    /// The step under any repeat count.
+    var unrepeated: SequenceStep {
+        if case .repeated(let step, _) = self { return step.unrepeated }
+        return self
     }
 
-    private func characterData(_ char: Character, ctrl: Bool, alt: Bool, shift: Bool) -> Data {
-        guard let byte = char.asciiValue else {
-            return Data(String(char).utf8)
-        }
-
-        var result = byte
-
-        if ctrl {
-            // Like Ghostty's legacy encoder: Shift is consumed into the US-shifted character
-            // (Ctrl+Shift+- = Ctrl+_ = 0x1F); no control byte means CSI u
-            // (Ctrl+Shift+[ = Ctrl+{ = ESC[123;5u).
-            let effective = shift ? Self.usShiftedCharacters[char] ?? char : char
-            // Fixterms exception: shifted @ is CSI u, not NUL.
-            guard !(shift && effective == "@"), let control = Self.legacyControlByte(effective) else {
-                let modParam = 1 + (alt ? 2 : 0) + 4
-                return Data("\u{1B}[\(effective.asciiValue ?? byte);\(modParam)u".utf8)
-            }
-            result = control
-        } else if shift, let shifted = Self.usShiftedCharacters[char] {
-            result = shifted.asciiValue ?? byte
-        }
-
-        if alt {
-            return Data([0x1B, result])
-        }
-
-        return Data([result])
+    var times: Int {
+        if case .repeated(_, let times) = self { return times }
+        return 1
     }
 
-    /// Ctrl byte for a non-letter, matching Ghostty's `ctrlSeq` table plus Ctrl+[ = ESC.
-    private static func legacyControlByte(_ char: Character) -> UInt8? {
-        switch char {
-        case "0", "1", "9": return char.asciiValue
-        case "2", "@": return 0x00
-        case "3", "[": return 0x1B
-        case "4", "\\": return 0x1C
-        case "5", "]": return 0x1D
-        case "6", "^", "~": return 0x1E
-        case "7", "/", "_": return 0x1F
-        case "8", "?": return 0x7F
-        default: return nil
-        }
+    func repeated(_ times: Int) -> SequenceStep {
+        times > 1 ? .repeated(unrepeated, times: times) : unrepeated
     }
 
-    /// US-layout Shift mapping for digits and unshifted punctuation.
-    private static let usShiftedCharacters: [Character: Character] = [
-        "`": "~", "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^",
-        "7": "&", "8": "*", "9": "(", "0": ")", "-": "_", "=": "+",
-        "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?",
-    ]
+    static func seconds(_ milliseconds: Int) -> String {
+        Measurement(value: Double(milliseconds) / 1000, unit: UnitDuration.seconds)
+            .formatted(.measurement(width: .narrow, numberFormatStyle: .number.precision(.fractionLength(0...2))))
+    }
+}
 
-    private func specialKeyData(_ key: SequenceStep.SpecialKey, ctrl: Bool, alt: Bool, shift: Bool) -> Data {
-        let hasModifiers = ctrl || alt || shift
-
-        guard hasModifiers else {
-            return key.baseData
-        }
-
-        // Calculate xterm modifier parameter: 1 + (shift?1:0) + (alt?2:0) + (ctrl?4:0)
-        var modParam = 1
-        if shift { modParam += 1 }
-        if alt { modParam += 2 }
-        if ctrl { modParam += 4 }
-
-        // CSI letter keys (arrows, home, end): ESC[1;{mod}{letter}
-        if let code = key.csiCode {
-            return Data("\u{1B}[1;\(modParam)\(code)".utf8)
-        }
-
-        // CSI tilde keys (delete, page up/down): ESC[{code};{mod}~
-        if let tildeCode = key.csiTildeCode {
-            return Data("\u{1B}[\(tildeCode);\(modParam)~".utf8)
-        }
-
-        // For return, tab, escape, space, backspace: apply ctrl/alt directly
-        switch key {
-        case .returnKey:
-            if alt { return Data([0x1B, 0x0D]) }
-            return Data([0x0D])
-        case .tab:
-            if shift { return Data([0x1B, 0x5B, 0x5A]) }  // ESC[Z (backtab)
-            if alt { return Data([0x1B, 0x09]) }
-            return Data([0x09])
-        case .escape:
-            if alt { return Data([0x1B, 0x1B]) }
-            return Data([0x1B])
-        case .space:
-            if ctrl { return Data(alt ? [0x1B, 0x00] : [0x00]) }
-            if alt { return Data([0x1B, 0x20]) }
-            return Data([0x20])
-        case .backspace:
-            if alt { return Data([0x1B, 0x7F]) }
-            if ctrl { return Data([0x08]) }
-            return Data([0x7F])
-        default:
-            return key.baseData
+extension SequenceStep.Variable {
+    var displayName: String {
+        switch self {
+        case .clipboard: String(localized: "Clipboard", comment: "Macro step: pastes the clipboard")
+        case .date: String(localized: "Date", comment: "Macro step: types today's date")
+        case .time: String(localized: "Time", comment: "Macro step: types the time")
+        case .timestamp: String(localized: "Timestamp", comment: "Macro step: types the date and time for a file name")
+        case .unixTime: String(localized: "Unix Time", comment: "Macro step: types seconds since 1970")
+        case .uuid: String(localized: "UUID", comment: "Macro step: types a new random identifier")
         }
     }
 }

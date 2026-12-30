@@ -107,7 +107,6 @@
 		47ABC10F2FF50000AABB000F /* rootshell-helper/Sources/PTYManagerImpl.m in Sources */ = {isa = PBXBuildFile; fileRef = 47ABC10D2FF50000AABB000D /* rootshell-helper/Sources/PTYManagerImpl.m */; };
 		47ABC1102FF50000AABB0010 /* rootshell-helper/Sources/ProcessSpawner.m in Sources */ = {isa = PBXBuildFile; fileRef = 47ABC10E2FF50000AABB000E /* rootshell-helper/Sources/ProcessSpawner.m */; };
 		47AC7E570000000000000001 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E570000000000000010 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift */; };
-		47AC7E57000000000000DF20 /* rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DF21 /* rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift */; };
 		47AC7E5700000000000000A1 /* rootshell/Features/Herdr/HerdrVersionRequirement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000B1 /* rootshell/Features/Herdr/HerdrVersionRequirement.swift */; };
 		47AC7E5700000000000000A2 /* rootshell/Features/Herdr/HerdrGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000B2 /* rootshell/Features/Herdr/HerdrGeometry.swift */; };
 		47AC7E5700000000000000A3 /* rootshell/Features/Herdr/HerdrControlProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000B3 /* rootshell/Features/Herdr/HerdrControlProtocol.swift */; };
@@ -133,14 +132,16 @@
 		47AC7E57000000000000C7AD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift */; };
 		47AC7E57000000000000C7AE /* rootshell/Core/Sound/AppAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BE /* rootshell/Core/Sound/AppAudioSession.swift */; };
 		47AC7E57000000000000C7AF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7BF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift */; };
-		47AC7E57000000000000C7E1 /* rootshell/Features/VNC/VNCHiddenPicturePause.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7F1 /* rootshell/Features/VNC/VNCHiddenPicturePause.swift */; };
 		47AC7E57000000000000C7C1 /* rootshell/Features/VNC/VNCConnectionConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7D1 /* rootshell/Features/VNC/VNCConnectionConfig.swift */; };
 		47AC7E57000000000000C7C2 /* rootshell/Core/Persistence/SerializableConnectionConfig+VNC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7D2 /* rootshell/Core/Persistence/SerializableConnectionConfig+VNC.swift */; };
 		47AC7E57000000000000C7C3 /* rootshell/Features/VNC/RemoteScreenRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7D3 /* rootshell/Features/VNC/RemoteScreenRoute.swift */; };
 		47AC7E57000000000000C7C4 /* rootshell/Features/VNC/VNCDisplayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7D4 /* rootshell/Features/VNC/VNCDisplayLayout.swift */; };
+		47AC7E57000000000000C7E1 /* rootshell/Features/VNC/VNCHiddenPicturePause.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7F1 /* rootshell/Features/VNC/VNCHiddenPicturePause.swift */; };
 		47AC7E57000000000000CB01 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB02 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift */; };
 		47AC7E57000000000000CB03 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB04 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift */; };
 		47AC7E57000000000000CB05 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */; };
+		47AC7E57000000000000CB07 /* rootshell/UI/Keyboard/KeyMacro.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB08 /* rootshell/UI/Keyboard/KeyMacro.swift */; };
+		47AC7E57000000000000CB09 /* rootshell/UI/Keyboard/SequenceStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CB0A /* rootshell/UI/Keyboard/SequenceStep.swift */; };
 		47AC7E57000000000000CD01 /* rootshell/UI/Overlays/SessionPickerGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CD02 /* rootshell/UI/Overlays/SessionPickerGeometry.swift */; };
 		47AC7E57000000000000CE91 /* rootshell/UI/Terminal/PaneCursorTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000CE92 /* rootshell/UI/Terminal/PaneCursorTransition.swift */; };
 		47AC7E57000000000000D1A0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000D1B0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift */; };
@@ -160,6 +161,7 @@
 		47AC7E57000000000000DE10 /* rootshell/Features/Dictation/Core/DictationTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */; };
 		47AC7E57000000000000DE12 /* rootshell/Features/Dictation/Core/DictationDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */; };
 		47AC7E57000000000000DE20 /* rootshell/Features/AgentAttention/AgentInFront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */; };
+		47AC7E57000000000000DF20 /* rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000DF21 /* rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift */; };
 		47AC7E57000000000000E6A1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */; };
 		47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */; };
 		47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */; };
@@ -785,7 +787,6 @@
 		47ABC1172FF50000AABB0017 /* Helper.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Helper.xcconfig; sourceTree = "<group>"; };
 		47ABC1182FF50000AABB0018 /* HelperTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = HelperTests.xcconfig; sourceTree = "<group>"; };
 		47AC7E570000000000000010 /* rootshell/Core/Terminal/TerminalCorrectionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalCorrectionContext.swift; sourceTree = SOURCE_ROOT; };
-		47AC7E57000000000000DF21 /* rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E570000000000000011 /* AppTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppTests.xcconfig; sourceTree = "<group>"; };
 		47AC7E570000000000000012 /* rootshellTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = rootshellTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		47AC7E5700000000000000B1 /* rootshell/Features/Herdr/HerdrVersionRequirement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrVersionRequirement.swift; sourceTree = SOURCE_ROOT; };
@@ -813,14 +814,16 @@
 		47AC7E57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/Views/VNCPictureRenderer.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7BE /* rootshell/Core/Sound/AppAudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Sound/AppAudioSession.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7BF /* rootshell/Features/VNC/VNCAutomaticCurtain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/VNCAutomaticCurtain.swift; sourceTree = SOURCE_ROOT; };
-		47AC7E57000000000000C7F1 /* rootshell/Features/VNC/VNCHiddenPicturePause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/VNCHiddenPicturePause.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7D1 /* rootshell/Features/VNC/VNCConnectionConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/VNCConnectionConfig.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7D2 /* rootshell/Core/Persistence/SerializableConnectionConfig+VNC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Core/Persistence/SerializableConnectionConfig+VNC.swift"; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7D3 /* rootshell/Features/VNC/RemoteScreenRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/RemoteScreenRoute.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7D4 /* rootshell/Features/VNC/VNCDisplayLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/VNCDisplayLayout.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000C7F1 /* rootshell/Features/VNC/VNCHiddenPicturePause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/VNCHiddenPicturePause.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CB02 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CB04 /* rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalKeyboardEffectSurface.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000CB08 /* rootshell/UI/Keyboard/KeyMacro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/KeyMacro.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000CB0A /* rootshell/UI/Keyboard/SequenceStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/SequenceStep.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CD02 /* rootshell/UI/Overlays/SessionPickerGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Overlays/SessionPickerGeometry.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000CE92 /* rootshell/UI/Terminal/PaneCursorTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Terminal/PaneCursorTransition.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000D1B0 /* rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/YubiKey/PIVHybridKey.swift; sourceTree = SOURCE_ROOT; };
@@ -838,6 +841,7 @@
 		47AC7E57000000000000DE11 /* rootshell/Features/Dictation/Core/DictationTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationTarget.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE13 /* rootshell/Features/Dictation/Core/DictationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Dictation/Core/DictationDelivery.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000DE21 /* rootshell/Features/AgentAttention/AgentInFront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/AgentAttention/AgentInFront.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000DF21 /* rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Terminal/InputMethod/TerminalKoreanCompositionModel.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B1 /* rootshell/Features/SSH/Config/ProxyJumpSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/ProxyJumpSpec.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHHostResolution.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Config/OpenSSHConfigParser.swift; sourceTree = SOURCE_ROOT; };
@@ -1668,6 +1672,8 @@
 				47AC7E57000000000000CE92 /* rootshell/UI/Terminal/PaneCursorTransition.swift */,
 				47AC7E57000000000000CB02 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift */,
 				47AC7E57000000000000CB06 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift */,
+				47AC7E57000000000000CB08 /* rootshell/UI/Keyboard/KeyMacro.swift */,
+				47AC7E57000000000000CB0A /* rootshell/UI/Keyboard/SequenceStep.swift */,
 				47AC7E57000000000000CD02 /* rootshell/UI/Overlays/SessionPickerGeometry.swift */,
 				47AC7E5700000000000000B1 /* rootshell/Features/Herdr/HerdrVersionRequirement.swift */,
 				47AC7E5700000000000000B2 /* rootshell/Features/Herdr/HerdrGeometry.swift */,
@@ -2914,6 +2920,8 @@
 				47AC7E57000000000000CE91 /* rootshell/UI/Terminal/PaneCursorTransition.swift in Sources */,
 				47AC7E57000000000000CB01 /* rootshell/UI/Keyboard/TerminalTouchKeyboardModel.swift in Sources */,
 				47AC7E57000000000000CB05 /* rootshell/UI/Keyboard/TerminalTouchKeyboardLayout.swift in Sources */,
+				47AC7E57000000000000CB07 /* rootshell/UI/Keyboard/KeyMacro.swift in Sources */,
+				47AC7E57000000000000CB09 /* rootshell/UI/Keyboard/SequenceStep.swift in Sources */,
 				47AC7E57000000000000CD01 /* rootshell/UI/Overlays/SessionPickerGeometry.swift in Sources */,
 				47AC7E5700000000000000A1 /* rootshell/Features/Herdr/HerdrVersionRequirement.swift in Sources */,
 				47AC7E5700000000000000A2 /* rootshell/Features/Herdr/HerdrGeometry.swift in Sources */,

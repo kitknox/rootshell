@@ -211,6 +211,7 @@ extension Ghostty.TerminalView {
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         lastHardwareTextInputTime = ProcessInfo.processInfo.systemUptime
+        KeyMacroRunner.shared.cancel(on: self)
         endDictationSession()
         invalidateWritingAssistance()
         // Hardware keys reach the responder chain, not the window-level touch

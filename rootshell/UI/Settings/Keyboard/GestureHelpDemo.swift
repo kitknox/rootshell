@@ -5,7 +5,8 @@ import SwiftUI
 struct GestureHelpDemo: View {
     enum Kind {
         case pinKeyboard, collapseToolbar, moveRestore, lockModifier
-        case joystickMode, joystickMove, spaceCursor, letterFlick, keyboardPages, floatKeyboard, moveKeyboard
+        case joystickMode, joystickMove, spaceCursor, letterFlick, twoFingerSwipe, keyboardPages
+        case floatKeyboard, moveKeyboard
         case menuTwoFinger, menuDoubleTap, newConnection, fontSize, tabSwipe, selection, selectionMode, loupeRightClick
         case exposeReveal, exposePages, exposeResize, hoverPreview, sidebarReveal
         case equalizeSplits, rearrangePanes, sidebarReset, remoteTabs, pencil
@@ -20,6 +21,7 @@ struct GestureHelpDemo: View {
             case .joystickMove: "Drag and hold to repeat arrow keys."
             case .spaceCursor: "Hold Space, then slide to move the cursor."
             case .letterFlick: "Flick up on a letter, or hold it, for its symbol."
+            case .twoFingerSwipe: "Slide two fingers across the keys to send arrow keys."
             case .keyboardPages: "Swipe sideways across the keys to change pages, or up and down to resize."
             case .floatKeyboard: "Pinch in to float. Spread to dock."
             case .moveKeyboard: "Drag the handle. Double-tap to dock."
@@ -56,7 +58,7 @@ struct GestureHelpDemo: View {
                 #else
                 "Scroll Mode"
                 #endif
-            case .spaceCursor, .letterFlick, .keyboardPages, .floatKeyboard, .moveKeyboard: "Terminal Keyboard"
+            case .spaceCursor, .letterFlick, .twoFingerSwipe, .keyboardPages, .floatKeyboard, .moveKeyboard: "Terminal Keyboard"
             case .remoteTabs: "Screen Sharing"
             case .pencil: "Apple Pencil"
             default: nil
@@ -176,6 +178,14 @@ private struct GestureDemoDrawing {
             trail(60, 66, 60, 38)
             touch(60, 66 - 28 * progress)
             if progress > 0.5 { text("/", 86, 36, 18) }
+        case .twoFingerSwipe:
+            terminal()
+            let x = 30 + 48 * progress
+            rect(CGRect(x: x, y: 29, width: 6, height: 9), accent)
+            keyboard(CGRect(x: 15, y: 43, width: 90, height: 31))
+            trail(34, 58, 82, 58)
+            touch(28 + 48 * progress, 54)
+            touch(42 + 48 * progress, 62)
         case .keyboardPages:
             terminal()
             keyboard(CGRect(x: 15, y: 40, width: 90, height: 33))

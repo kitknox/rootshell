@@ -3,8 +3,9 @@
 //  rootshell
 //
 //  What the terminal keyboard's keys do besides their own job: a flick up,
-//  a flick with Shift, and the choices a hold offers. Each can be a character
-//  or any key the toolbars use, custom keys included.
+//  a flick with Shift, the choices a hold offers, and a swipe with two
+//  fingers. Each can be a character or any key the toolbars use, custom keys
+//  included.
 //
 
 import Foundation
@@ -22,10 +23,20 @@ nonisolated enum TouchKeyOutput: Codable, Hashable, Sendable {
     }
 }
 
+/// What a two-finger swipe across the keys does.
+nonisolated enum TwoFingerAction: Codable, Hashable, Sendable {
+    /// Moves the cursor for as long as the fingers do.
+    case arrows
+    /// Once per swipe.
+    case key(TouchKeyOutput)
+    case preset(SwipeGesturePreset)
+}
+
 /// The user's changes to the keys. Anything not here is the default.
 nonisolated struct TouchKeyMap: Codable, Equatable, Sendable {
     typealias Layout = TerminalTouchKeyboardModel.Layout
     typealias Place = TerminalTouchKeyboardModel.KeyPlace
+    typealias TwoFingerDirection = TerminalTouchKeyboardModel.TwoFingerSwipe.Direction
 
     struct Flick: Codable, Hashable, Sendable {
         var plain: TouchKeyOutput?
@@ -39,7 +50,30 @@ nonisolated struct TouchKeyMap: Codable, Equatable, Sendable {
     /// `KeyPlace.id` for a key that types none.
     private(set) var holds: [String: [TouchKeyOutput]] = [:]
 
-    var isEmpty: Bool { flicks.isEmpty && holds.isEmpty }
+    /// By direction. One that is not here sends arrow keys.
+    private(set) var twoFingerSwipes: [String: TwoFingerAction] = [:]
+
+    var isEmpty: Bool { flicks.isEmpty && holds.isEmpty && twoFingerSwipes.isEmpty }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        flicks = try container.decode([String: Flick].self, forKey: .flicks)
+        holds = try container.decode([String: [TouchKeyOutput]].self, forKey: .holds)
+        // Newer than the rest, and an action only a newer build knows must not lose it.
+        twoFingerSwipes = (try? container.decodeIfPresent([String: TwoFingerAction].self, forKey: .twoFingerSwipes)) ?? [:]
+    }
+
+    // MARK: Two-finger swipes
+
+    func twoFingerAction(_ direction: TwoFingerDirection) -> TwoFingerAction {
+        twoFingerSwipes[direction.rawValue] ?? .arrows
+    }
+
+    mutating func setTwoFingerAction(_ action: TwoFingerAction, for direction: TwoFingerDirection) {
+        twoFingerSwipes[direction.rawValue] = action == .arrows ? nil : action
+    }
 
     // MARK: Flicks
 
@@ -120,6 +154,10 @@ nonisolated struct TouchKeyMap: Codable, Equatable, Sendable {
         for (key, list) in holds where list.contains(where: gone) {
             let kept = list.filter { !gone($0) }
             holds[key] = kept == Self.defaultHold(key: key) ? nil : kept
+        }
+        twoFingerSwipes = twoFingerSwipes.filter { _, action in
+            if case .key(let output) = action { return !gone(output) }
+            return true
         }
     }
 

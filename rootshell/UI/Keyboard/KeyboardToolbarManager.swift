@@ -340,18 +340,18 @@ class KeyboardToolbarManager {
     @discardableResult
     func saveLayout(of context: ToolbarContext, named name: String) -> SavedToolbarLayout {
         let layout = self.layout(for: context)
-        let placed = Set(layout.placedSlots.compactMap(\.customID))
+        let needed = KeyMacro.withNestedKeys(Set(layout.placedSlots.compactMap(\.customID))) { customKey(for: $0)?.sequence }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let saved = SavedToolbarLayout(
             name: trimmed.isEmpty ? suggestedSaveName(for: context) : trimmed,
             sourceName: context.rawValue, date: Date(), layout: layout,
-            customKeys: customKeys.filter { placed.contains($0.id) })
+            customKeys: customKeys.filter { needed.contains($0.id) })
         savedLayouts.append(saved)
         return saved
     }
 
     /// Puts a saved layout on a toolbar, any toolbar, along with custom keys
-    /// it places that were deleted since.
+    /// it places, or that those run, that were deleted since.
     func restore(_ saved: SavedToolbarLayout, to context: ToolbarContext) {
         let known = Set(customKeys.map(\.id))
         let missing = saved.customKeys.filter { !known.contains($0.id) }

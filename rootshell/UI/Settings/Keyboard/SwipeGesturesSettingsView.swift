@@ -392,24 +392,10 @@ private struct SwipeBindingPickerView: View {
     }
 
     private func presetRow(_ preset: SwipeGesturePreset) -> some View {
-        Button {
+        SwipeChoiceRow(title: preset.displayName, symbol: preset.symbol, isSelected: current == .preset(preset)) {
             onSelect(.preset(preset))
             dismiss()
-        } label: {
-            HStack {
-                Image(systemName: iconName(for: preset))
-                    .foregroundStyle(.tint)
-                    .frame(width: 24)
-                Text(preset.displayName)
-                    .foregroundStyle(.primary)
-                Spacer()
-                if case .preset(let p) = current, p == preset {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.tint)
-                }
-            }
         }
-        .themedRow()
     }
 
     private var customKeysSection: some View {
@@ -443,7 +429,9 @@ private struct SwipeBindingPickerView: View {
                                 .foregroundStyle(.tint)
                         }
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .themedRow()
             }
         } header: {
@@ -496,12 +484,42 @@ private struct SwipeBindingPickerView: View {
         } header: {
             Text("Custom")
         } footer: {
-            Text("Build a one-off sequence of key combos and text just for this swipe.")
+            Text("Build a one-off sequence of keys, text and waits just for this swipe.")
         }
     }
+}
 
-    private func iconName(for preset: SwipeGesturePreset) -> String {
-        switch preset {
+/// One action a swipe can have, wherever swipes are set.
+struct SwipeChoiceRow: View {
+    let title: String
+    let symbol: String
+    let isSelected: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            HStack {
+                Image(systemName: symbol)
+                    .foregroundStyle(.tint)
+                    .frame(width: 24)
+                Text(title)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .themedRow()
+    }
+}
+
+extension SwipeGesturePreset {
+    var symbol: String {
+        switch self {
         case .none: return "nosign"
         case .nextTab: return "arrow.right.square"
         case .previousTab: return "arrow.left.square"
@@ -520,28 +538,11 @@ private struct SwipeBindingPickerView: View {
 
 private struct SwipeCustomSequenceEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.sheetThemeColors) private var sheetThemeColors
 
     let onSave: ([SequenceStep]) -> Void
 
     @State private var sequence: [SequenceStep]
-    @State private var activeSheet: ActiveSheet?
-
-    enum ActiveSheet: Identifiable {
-        case addKeyCombo
-        case editKeyCombo(index: Int, combo: SequenceStep.KeyCombo)
-        case addText
-        case editText(index: Int, text: String)
-
-        var id: String {
-            switch self {
-            case .addKeyCombo: return "addKeyCombo"
-            case .editKeyCombo(let index, _): return "editKeyCombo-\(index)"
-            case .addText: return "addText"
-            case .editText(let index, _): return "editText-\(index)"
-            }
-        }
-    }
+    @State private var sheet: SequenceStepSheet?
 
     init(initialSteps: [SequenceStep], onSave: @escaping ([SequenceStep]) -> Void) {
         self.onSave = onSave
@@ -550,11 +551,10 @@ private struct SwipeCustomSequenceEditor: View {
 
     var body: some View {
         Form {
-            sequenceSection
-            addStepSection
-            previewSection
+            SequenceStepsEditor(steps: $sequence, sheet: $sheet)
         }
         .themedList()
+        .sequenceStepSheet($sheet, steps: $sequence, keyID: nil)
         .navigationTitle("Custom Sequence")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -563,182 +563,7 @@ private struct SwipeCustomSequenceEditor: View {
                     onSave(sequence)
                     dismiss()
                 }
-                .disabled(sequence.isEmpty)
-            }
-        }
-        .sheet(item: $activeSheet) { sheet in
-            switch sheet {
-            case .addKeyCombo:
-                KeyComboPickerSheet(confirmLabel: "Add") { combo in
-                    sequence.append(.keyCombo(combo))
-                }
-                .themedSubSheet(sheetThemeColors)
-            case .editKeyCombo(let index, let combo):
-                KeyComboPickerSheet(initialCombo: combo, confirmLabel: "Done") { newCombo in
-                    guard index < sequence.count else { return }
-                    sequence[index] = .keyCombo(newCombo)
-                }
-                .themedSubSheet(sheetThemeColors)
-            case .addText:
-                TextStepSheet(confirmLabel: "Add") { text in
-                    sequence.append(.text(text))
-                }
-                .themedSubSheet(sheetThemeColors)
-            case .editText(let index, let text):
-                TextStepSheet(initialText: text, confirmLabel: "Done") { newText in
-                    guard index < sequence.count else { return }
-                    sequence[index] = .text(newText)
-                }
-                .themedSubSheet(sheetThemeColors)
-            }
-        }
-    }
-
-    private var sequenceSection: some View {
-        Section {
-            if sequence.isEmpty {
-                Text("No steps yet. Add a key combo or text below.")
-                    .foregroundStyle(.secondary)
-                    .font(.subheadline)
-                    .themedRow()
-            } else {
-                ForEach(Array(sequence.enumerated()), id: \.offset) { index, step in
-                    HStack {
-                        Text("\(index + 1).")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24)
-
-                        Button {
-                            switch step {
-                            case .keyCombo(let combo):
-                                activeSheet = .editKeyCombo(index: index, combo: combo)
-                            case .text(let text):
-                                activeSheet = .editText(index: index, text: text)
-                            }
-                        } label: {
-                            HStack {
-                                stepView(step)
-                                Image(systemName: "pencil")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button {
-                            guard sequence.indices.contains(index) else { return }
-                            sequence.remove(at: index)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .themedRow()
-                }
-                .onMove { from, to in
-                    sequence.move(fromOffsets: from, toOffset: to)
-                }
-            }
-        } header: {
-            Text("Sequence")
-        }
-    }
-
-    private var quickAddKeys: [(label: String, glyph: String, key: SequenceStep.SpecialKey)] {
-        [
-            ("Return", "\u{23CE}", .returnKey),
-            ("Tab", "\u{21E5}", .tab),
-            ("Escape", "\u{238B}", .escape),
-            ("Space", "\u{2423}", .space),
-        ]
-    }
-
-    private var addStepSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                ForEach(quickAddKeys, id: \.key) { item in
-                    Button {
-                        sequence.append(.keyCombo(SequenceStep.KeyCombo(
-                            modifiers: [],
-                            key: .special(item.key)
-                        )))
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(item.glyph)
-                                .font(.system(.body, design: .monospaced))
-                            Text(item.label)
-                                .font(.caption2)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .tertiarySystemGroupedBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-            .themedRow()
-
-            Button {
-                activeSheet = .addKeyCombo
-            } label: {
-                Label("Key Combo\u{2026}", systemImage: "command")
-            }
-            .themedRow()
-
-            Button {
-                activeSheet = .addText
-            } label: {
-                Label("Text\u{2026}", systemImage: "text.cursor")
-            }
-            .themedRow()
-        } header: {
-            Text("Add Step")
-        }
-    }
-
-    private var previewSection: some View {
-        Section {
-            if sequence.isEmpty {
-                Text("Empty sequence")
-                    .foregroundStyle(.secondary)
-                    .font(.subheadline)
-                    .themedRow()
-            } else {
-                Text(sequence.map(\.displayText).joined(separator: " \u{2192} "))
-                    .font(.system(.body, design: .monospaced))
-                    .themedRow()
-            }
-        } header: {
-            Text("Preview")
-        }
-    }
-
-    @ViewBuilder
-    private func stepView(_ step: SequenceStep) -> some View {
-        switch step {
-        case .keyCombo(let combo):
-            HStack(spacing: 2) {
-                ForEach(Array(SequenceStep.KeyModifier.allCases.filter { combo.modifiers.contains($0) }), id: \.self) { mod in
-                    Text(mod.displayGlyph)
-                        .font(.system(.body, design: .monospaced))
-                }
-                Text(combo.key.displayText)
-                    .font(.system(.body, design: .monospaced))
-            }
-        case .text(let string):
-            HStack(spacing: 4) {
-                Text("Text:")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-                Text("\"\(string)\"")
-                    .font(.system(.body, design: .monospaced))
-                    .lineLimit(1)
+                .disabled(sequence.isEmpty || SequenceStepsEditor.problem(in: sequence, keyID: nil) != nil)
             }
         }
     }

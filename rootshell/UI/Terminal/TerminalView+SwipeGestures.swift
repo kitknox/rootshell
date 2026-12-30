@@ -21,7 +21,7 @@ extension Ghostty.TerminalView {
         let binding = SwipeGestureManager.shared.binding(for: direction, area: area)
         switch binding {
         case .preset(let preset):
-            performPreset(preset)
+            performSwipePreset(preset)
         case .sequence(let steps):
             guard !steps.isEmpty else { return }
             triggerHapticFeedback()
@@ -36,7 +36,7 @@ extension Ghostty.TerminalView {
         }
     }
 
-    private func performPreset(_ preset: SwipeGesturePreset) {
+    func performSwipePreset(_ preset: SwipeGesturePreset) {
         if preset == .none { return }
         if preset == .toggleTrackpadCursor {
             triggerHapticFeedback()
