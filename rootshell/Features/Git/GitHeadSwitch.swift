@@ -268,9 +268,12 @@ enum GitHeadSwitch {
             guard let entry = git_reflog_entry_byindex(reflog, index),
                   let raw = git_reflog_entry_message(entry) else { continue }
             let message = String(cString: raw)
-            guard message.hasPrefix("checkout: moving from "),
-                  let range = message.range(of: " to ", options: .backwards) else { continue }
-            return String(message[message.index(message.startIndex, offsetBy: "checkout: moving from ".count)..<range.lowerBound])
+            let prefix = "checkout: moving from "
+            guard message.hasPrefix(prefix) else { continue }
+            // Search after the prefix: its last space can also start " to ".
+            let names = message.dropFirst(prefix.count)
+            guard let separator = names.range(of: " to ") else { continue }
+            return String(names[..<separator.lowerBound])
         }
         return nil
     }
