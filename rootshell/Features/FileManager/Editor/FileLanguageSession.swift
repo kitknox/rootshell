@@ -163,7 +163,7 @@ final class FileLanguageSession {
             state = .starting
             channel.listen { [weak self, weak channel] data in
                 guard let self, let channel, self.transport === channel else { return }
-                guard let data, let packet = try? JSONSerialization.jsonObject(with: data) as? Packet else {
+                guard let data, let packet = try? JSONSerialization.boundedObject(with: data) as? Packet else {
                     fail("Language server disconnected.")
                     return
                 }

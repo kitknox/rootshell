@@ -72,7 +72,7 @@ final class GeminiProvider: AIProvider {
 
         try checkHTTPResponse(httpResponse, data: data, modelID: selectedModelID)
 
-        let geminiResponse = try JSONDecoder().decode(GeminiResponse.self, from: data)
+        let geminiResponse = try JSONDecoder().boundedDecode(GeminiResponse.self, from: data)
         return parseResponse(geminiResponse)
     }
 
@@ -377,7 +377,7 @@ final class GeminiProvider: AIProvider {
 
     private func parseJSONArguments(_ jsonString: String) -> [String: AnyCodableValue] {
         guard let data = jsonString.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let dict = try? JSONSerialization.boundedObject(with: data) as? [String: Any] else {
             return [:]
         }
         return dict.mapValues { AnyCodableValue.from($0) }

@@ -129,7 +129,7 @@ struct MiniMaxToolCallParser {
 
             // Try to parse as JSON value (for arrays, objects, booleans, numbers)
             if let data = paramValue.data(using: .utf8),
-               let jsonValue = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) {
+               let jsonValue = try? JSONSerialization.boundedObject(with: data, options: .fragmentsAllowed) {
                 params[paramName] = jsonValue
             } else {
                 // Treat as string

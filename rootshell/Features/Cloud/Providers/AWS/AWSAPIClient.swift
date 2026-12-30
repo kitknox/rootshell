@@ -502,7 +502,7 @@ actor AWSAPIClient: CloudProviderAPIClient, VMCapableProvider, KubernetesCapable
         // Check for HTTP errors, but try to extract AWS error message first
         if httpResponse.statusCode < 200 || httpResponse.statusCode >= 300 {
             // Try to parse AWS error format: {"__type": "...", "message": "..."}
-            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let errorJson = try? JSONSerialization.boundedObject(with: data) as? [String: Any] {
                 let awsType = errorJson["__type"] as? String ?? "Unknown"
                 let awsMessage = errorJson["message"] as? String ?? errorJson["Message"] as? String ?? responseBody
                 Self.logger.error("AWS Error: \(awsType) - \(awsMessage)")
@@ -546,7 +546,7 @@ actor AWSAPIClient: CloudProviderAPIClient, VMCapableProvider, KubernetesCapable
 
         // Parse response to check for success and get RequestId
         // Response format: {"RequestId": "...", "Success": true}
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any] {
             if let success = json["Success"] as? Bool, !success {
                 // Extract error message if available
                 _ = json["Message"] as? String ?? "API returned Success: false"

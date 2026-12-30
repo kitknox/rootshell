@@ -43,7 +43,7 @@ extension HerdrController {
                     let uid = lines[start + 2]
                     let json = lines.dropFirst(start + 3).joined(separator: "\n")
                     guard let begin = json.firstIndex(of: "{"), let end = json.lastIndex(of: "}"), begin <= end,
-                          let value = try JSONSerialization.jsonObject(with: Data(json[begin...end].utf8)) as? [String: Any],
+                          let value = try JSONSerialization.boundedObject(with: Data(json[begin...end].utf8)) as? [String: Any],
                           let server = value["server"] as? [String: Any], server["running"] as? Bool == true,
                           let socket = server["socket"] as? String,
                           !uid.isEmpty, uid.allSatisfy({ $0.isASCII && $0.isNumber }),

@@ -120,7 +120,7 @@ nonisolated struct RexTerminalStreamParser {
     }
 
     private static func message(_ json: Data) -> RexStreamMessage {
-        guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+        guard let object = try? JSONSerialization.boundedObject(with: json) as? [String: Any],
               let type = object["type"] as? String else { return .unknown("") }
         func int(_ key: String) -> Int { (object[key] as? NSNumber)?.intValue ?? 0 }
         switch type {

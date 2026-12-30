@@ -120,7 +120,7 @@ nonisolated struct BrowserSearch: Equatable {
     /// Providers use different wire formats. Keep navigation hints separate
     /// from phrases, including search phrases that happen to contain a URL.
     private func matches(from data: Data) -> [(text: String, navigation: Bool?)] {
-        guard let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        guard let json = try? JSONSerialization.boundedObject(with: data) else { return [] }
         if provider == .duckDuckGo, let entries = json as? [[String: Any]] {
             return entries.compactMap { entry in
                 guard let phrase = entry["phrase"] as? String else { return nil }

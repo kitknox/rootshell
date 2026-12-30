@@ -15,7 +15,7 @@ nonisolated enum KVMDJSON {
     }
 
     static func object(from data: Data) -> [String: Any]? {
-        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        (try? JSONSerialization.boundedObject(with: data)) as? [String: Any]
     }
 
     /// Nested dictionaries merge key by key; any other value replaces.

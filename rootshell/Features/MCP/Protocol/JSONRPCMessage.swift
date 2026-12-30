@@ -295,6 +295,7 @@ enum JSONRPCMessage: Sendable {
 
     /// Parse a JSON-RPC message from data
     static func parse(from data: Data) throws -> JSONRPCMessage {
+        let data = try BoundedJSON.checked(data)
         let decoder = JSONDecoder()
 
         // Try to decode as a generic structure first to determine type

@@ -394,7 +394,7 @@ nonisolated struct RexKeymapResult: Sendable {
 
     /// Read by hand: a binding's arguments are any JSON object, kept as written.
     init(raw: Data) {
-        let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        let object = (try? JSONSerialization.boundedObject(with: raw)) as? [String: Any]
         let config = object?["config"] as? [String: Any]
         usesRootplexConfig = (config?["path"] as? String)?.hasSuffix("/rootplex/init.lua") == true
         let actions = object?["actions"] as? [[String: Any]] ?? []
@@ -426,8 +426,8 @@ nonisolated struct RexRunAction: Encodable, Sendable {
     /// The request with a binding's arguments, which no fixed type describes.
     func payload(args: Data?) throws -> Data {
         let data = try Rex.encoder.encode(self)
-        guard let args, var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return data }
-        object["args"] = try JSONSerialization.jsonObject(with: args)
+        guard let args, var object = try JSONSerialization.boundedObject(with: data) as? [String: Any] else { return data }
+        object["args"] = try JSONSerialization.boundedObject(with: args)
         return try JSONSerialization.data(withJSONObject: object)
     }
 }
@@ -439,7 +439,7 @@ nonisolated struct RexRunActionResult: Sendable {
     let raw: Data
 
     func queued(sessionID: String?, blockID: String? = nil) -> [RexPerformRequest] {
-        guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+        guard let object = try? JSONSerialization.boundedObject(with: raw) as? [String: Any],
               let items = object["client_actions"] as? [[String: Any]] else { return [] }
         return items.enumerated().compactMap { index, item in
             guard let action = item["action"] as? String else { return nil }

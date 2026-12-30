@@ -30,8 +30,8 @@ nonisolated enum ChatGPTIDToken {
               let headerData = ChatGPTOAuth.base64URLDecode(parts[0]),
               let payloadData = ChatGPTOAuth.base64URLDecode(parts[1]),
               let signature = ChatGPTOAuth.base64URLDecode(parts[2]),
-              let header = try? JSONSerialization.jsonObject(with: headerData) as? [String: Any],
-              let payload = try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any] else {
+              let header = try? JSONSerialization.boundedObject(with: headerData) as? [String: Any],
+              let payload = try? JSONSerialization.boundedObject(with: payloadData) as? [String: Any] else {
             throw ChatGPTAuthError.invalidIDToken("malformed token")
         }
 
@@ -92,7 +92,7 @@ nonisolated enum ChatGPTIDToken {
         request.timeoutInterval = 15
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let keys = json["keys"] as? [[String: Any]] else {
             throw ChatGPTAuthError.discoveryFailed
         }

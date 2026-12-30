@@ -148,7 +148,7 @@ enum BedrockEventStreamParser {
         }
 
         // Chunk payload: { "bytes": "<base64-of-anthropic-event-json>" }
-        guard let chunkJSON = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+        guard let chunkJSON = try? JSONSerialization.boundedObject(with: payload) as? [String: Any],
               let base64 = chunkJSON["bytes"] as? String,
               let anthropicJSON = Data(base64Encoded: base64) else {
             return .skip
@@ -208,7 +208,7 @@ enum BedrockEventStreamParser {
     }
 
     private nonisolated static func decodedMessage(_ payload: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+        guard let json = try? JSONSerialization.boundedObject(with: payload) as? [String: Any] else {
             return nil
         }
         return (json["message"] as? String) ?? (json["Message"] as? String)

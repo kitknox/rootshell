@@ -273,7 +273,7 @@ nonisolated enum ChatGPTOAuth {
             throw ChatGPTAuthError.tokenEndpoint(status: status, code: error.code, message: error.message)
         }
 
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let accessToken = json["access_token"] as? String, !accessToken.isEmpty,
               let refreshToken = json["refresh_token"] as? String, !refreshToken.isEmpty,
               let expiresIn = (json["expires_in"] as? NSNumber)?.doubleValue else {
@@ -296,7 +296,7 @@ nonisolated enum ChatGPTOAuth {
     /// Reads `{error, error_description}` or `{error: {code, message}}`.
     static func parseTokenEndpointError(_ body: String) -> (code: String?, message: String) {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let json = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8)) as? [String: Any] else {
+        guard let json = try? JSONSerialization.boundedObject(with: Data(trimmed.utf8)) as? [String: Any] else {
             return (nil, trimmed)
         }
         if let nested = json["error"] as? [String: Any] {
@@ -350,7 +350,7 @@ nonisolated enum ChatGPTOAuth {
         request.timeoutInterval = requestTimeout
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let issuer = json["issuer"] as? String,
               let jwks = (json["jwks_uri"] as? String).flatMap(URL.init(string:)),
               let revocation = (json["revocation_endpoint"] as? String).flatMap(URL.init(string:)) else {

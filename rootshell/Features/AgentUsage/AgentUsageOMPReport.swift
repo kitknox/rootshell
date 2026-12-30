@@ -42,7 +42,7 @@ nonisolated enum AgentUsageOMPReport {
     /// yields several: one per (provider, account).
     static func parse(_ json: String, now: Date = Date()) -> Outcome {
         guard let data = json.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let reports = root["reports"] as? [[String: Any]]
         else { return .malformed }
 

@@ -102,7 +102,7 @@ final class AnthropicProvider: AIProvider {
 
         try checkHTTPResponse(httpResponse, data: data, modelID: selectedModelID)
 
-        let anthropicResponse = try JSONDecoder().decode(AnthropicResponse.self, from: data)
+        let anthropicResponse = try JSONDecoder().boundedDecode(AnthropicResponse.self, from: data)
         return AnthropicMessageHelpers.parseResponse(anthropicResponse)
     }
 

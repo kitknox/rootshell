@@ -337,7 +337,7 @@ final class GeminiLiveConnection {
     /// Extract top-level JSON keys for logging (e.g. "serverContent,usageMetadata").
     private nonisolated static func extractTopLevelKeys(_ json: String) -> String {
         guard let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let obj = try? JSONSerialization.boundedObject(with: data) as? [String: Any] else {
             return "?"
         }
         return obj.keys.sorted().joined(separator: ", ")
@@ -345,7 +345,7 @@ final class GeminiLiveConnection {
 
     private nonisolated static func isIgnorableEnvelope(_ json: String) -> Bool {
         guard let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let obj = try? JSONSerialization.boundedObject(with: data) as? [String: Any] else {
             return false
         }
 

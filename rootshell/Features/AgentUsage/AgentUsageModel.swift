@@ -477,7 +477,7 @@ nonisolated enum ClaudeUsageResponse {
     /// unknown kinds by design; nil only when NOTHING parsed, so a shape
     /// drift reads as a failed fetch rather than "0% used".
     static func parse(_ data: Data) -> [AgentUsageWindow]? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any] else {
             return nil
         }
 
@@ -557,7 +557,7 @@ nonisolated enum CodexUsageResponse {
         var credits: Double?
         var plan: String?
 
-        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any] {
             // Two body shapes are in the wild: the dashboard's `rate_limit`
             // with `primary_window`/`secondary_window`, and the CLI-styled
             // `rate_limits` with `primary`/`secondary`.
@@ -699,7 +699,7 @@ nonisolated enum CopilotUsageResponse {
     /// or lanes whose fields did not parse yield nil instead — presenting
     /// an unrecognized shape as "Unlimited" would hide real limits.
     static func parse(_ data: Data) -> Parsed? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let snapshots = root["quota_snapshots"] as? [String: Any] else {
             return nil
         }

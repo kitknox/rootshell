@@ -126,7 +126,7 @@ nonisolated enum RexInbound {
     case unknown
 
     static func parse(_ data: Data) throws -> RexInbound {
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let object = try JSONSerialization.boundedObject(with: data, maxDepth: BoundedJSON.layoutMaxDepth) as? [String: Any],
               let type = object["type"] as? String else {
             throw RexError.malformed("message without a type")
         }
@@ -254,7 +254,7 @@ nonisolated struct RexPerformRequest: Sendable {
 
     /// One argument, when it is there and of the type asked for.
     func argument<T>(_ name: String, as type: T.Type = T.self) -> T? {
-        guard let args, let object = try? JSONSerialization.jsonObject(with: args) as? [String: Any] else { return nil }
+        guard let args, let object = try? JSONSerialization.boundedObject(with: args) as? [String: Any] else { return nil }
         return object[name] as? T
     }
 }

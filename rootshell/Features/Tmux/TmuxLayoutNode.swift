@@ -556,7 +556,7 @@ nonisolated struct TmuxWindowLayout: Equatable, Sendable {
         guard value.first == "{" else { return TmuxLayoutNode.parseServerLayout(value).map(Self.init) }
         let bytes = Data(value.utf8)
         guard bytes.count <= 262_144,
-              let top = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let top = try? JSONSerialization.boundedObject(with: bytes, maxDepth: BoundedJSON.layoutMaxDepth) as? [String: Any],
               top["V"] as? Int == 2, let root = top["L"] as? [String: Any],
               let box = JSONLayoutParser.box(root) else { return nil }
         var parser = JSONLayoutParser()

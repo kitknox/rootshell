@@ -333,7 +333,7 @@ nonisolated struct CaptureJSONNode: Identifiable, Sendable {
 
     nonisolated static func parse(_ data: Data, format: Format = .json) -> CaptureJSONNode? {
         let parsed: Any? = switch format {
-        case .json: try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        case .json: try? JSONSerialization.boundedObject(with: data, options: [.fragmentsAllowed])
         case .plist: try? PropertyListSerialization.propertyList(from: data, format: nil)
         }
         guard let object = parsed, fitsBudget(object, inputSize: data.count) else { return nil }
@@ -341,7 +341,7 @@ nonisolated struct CaptureJSONNode: Identifiable, Sendable {
         return build(object, key: nil, counter: &counter)
     }
 
-    private static let maxDepth = 512
+    private static let maxDepth = 128
 
     /// Binary plists can reference one container many times, so a tiny body can expand
     /// exponentially. Without sharing, every node costs at least one input byte.

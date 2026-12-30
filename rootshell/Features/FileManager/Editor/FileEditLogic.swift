@@ -1339,7 +1339,7 @@ nonisolated enum FileEditJSONFormatter {
         let data = Data(text.utf8)
         let object: Any
         do {
-            object = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            object = try JSONSerialization.boundedObject(with: data, options: [.fragmentsAllowed])
         } catch {
             throw FormatError.invalidJSON(error.localizedDescription)
         }

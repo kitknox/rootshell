@@ -97,7 +97,7 @@ struct TrzszServerInfo: Codable, Sendable {
             throw TrzszError.invalidServerInfo(reason: "Invalid UTF-8 data")
         }
 
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let object = try JSONSerialization.boundedObject(with: data) as? [String: Any] else {
             throw TrzszError.invalidServerInfo(reason: "Expected JSON object")
         }
 

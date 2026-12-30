@@ -145,7 +145,7 @@ nonisolated enum EmbeddedLanguageServer {
                         if message["method"] as? String == "exit" { return }
                         let input = try JSONSerialization.data(withJSONObject: message)
                         let response = try await context.exchange(input)
-                        guard let packets = try JSONSerialization.jsonObject(with: response) as? [[String: Any]] else {
+                        guard let packets = try JSONSerialization.boundedObject(with: response) as? [[String: Any]] else {
                             throw ToolError("Invalid editor packet")
                         }
                         for packet in packets.map(withoutRemoteSchemaWarnings) {

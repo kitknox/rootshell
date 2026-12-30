@@ -193,7 +193,7 @@ nonisolated struct AppleFIDO2SignatureResult: Sendable {
               auth[32] & 0x01 != 0, auth[32] & 0x40 == 0,
               (auth[32] & 0x80 != 0) == (auth.count > 37),
               !requireVerification || auth[32] & 0x04 != 0,
-              let json = try? JSONSerialization.jsonObject(with: clientDataJSON) as? [String: Any],
+              let json = try? JSONSerialization.boundedObject(with: clientDataJSON) as? [String: Any],
               json["type"] as? String == "webauthn.get",
               json["challenge"] as? String == expectedChallenge,
               let origin = json["origin"] as? String, origin == "https://\(rp)",

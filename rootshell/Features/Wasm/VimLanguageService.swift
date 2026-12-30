@@ -92,7 +92,7 @@ nonisolated final class VimLanguageService: Sendable {
             defer { packets.removeAll(keepingCapacity: true) }
             return packets
         }
-        return ["messages": try queue.map { try JSONSerialization.jsonObject(with: $0) }]
+        return ["messages": try queue.map { try JSONSerialization.boundedObject(with: $0) }]
     }
 
     static func command() -> Int32 {
@@ -106,7 +106,7 @@ nonisolated final class VimLanguageService: Sendable {
                 request.append(contentsOf: buf.prefix(n))
             }
             guard request.count <= LSPFrames.limit,
-                  let object = try JSONSerialization.jsonObject(with: request) as? [String: Any] else {
+                  let object = try JSONSerialization.boundedObject(with: request) as? [String: Any] else {
                 throw ToolError("Invalid editor request")
             }
             let result = try JSONSerialization.data(withJSONObject: exchange(object))

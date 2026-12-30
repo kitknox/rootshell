@@ -166,7 +166,7 @@ final class AnthropicSSEParser: @unchecked Sendable {
         }
 
         do {
-            let json = try JSONSerialization.jsonObject(with: jsonData) as? [String: Any]
+            let json = try JSONSerialization.boundedObject(with: jsonData) as? [String: Any]
             guard let eventType = json?["type"] as? String else {
                 Self.logger.error("Missing 'type' field in SSE event")
                 return nil
@@ -208,7 +208,7 @@ final class AnthropicSSEParser: @unchecked Sendable {
     private nonisolated func parseErrorEvent(data: String) -> AnthropicSSEEvent {
         // Try to parse as JSON error
         if let jsonData = data.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+           let json = try? JSONSerialization.boundedObject(with: jsonData) as? [String: Any],
            let errorObj = json["error"] as? [String: Any],
            let message = errorObj["message"] as? String {
             return .error(message)

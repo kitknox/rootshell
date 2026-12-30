@@ -127,7 +127,7 @@ nonisolated enum RexDiscoveryParser {
             let tag = RexDiscoveryCommand.tag(kind, nonce)
             guard let start = output.range(of: "::REX_HOSTS_\(tag)::"),
                   let end = output.range(of: "::REX_HOSTS_END_\(tag)::", range: start.upperBound..<output.endIndex),
-                  let json = try? JSONSerialization.jsonObject(with: Data(output[start.upperBound..<end.lowerBound].utf8)),
+                  let json = try? JSONSerialization.boundedObject(with: Data(output[start.upperBound..<end.lowerBound].utf8)),
                   let entries = (json as? [String: Any])?["hosts"] as? [Any] ?? json as? [Any] else { continue }
             for case let row as [String: Any] in entries {
                 // Rex adds home and origin metadata around each host.

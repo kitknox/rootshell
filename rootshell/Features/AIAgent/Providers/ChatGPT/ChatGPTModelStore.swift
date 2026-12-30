@@ -176,7 +176,7 @@ final class ChatGPTModelStore {
                 Self.logger.warning("ChatGPT model discovery returned HTTP \(status)")
                 return nil
             }
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            guard let json = try JSONSerialization.boundedObject(with: data) as? [String: Any] else { return nil }
 
             return Self.normalize(json["models"] as? [[String: Any]] ?? [])
         } catch {

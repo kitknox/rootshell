@@ -298,7 +298,7 @@ final class ConsoleClient {
     /// Parse potential JSON error message from LISH
     /// Returns the error reason if this is an error message, nil otherwise
     private func parseErrorMessage(_ data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let type = json["type"] as? String,
               type == "error",
               let reason = json["reason"] as? String else {

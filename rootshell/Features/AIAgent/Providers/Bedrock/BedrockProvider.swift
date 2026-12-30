@@ -93,7 +93,7 @@ final class BedrockProvider: AIProvider {
 
         try Self.checkHTTPResponse(httpResponse, data: data, modelID: selectedModelID)
 
-        let anthropicResponse = try JSONDecoder().decode(AnthropicResponse.self, from: data)
+        let anthropicResponse = try JSONDecoder().boundedDecode(AnthropicResponse.self, from: data)
         return AnthropicMessageHelpers.parseResponse(anthropicResponse)
     }
 
@@ -333,7 +333,7 @@ final class BedrockProvider: AIProvider {
     /// direct provider produces so the chat UI surfaces consistent guidance.
     private nonisolated static func checkHTTPResponse(_ response: HTTPURLResponse, data: Data, modelID: String) throws {
         guard response.statusCode < 400 else {
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any] {
                 let typeRaw = (json["__type"] as? String) ?? (json["code"] as? String) ?? ""
                 let exceptionType = typeRaw.split(separator: "#").last.map(String.init) ?? typeRaw
                 let message = (json["message"] as? String) ?? (json["Message"] as? String) ?? "Bedrock error"

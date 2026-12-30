@@ -41,7 +41,7 @@ nonisolated struct ClaudeCredentials: Equatable, Sendable {
 
     static func parse(json: String) -> ClaudeCredentials? {
         guard let data = json.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let oauth = root["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String,
               !token.isEmpty
@@ -73,7 +73,7 @@ nonisolated struct CodexCredentials: Equatable, Sendable {
 
     static func parse(json: String) -> CodexCredentials? {
         guard let data = json.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
               let tokens = root["tokens"] as? [String: Any],
               let token = tokens["access_token"] as? String,
               !token.isEmpty
@@ -195,7 +195,7 @@ nonisolated struct CopilotCredentials: Equatable, Sendable {
     /// the usage endpoint lives on api.github.com.
     private static func structuredCandidates(json: String) -> [CopilotCredentials] {
         guard let data = json.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+              let root = try? JSONSerialization.boundedObject(with: data) as? [String: Any]
         else { return [] }
         var candidates: [CopilotCredentials] = []
         let keys = root.keys.sorted { ($0.count, $0) < ($1.count, $1) }
@@ -246,7 +246,7 @@ nonisolated enum AgentUsageJWT {
             .replacingOccurrences(of: "_", with: "/")
         while base64.count % 4 != 0 { base64 += "=" }
         guard let data = Data(base64Encoded: base64),
-              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+              let claims = try? JSONSerialization.boundedObject(with: data) as? [String: Any]
         else { return nil }
         return claims
     }

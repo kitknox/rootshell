@@ -236,7 +236,7 @@ struct AIToolCall: Identifiable, Sendable {
     /// Parse arguments as a dictionary
     nonisolated func parseArguments() -> [String: Any]? {
         guard let data = arguments.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return try? JSONSerialization.boundedObject(with: data) as? [String: Any]
     }
 
     /// Get a specific argument value

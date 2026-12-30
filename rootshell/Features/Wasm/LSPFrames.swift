@@ -23,7 +23,7 @@ nonisolated struct LSPFrames {
                   (1...Self.limit).contains(length) else { throw ToolError("Invalid LSP header") }
             let end = separator.upperBound + length
             guard end <= pending.endIndex else { break }
-            guard let object = try JSONSerialization.jsonObject(with: pending[separator.upperBound..<end]) as? [String: Any]
+            guard let object = try JSONSerialization.boundedObject(with: pending[separator.upperBound..<end]) as? [String: Any]
                 else { throw ToolError("Invalid LSP packet") }
             packets.append(object)
             pending.removeSubrange(..<end)

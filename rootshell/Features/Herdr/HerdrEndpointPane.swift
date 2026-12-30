@@ -246,7 +246,7 @@ final class HerdrEndpointPane {
                   self.selection?.cursor == selection.cursor else { return }
             do {
                 let bytes = try result.get()
-                guard let response = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                guard let response = try JSONSerialization.boundedObject(with: bytes) as? [String: Any],
                       let value = response["result"] as? [String: Any], let text = value["text"] as? String else {
                     throw HerdrEndpointWire.Failure.invalid("invalid selection response")
                 }

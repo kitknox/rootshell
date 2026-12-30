@@ -152,7 +152,7 @@ enum AnthropicMessageHelpers {
     /// Decoded with JSONDecoder because JSONSerialization turns `true` into 1, and a changed
     /// tool input invalidates the thinking replayed after it.
     nonisolated static func parseJSONArguments(_ jsonString: String) -> [String: AnyCodableValue] {
-        (try? JSONDecoder().decode([String: AnyCodableValue].self, from: Data(jsonString.utf8))) ?? [:]
+        (try? JSONDecoder().boundedDecode([String: AnyCodableValue].self, from: Data(jsonString.utf8))) ?? [:]
     }
 
     // MARK: - Tool Conversion

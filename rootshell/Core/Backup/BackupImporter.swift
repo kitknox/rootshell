@@ -356,47 +356,20 @@ enum BackupImporter {
 
     @MainActor
     static func restoreKeybindOverrides(_ data: Data) -> RestoreSummary.CategoryResult {
-        let existingData = UserDefaults.standard.data(forKey: "keybindOverrides")
-
-        if let existingData, !existingData.isEmpty {
-            // Merge using raw JSON arrays to preserve the full Keybind schema.
-            // We only inspect the "action" field for dedup, and keep all other fields intact.
-            do {
-                let existingArray = try JSONSerialization.jsonObject(with: existingData) as? [[String: Any]] ?? []
-                let backupArray = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
-
-                let existingActions = Set(existingArray.compactMap { $0["action"] as? String })
-                var merged = existingArray
-
-                var added = 0
-                for entry in backupArray {
-                    guard let action = entry["action"] as? String else { continue }
-                    if !existingActions.contains(action) {
-                        merged.append(entry)
-                        added += 1
-                    }
-                }
-
-                if added > 0 {
-                    let mergedData = try JSONSerialization.data(withJSONObject: merged)
-                    UserDefaults.standard.set(mergedData, forKey: "keybindOverrides")
-                    KeybindManager.shared.reloadOverrides()
-                }
-
-                return RestoreSummary.CategoryResult(
-                    restored: added,
-                    skipped: backupArray.count - added,
-                    errors: []
-                )
-            } catch {
-                logger.warning("Failed to merge keybind overrides: \(error.localizedDescription)")
+        do {
+            let merge = try KeybindOverrideMerge.merge(
+                existing: UserDefaults.standard.data(forKey: "keybindOverrides"), backup: data
+            ) { _ = try JSONDecoder().decode([Keybind].self, from: $0) }
+            if let merged = merge.data {
+                // Through the store: its cache is what the reload reads.
+                SettingsStore.shared.applyBatch([Settings.Keybinds.overrides.name: .data(merged)], origin: .restore)
             }
+            return RestoreSummary.CategoryResult(restored: merge.restored, skipped: merge.skipped, errors: [])
+        } catch {
+            logger.warning("Failed to restore keybind overrides: \(error.localizedDescription)")
+            return RestoreSummary.CategoryResult(
+                restored: 0, skipped: 0, errors: ["Keyboard shortcuts: \(error.localizedDescription)"])
         }
-
-        // No existing data or merge failed — set directly
-        UserDefaults.standard.set(data, forKey: "keybindOverrides")
-        KeybindManager.shared.reloadOverrides()
-        return RestoreSummary.CategoryResult(restored: 1, skipped: 0, errors: [])
     }
 
     // MARK: - Imported Keybind Config

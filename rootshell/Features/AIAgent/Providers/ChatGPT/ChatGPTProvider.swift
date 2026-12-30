@@ -488,7 +488,7 @@ final class ChatGPTProvider: AIProvider {
         _ description: String
     ) -> (code: String?, message: String?, param: String?, detail: String?) {
         guard let braceIndex = description.firstIndex(of: "{"),
-              let json = try? JSONSerialization.jsonObject(
+              let json = try? JSONSerialization.boundedObject(
                 with: Data(String(description[braceIndex...]).utf8)
               ) as? [String: Any] else {
             return (nil, nil, nil, nil)

@@ -78,7 +78,7 @@ nonisolated enum OpenPubkeyJOSE {
         guard let payload = base64URLDecode(payloadB64) else {
             throw JOSEError.malformedPayload("payload is not valid base64url")
         }
-        guard let object = try? JSONSerialization.jsonObject(with: payload),
+        guard let object = try? JSONSerialization.boundedObject(with: payload),
               let claims = object as? [String: Any] else {
             throw JOSEError.malformedPayload("payload is not a JSON object")
         }

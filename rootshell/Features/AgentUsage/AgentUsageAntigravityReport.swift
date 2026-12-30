@@ -18,7 +18,7 @@ nonisolated enum AgentUsageAntigravityReport {
         // Anything agy prints around the JSON (an update notice) is skipped.
         guard let start = payload.firstIndex(of: "{"),
               let end = payload.lastIndex(of: "}"), start < end,
-              let root = (try? JSONSerialization.jsonObject(
+              let root = (try? JSONSerialization.boundedObject(
                   with: Data(payload[start...end].utf8))) as? [String: Any],
               root["status"] as? String == "SUCCESS"
         else { return nil }

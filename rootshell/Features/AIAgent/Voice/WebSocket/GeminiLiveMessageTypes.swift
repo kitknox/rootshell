@@ -235,7 +235,7 @@ enum GeminiLiveMessageParser {
     /// Parse a raw WebSocket text message into one or more typed server messages.
     static func parse(_ text: String) -> [GeminiLiveServerMessage] {
         guard let data = text.data(using: .utf8) else { return [] }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        guard let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any] else { return [] }
 
         var messages: [GeminiLiveServerMessage] = []
 

@@ -17,6 +17,21 @@ public struct PushAPIError: Error, Equatable {
     }
 }
 
+// Not JSONSerialization, which overflows the stack on deeply nested objects.
+struct ErrorBody: Decodable {
+    let error: String?
+    let message: String?
+
+    private enum CodingKeys: String, CodingKey { case error, message }
+
+    /// One field of an unexpected type doesn't lose the other.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        error = try? container.decode(String.self, forKey: .error)
+        message = try? container.decode(String.self, forKey: .message)
+    }
+}
+
 public struct PushAPIClient: Sendable {
     public let server: URL
     let session: URLSession
@@ -61,10 +76,10 @@ public struct PushAPIClient: Sendable {
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
-            let err = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let err = try? JSONDecoder().decode(ErrorBody.self, from: data)
             throw PushAPIError(status: http.statusCode,
-                               code: err?["error"] as? String ?? "http_\(http.statusCode)",
-                               message: err?["message"] as? String)
+                               code: err?.error ?? "http_\(http.statusCode)",
+                               message: err?.message)
         }
         return try JSONDecoder().decode(T.self, from: data)
     }

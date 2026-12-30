@@ -193,7 +193,7 @@ nonisolated final class RexWebSocket: RexSocket, @unchecked Sendable {
             while leftover.count < wanted, let chunk = try? await pipe.read(maxBytes: wanted - leftover.count) {
                 leftover.append(chunk)
             }
-            let message = (try? JSONSerialization.jsonObject(with: leftover) as? [String: Any])?["error"] as? String
+            let message = (try? JSONSerialization.boundedObject(with: leftover) as? [String: Any])?["error"] as? String
             await pipe.close()
             throw RexError.refused(status: status, message: message ?? "The server answered \(status)")
         }

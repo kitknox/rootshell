@@ -270,7 +270,7 @@ final class HerdrEndpointChannel {
                     if kind.hasPrefix("shell.snapshot.") { throw Wire.Failure.invalid("unsupported snapshot codec") }
                     return
                 }
-                guard let value = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                guard let value = try JSONSerialization.boundedObject(with: Data(text.utf8)) as? [String: Any] else {
                     throw Wire.Failure.invalid("invalid endpoint JSON")
                 }
                 if kind == "endpoint.welcome.v1" {
@@ -330,7 +330,7 @@ final class HerdrEndpointChannel {
                 }
                 response.append(bytes)
                 if final {
-                    if let value = try JSONSerialization.jsonObject(with: response) as? [String: Any],
+                    if let value = try JSONSerialization.boundedObject(with: response) as? [String: Any],
                        let error = value["error"] as? [String: Any] {
                         finish(.failure(HerdrChannelError.remote(code: error["code"] as? String ?? "command_failed", message: error["message"] as? String ?? "command failed")))
                     } else { finish(.success(response)) }

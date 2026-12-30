@@ -101,7 +101,7 @@ final class GeminiSSEParser: @unchecked Sendable {
         }
 
         do {
-            let response = try JSONDecoder().decode(GeminiStreamChunk.self, from: jsonData)
+            let response = try JSONDecoder().boundedDecode(GeminiStreamChunk.self, from: jsonData)
             return extractEvents(from: response)
         } catch {
             if streamCompleted {

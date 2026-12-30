@@ -181,7 +181,7 @@ nonisolated enum MuxScript {
     static func json(_ text: String) -> Any? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data)
+        return try? JSONSerialization.boundedObject(with: data)
     }
 }
 

@@ -78,7 +78,7 @@ extension HerdrController {
                 result = try await channel.request(method, params, as: R.self)
             } else if let endpoint, endpointActive, endpoint.boot != nil, endpoint.methods.contains(method) {
                 let data = try JSONEncoder().encode(params)
-                let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+                let object = try JSONSerialization.boundedObject(with: data) as? [String: Any] ?? [:]
                 let response = try await endpoint.request(method, object)
                 result = try HerdrControl.decoder.decode(HerdrControl.Response<R>.self, from: response).result
             } else if let legacyArgs {

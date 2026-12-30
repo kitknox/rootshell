@@ -174,7 +174,7 @@ nonisolated enum HerdrCoreWire {
         let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .whitespaces)
         if text == missingMarker { return .missing }
         guard text.hasPrefix("{"),
-              let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let object = try? JSONSerialization.boundedObject(with: line) as? [String: Any],
               let id = object["id"] as? Int, id == helloID else {
             return .banner(String(text.prefix(200)))
         }

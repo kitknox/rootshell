@@ -415,7 +415,7 @@ final class KubernetesNodeSession: TerminalSession {
             // Success: {"status":"Success"}
             // Failure: {"status":"Failure","message":"command terminated with exit code N",...}
             if let data = errorMessage.data(using: .utf8),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let json = try? JSONSerialization.boundedObject(with: data) as? [String: Any],
                let status = json["status"] as? String {
                 // Any exit status (Success or Failure) means the shell exited normally
                 Self.logger.info("Shell exited with status: \(status)")

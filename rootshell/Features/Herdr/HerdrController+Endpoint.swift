@@ -30,7 +30,7 @@ extension HerdrController {
                         try Task.checkCancellation()
                         if let start = output.firstIndex(of: UInt8(ascii: "{")),
                            let end = output.lastIndex(of: UInt8(ascii: "}")), start <= end,
-                           let status = try JSONSerialization.jsonObject(with: Data(output[start...end])) as? [String: Any],
+                           let status = try JSONSerialization.boundedObject(with: Data(output[start...end])) as? [String: Any],
                            let server = status["server"] as? [String: Any], server["running"] as? Bool == true {
                             let capabilities = server["capabilities"] as? [String: Any]
                             if capabilities?["endpoint_protocol_generation"] as? Int != 1 {
