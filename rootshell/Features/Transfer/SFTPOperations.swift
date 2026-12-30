@@ -24,11 +24,11 @@ nonisolated extension Sequence {
     }
 }
 
-nonisolated extension Int64 {
-    /// Adds two non-negative byte counts, pinning at Int64.max.
-    func addingSaturating(_ other: Int64) -> Int64 {
+nonisolated extension FixedWidthInteger {
+    /// Adds two peer-reported counts, pinning at the type's bounds instead of trapping.
+    func addingSaturating(_ other: Self) -> Self {
         let (sum, overflow) = self.addingReportingOverflow(other)
-        return overflow ? .max : sum
+        return overflow ? (other < 0 ? .min : .max) : sum
     }
 }
 

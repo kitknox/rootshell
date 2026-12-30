@@ -415,7 +415,7 @@ final class AIAgentSession {
 
             // Track token usage
             if let usage = result.usage {
-                totalTokensUsed += usage.totalTokens
+                totalTokensUsed = totalTokensUsed.addingSaturating(usage.totalTokens)
                 lastPromptTokens = usage.promptTokens
             }
 

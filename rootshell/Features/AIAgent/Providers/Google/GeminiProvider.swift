@@ -466,7 +466,7 @@ final class GeminiProvider: AIProvider {
                     AIUsageStats(
                         promptTokens: usage.inputTokens,
                         completionTokens: usage.outputTokens,
-                        totalTokens: usage.totalTokenCount ?? (usage.inputTokens + usage.outputTokens)
+                        totalTokens: usage.totalTokenCount ?? usage.inputTokens.addingSaturating(usage.outputTokens)
                     )
                 }
                 continuation.yield(.responseComplete(usage: usageStats, finishReason: finishReason))
@@ -517,7 +517,7 @@ final class GeminiProvider: AIProvider {
             AIUsageStats(
                 promptTokens: u.inputTokens,
                 completionTokens: u.outputTokens,
-                totalTokens: u.totalTokenCount ?? (u.inputTokens + u.outputTokens)
+                totalTokens: u.totalTokenCount ?? u.inputTokens.addingSaturating(u.outputTokens)
             )
         }
 

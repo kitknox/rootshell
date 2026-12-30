@@ -369,7 +369,7 @@ nonisolated struct AnthropicUsage: Decodable, Sendable {
     let cache_read_input_tokens: Int?
 
     var totalTokens: Int {
-        input_tokens + output_tokens
+        input_tokens.addingSaturating(output_tokens)
     }
 }
 

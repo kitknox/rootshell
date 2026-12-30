@@ -257,10 +257,10 @@ enum AnthropicMessageHelpers {
     nonisolated static func mergeUsage(_ existing: AnthropicUsage?, _ new: AnthropicUsage) -> AnthropicUsage {
         guard let existing = existing else { return new }
         return AnthropicUsage(
-            input_tokens: existing.input_tokens + new.input_tokens,
-            output_tokens: existing.output_tokens + new.output_tokens,
-            cache_creation_input_tokens: (existing.cache_creation_input_tokens ?? 0) + (new.cache_creation_input_tokens ?? 0),
-            cache_read_input_tokens: (existing.cache_read_input_tokens ?? 0) + (new.cache_read_input_tokens ?? 0)
+            input_tokens: existing.input_tokens.addingSaturating(new.input_tokens),
+            output_tokens: existing.output_tokens.addingSaturating(new.output_tokens),
+            cache_creation_input_tokens: (existing.cache_creation_input_tokens ?? 0).addingSaturating(new.cache_creation_input_tokens ?? 0),
+            cache_read_input_tokens: (existing.cache_read_input_tokens ?? 0).addingSaturating(new.cache_read_input_tokens ?? 0)
         )
     }
 
