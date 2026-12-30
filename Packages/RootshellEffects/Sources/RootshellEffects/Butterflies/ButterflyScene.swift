@@ -118,7 +118,7 @@ final class ButterflyTileTarget {
                 d.textureType = .type2DMultisample
                 d.sampleCount = ButterflyAssets.sampleCount
                 d.usage = .renderTarget
-                d.storageMode = .memoryless
+                d.storageMode = output.device.supportsFamily(.apple2) ? .memoryless : .private
                 return output.device.makeTexture(descriptor: d)
             }
             guard let color = transient(ButterflyAssets.colorFormat), let depth = transient(ButterflyAssets.depthFormat) else { return nil }

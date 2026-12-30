@@ -109,10 +109,11 @@ nonisolated enum AuroraProfile {
                      Float(0.42 * rise(0.12, 0.50) * exp(-max(a - 0.4, 0) * 2.2) * top))
     }
 
-    static func table() -> [SIMD4<Float16>] {
+    /// Every value is within 0...1. Float16 does not exist on Intel Macs.
+    static func table() -> [SIMD4<UInt16>] {
         (0..<count).map { index in
             let light = light(at: (Double(index) + 0.5) / Double(count) * (1 + below) - below)
-            return SIMD4<Float16>(light)
+            return SIMD4<UInt16>(light * 65535, rounding: .toNearestOrAwayFromZero)
         }
     }
 }
@@ -266,9 +267,8 @@ nonisolated final class AuroraAssets: @unchecked Sendable {
         rays = try pipeline("auroraRayVertex", "auroraRay", .rgba16Float, adding: true)
         finish = try pipeline("auroraScreenVertex", "auroraScreen", .bgra8Unorm, adding: false)
 
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: AuroraProfile.count, height: 1, mipmapped: false)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: AuroraProfile.count, height: 1, mipmapped: false)
         descriptor.usage = .shaderRead
-        descriptor.storageMode = .shared
         guard let texture = device.makeTexture(descriptor: descriptor) else { throw AuroraFailure.unavailable("Altitude table") }
         texture.label = "Aurora altitude"
         AuroraProfile.table().withUnsafeBytes { bytes in

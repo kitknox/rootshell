@@ -317,7 +317,7 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
                 descriptor.textureType = .type2DMultisample
                 descriptor.sampleCount = SolarGPUContext.sampleCount
                 descriptor.usage = .renderTarget
-                descriptor.storageMode = .memoryless
+                descriptor.storageMode = device.supportsFamily(.apple2) ? .memoryless : .private
                 return device.makeTexture(descriptor: descriptor)
             }
             guard let color = transient(.bgra8Unorm), let depth = transient(.depth32Float) else { return nil }
