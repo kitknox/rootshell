@@ -156,7 +156,7 @@ nonisolated enum GitDiffLibgit2Source {
             for size in [isSource ? byteSize(delta.pointee.old_file, odb: odb) : 0,
                          isTarget ? byteSize(delta.pointee.new_file, odb: odb) : 0] {
                 largest = max(largest, size)
-                total += size
+                total = total.addingSaturating(size)
             }
         }
         var find = git_diff_find_options()
@@ -293,7 +293,8 @@ nonisolated enum GitDiffLibgit2Source {
         var length = 0
         var type = GIT_OBJECT_BLOB
         guard git_odb_read_header(&length, &type, odb, &oid) == 0 else { return 0 }
-        return UInt64(length)
+        // A size_t that Swift imports as Int: a forged header can claim 2^64-1, which reads as negative.
+        return UInt64(UInt(bitPattern: length))
     }
 
     /// FNV-1a over whatever identifies the diff.
