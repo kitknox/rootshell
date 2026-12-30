@@ -23,7 +23,7 @@ import Foundation
 /// Mirrors ``SSHAgentConfig`` in shape but is intentionally a distinct
 /// type: the lifecycle (need a remote socket path, need a separate
 /// approval surface for sign vs decrypt) and the persisted UUID space
-/// (forwardedKeyIDs reference ``GPGKey`` UUIDs, not ``SSHKey``) differ.
+/// (forwardedKeys can reference ``GPGKey`` UUIDs, not just ``SSHKey``) differ.
 nonisolated struct GPGAgentConfig: Codable, Hashable, Sendable {
     /// Approval mode for forwarded signing requests.
     nonisolated enum ApprovalMode: String, Codable, CaseIterable, Sendable {
@@ -61,9 +61,9 @@ nonisolated struct GPGAgentConfig: Codable, Hashable, Sendable {
     /// Approval mode for `PKSIGN` requests.
     var approvalMode: ApprovalMode
 
-    /// IDs of GPG keys to expose to the remote. Empty means "all imported
-    /// GPG keys" — matching ``SSHAgentConfig``'s convention.
-    var forwardedKeyIDs: Set<UUID>
+    /// Keys to expose to the remote: imported GPG keys and SSH keys with
+    /// a cached keygrip.
+    var forwardedKeys: ForwardedKeySelection
 
     /// Path on the remote where the forwarded socket should be
     /// created. Supports two placeholders that get resolved at
@@ -100,7 +100,7 @@ nonisolated struct GPGAgentConfig: Codable, Hashable, Sendable {
     static let disabled = GPGAgentConfig(
         enabled: false,
         approvalMode: .perRequest,
-        forwardedKeyIDs: [],
+        forwardedKeys: .all,
         remoteSocketPath: defaultRemoteSocketPath
     )
 
@@ -109,7 +109,7 @@ nonisolated struct GPGAgentConfig: Codable, Hashable, Sendable {
         GPGAgentConfig(
             enabled: true,
             approvalMode: mode,
-            forwardedKeyIDs: [],
+            forwardedKeys: .all,
             remoteSocketPath: remoteSocketPath
         )
     }
@@ -117,18 +117,19 @@ nonisolated struct GPGAgentConfig: Codable, Hashable, Sendable {
     // MARK: - Codable (backward-compatible)
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, approvalMode, forwardedKeyIDs, remoteSocketPath
+        case enabled, approvalMode, remoteSocketPath
+        case forwardedKeys = "forwardedKeyIDs"
     }
 
     init(
         enabled: Bool,
         approvalMode: ApprovalMode,
-        forwardedKeyIDs: Set<UUID>,
+        forwardedKeys: ForwardedKeySelection,
         remoteSocketPath: String
     ) {
         self.enabled = enabled
         self.approvalMode = approvalMode
-        self.forwardedKeyIDs = forwardedKeyIDs
+        self.forwardedKeys = forwardedKeys
         self.remoteSocketPath = remoteSocketPath
     }
 
@@ -136,7 +137,7 @@ nonisolated struct GPGAgentConfig: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         approvalMode = try container.decodeIfPresent(ApprovalMode.self, forKey: .approvalMode) ?? .perRequest
-        forwardedKeyIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .forwardedKeyIDs) ?? []
+        forwardedKeys = try container.decodeIfPresent(ForwardedKeySelection.self, forKey: .forwardedKeys) ?? .all
         remoteSocketPath = try container.decodeIfPresent(String.self, forKey: .remoteSocketPath) ?? Self.defaultRemoteSocketPath
     }
 }

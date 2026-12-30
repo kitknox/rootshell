@@ -2086,7 +2086,7 @@ struct SSHConnectionView: View {
         ? SSHAgentConfig(
             enabled: true,
             approvalMode: agentApprovalMode,
-            forwardedKeyIDs: agentForwardAllKeys ? [] : agentSelectedKeyIDs
+            forwardedKeys: agentForwardAllKeys ? .all : .only(agentSelectedKeyIDs)
         )
         : nil
 
@@ -2105,7 +2105,7 @@ struct SSHConnectionView: View {
             ? GPGAgentConfig(
                 enabled: true,
                 approvalMode: gpgAgentApprovalMode,
-                forwardedKeyIDs: gpgForwardAllKeys ? [] : gpgSelectedKeyIDs,
+                forwardedKeys: gpgForwardAllKeys ? .all : .only(gpgSelectedKeyIDs),
                 remoteSocketPath: gpgRemoteSocketPath.trimmingCharacters(in: .whitespaces).isEmpty
                     ? GPGAgentConfig.defaultRemoteSocketPath
                     : gpgRemoteSocketPath.trimmingCharacters(in: .whitespaces)
@@ -2243,11 +2243,10 @@ struct SSHConnectionView: View {
         // Build agent config if enabled
         let agentConfig: SSHAgentConfig
         if enableAgentForwarding {
-            let keyIDs = agentForwardAllKeys ? Set<UUID>() : agentSelectedKeyIDs
             agentConfig = SSHAgentConfig(
                 enabled: true,
                 approvalMode: agentApprovalMode,
-                forwardedKeyIDs: keyIDs
+                forwardedKeys: agentForwardAllKeys ? .all : .only(agentSelectedKeyIDs)
             )
         } else {
             agentConfig = .disabled
@@ -2266,7 +2265,7 @@ struct SSHConnectionView: View {
             gpgConfig = GPGAgentConfig(
                 enabled: true,
                 approvalMode: gpgAgentApprovalMode,
-                forwardedKeyIDs: gpgForwardAllKeys ? [] : gpgSelectedKeyIDs,
+                forwardedKeys: gpgForwardAllKeys ? .all : .only(gpgSelectedKeyIDs),
                 remoteSocketPath: trimmedPath.isEmpty
                     ? GPGAgentConfig.defaultRemoteSocketPath
                     : trimmedPath
@@ -2882,14 +2881,12 @@ struct SSHConnectionView: View {
             jumpHops = hops
         }
         
-        // Restore agent forwarding settings if present
-        if let agentConfig = entry.agentConfig {
-            enableAgentForwarding = agentConfig.enabled
-            agentApprovalMode = agentConfig.approvalMode
-            // Empty forwardedKeyIDs means "forward all keys"
-            agentForwardAllKeys = agentConfig.forwardedKeyIDs.isEmpty
-            agentSelectedKeyIDs = agentConfig.forwardedKeyIDs
-        }
+        // Entries without a config must clear the previous entry's forwarding.
+        let agentConfig = entry.agentConfig ?? .disabled
+        enableAgentForwarding = agentConfig.enabled
+        agentApprovalMode = agentConfig.approvalMode
+        agentForwardAllKeys = agentConfig.forwardedKeys.isAll
+        agentSelectedKeyIDs = agentConfig.forwardedKeys.selectedIDs
 
         // Restore GPG agent forwarding settings from the selected
         // entry. The else branch is load-bearing: if the user
@@ -2899,8 +2896,8 @@ struct SSHConnectionView: View {
         if let gpg = entry.gpgAgentConfig {
             enableGPGAgentForwarding = gpg.enabled
             gpgAgentApprovalMode = gpg.approvalMode
-            gpgForwardAllKeys = gpg.forwardedKeyIDs.isEmpty
-            gpgSelectedKeyIDs = gpg.forwardedKeyIDs
+            gpgForwardAllKeys = gpg.forwardedKeys.isAll
+            gpgSelectedKeyIDs = gpg.forwardedKeys.selectedIDs
             gpgRemoteSocketPath = gpg.remoteSocketPath
         } else {
             enableGPGAgentForwarding = false
@@ -2991,15 +2988,15 @@ struct SSHConnectionView: View {
         // Set agent forwarding settings
         enableAgentForwarding = config.agentConfig.enabled
         agentApprovalMode = config.agentConfig.approvalMode
-        agentForwardAllKeys = config.agentConfig.forwardedKeyIDs.isEmpty
-        agentSelectedKeyIDs = config.agentConfig.forwardedKeyIDs
+        agentForwardAllKeys = config.agentConfig.forwardedKeys.isAll
+        agentSelectedKeyIDs = config.agentConfig.forwardedKeys.selectedIDs
 
         // Set GPG agent forwarding settings
         enableGPGAgentForwarding = config.gpgAgentConfig.enabled
         enableAskpass = config.askpassConfig.enabled
         gpgAgentApprovalMode = config.gpgAgentConfig.approvalMode
-        gpgForwardAllKeys = config.gpgAgentConfig.forwardedKeyIDs.isEmpty
-        gpgSelectedKeyIDs = config.gpgAgentConfig.forwardedKeyIDs
+        gpgForwardAllKeys = config.gpgAgentConfig.forwardedKeys.isAll
+        gpgSelectedKeyIDs = config.gpgAgentConfig.forwardedKeys.selectedIDs
         gpgRemoteSocketPath = config.gpgAgentConfig.remoteSocketPath
 
         // Set port forwarding settings

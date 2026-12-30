@@ -80,14 +80,7 @@ final class SSHAgentManager: ObservableObject {
             return []
         }
 
-        let availableKeys: [SSHKey]
-        if config.forwardedKeyIDs.isEmpty {
-            // Forward all keys
-            availableKeys = keyManager.savedKeys
-        } else {
-            // Forward only selected keys
-            availableKeys = keyManager.savedKeys.filter { config.forwardedKeyIDs.contains($0.id) }
-        }
+        let availableKeys = keyManager.savedKeys.filter { config.forwardedKeys.allows($0.id) }
 
         Self.logger.info("Listing \(availableKeys.count) identities for agent forwarding")
 
@@ -179,8 +172,7 @@ final class SSHAgentManager: ObservableObject {
 
         Self.logger.info("Sign request #\(requestNum): Matched key '\(keyMeta.name)' (auth: \(keyMeta.authRequirement.rawValue))")
 
-        // Check if key is in the forwarded set
-        if !config.forwardedKeyIDs.isEmpty && !config.forwardedKeyIDs.contains(keyMeta.id) {
+        guard config.forwardedKeys.allows(keyMeta.id) else {
             Self.logger.warning("Sign request for non-forwarded key \(keyMeta.name), rejecting")
             return nil
         }

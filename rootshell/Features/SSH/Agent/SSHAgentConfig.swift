@@ -9,6 +9,49 @@
 
 import Foundation
 
+/// Which keys a forwarded SSH or GPG agent exposes to the remote.
+nonisolated enum ForwardedKeySelection: Hashable, Sendable {
+    case all
+    /// Only these keys. An empty set exposes nothing.
+    case only(Set<UUID>)
+
+    var isAll: Bool { self == .all }
+
+    /// The explicitly picked keys; empty for `.all`.
+    var selectedIDs: Set<UUID> {
+        switch self {
+        case .all: return []
+        case .only(let ids): return ids
+        }
+    }
+
+    func allows(_ id: UUID) -> Bool {
+        switch self {
+        case .all: return true
+        case .only(let ids): return ids.contains(id)
+        }
+    }
+}
+
+/// Stored as a plain ID list where empty means "all", the format older builds
+/// read. "None" is written as an ID no key has, so they expose nothing either.
+nonisolated extension ForwardedKeySelection: Codable {
+    private static let noKeysID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
+    init(from decoder: Decoder) throws {
+        let ids = try decoder.singleValueContainer().decode(Set<UUID>.self)
+        self = ids.isEmpty ? .all : .only(ids.subtracting([Self.noKeysID]))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .all: try container.encode(Set<UUID>())
+        case .only(let ids): try container.encode(ids.isEmpty ? [Self.noKeysID] : ids)
+        }
+    }
+}
+
 /// Configuration for SSH agent forwarding on a specific connection
 nonisolated struct SSHAgentConfig: Codable, Hashable, Sendable {
     /// Approval mode for agent forwarding requests
@@ -46,14 +89,19 @@ nonisolated struct SSHAgentConfig: Codable, Hashable, Sendable {
     /// The approval mode for signing requests
     var approvalMode: ApprovalMode
 
-    /// IDs of keys to forward (empty means none)
-    var forwardedKeyIDs: Set<UUID>
+    /// Keys the remote may list and sign with
+    var forwardedKeys: ForwardedKeySelection
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, approvalMode
+        case forwardedKeys = "forwardedKeyIDs"
+    }
 
     /// Default configuration with agent forwarding disabled
     static let disabled = SSHAgentConfig(
         enabled: false,
         approvalMode: .perRequest,
-        forwardedKeyIDs: []
+        forwardedKeys: .all
     )
 
     /// Create a configuration with all available keys forwarded
@@ -61,7 +109,7 @@ nonisolated struct SSHAgentConfig: Codable, Hashable, Sendable {
         SSHAgentConfig(
             enabled: true,
             approvalMode: mode,
-            forwardedKeyIDs: []  // Empty means "all available keys"
+            forwardedKeys: .all
         )
     }
 }

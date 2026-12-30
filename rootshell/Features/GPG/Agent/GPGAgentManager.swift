@@ -281,7 +281,7 @@ final class GPGAgentManager: ObservableObject {
     /// ``GPGSubkeyInfo/capability``; SSH keys can match either
     /// ``SSHKey/gpgKeygripHex`` (sign) or ``SSHKey/gpgEncryptionKeygripHex``
     /// (decrypt), with both grips equal for RSA + ECDSA P-256. The
-    /// per-connection ``GPGAgentConfig/forwardedKeyIDs`` whitelist
+    /// per-connection ``GPGAgentConfig/forwardedKeys`` whitelist
     /// gates both.
     private func findSource(byKeygripHex hex: String) -> (source: SigningSource, role: KeyRole)? {
         let normalised = hex.uppercased()
@@ -499,7 +499,7 @@ final class GPGAgentManager: ObservableObject {
     /// Walk every signing source (SSH keys with a cached keygrip +
     /// imported GPG keys) and emit one `S KEYINFO` line per keygrip
     /// — the canonical reply shape for `KEYINFO --list`. Respects
-    /// ``GPGAgentConfig/forwardedKeyIDs`` so a user who limited the
+    /// ``GPGAgentConfig/forwardedKeys`` so a user who limited the
     /// connection to a specific subset doesn't see other keys leak
     /// onto the enumeration.
     private func emitAllKeygripLines(stream: AsyncBytePipe, asData: Bool) async throws {
@@ -1183,10 +1183,9 @@ final class GPGAgentManager: ObservableObject {
     // MARK: - Configuration gates
 
     /// Whether ``config`` permits using this particular key UUID for
-    /// forwarding. Empty ``forwardedKeyIDs`` means "all keys" (both
-    /// imported GPG keys and SSH keys with a cached keygrip).
+    /// forwarding.
     private func configurationAllowsKeyID(_ id: UUID) -> Bool {
-        config.forwardedKeyIDs.isEmpty || config.forwardedKeyIDs.contains(id)
+        config.forwardedKeys.allows(id)
     }
 
     // MARK: - Approval flow

@@ -1997,14 +1997,14 @@ struct ProfileEditorSheet: View {
             // Load agent forwarding
             enableAgentForwarding = config.agentConfig.enabled
             agentApprovalMode = config.agentConfig.approvalMode
-            agentForwardAllKeys = config.agentConfig.forwardedKeyIDs.isEmpty
-            agentSelectedKeyIDs = config.agentConfig.forwardedKeyIDs
+            agentForwardAllKeys = config.agentConfig.forwardedKeys.isAll
+            agentSelectedKeyIDs = config.agentConfig.forwardedKeys.selectedIDs
 
             // Load GPG agent forwarding
             enableGPGAgentForwarding = config.gpgAgentConfig.enabled
             gpgAgentApprovalMode = config.gpgAgentConfig.approvalMode
-            gpgForwardAllKeys = config.gpgAgentConfig.forwardedKeyIDs.isEmpty
-            gpgSelectedKeyIDs = config.gpgAgentConfig.forwardedKeyIDs
+            gpgForwardAllKeys = config.gpgAgentConfig.forwardedKeys.isAll
+            gpgSelectedKeyIDs = config.gpgAgentConfig.forwardedKeys.selectedIDs
             gpgRemoteSocketPath = config.gpgAgentConfig.remoteSocketPath
             enableAskpass = config.askpassConfig.enabled
 
@@ -2074,13 +2074,12 @@ struct ProfileEditorSheet: View {
             // Jump hosts from history
             jumpHops = JumpHostDraft.drafts(from: entry)
 
-            // Agent config from history
-            if let agentConfig = entry.agentConfig {
-                enableAgentForwarding = agentConfig.enabled
-                agentApprovalMode = agentConfig.approvalMode
-                agentForwardAllKeys = agentConfig.forwardedKeyIDs.isEmpty
-                agentSelectedKeyIDs = agentConfig.forwardedKeyIDs
-            }
+            // Agent config from history; entries without one clear it.
+            let agentConfig = entry.agentConfig ?? .disabled
+            enableAgentForwarding = agentConfig.enabled
+            agentApprovalMode = agentConfig.approvalMode
+            agentForwardAllKeys = agentConfig.forwardedKeys.isAll
+            agentSelectedKeyIDs = agentConfig.forwardedKeys.selectedIDs
 
             // GPG agent config from history. Else-branch resets state
             // so picking a legacy entry after an enabled one doesn't
@@ -2088,8 +2087,8 @@ struct ProfileEditorSheet: View {
             if let gpg = entry.gpgAgentConfig {
                 enableGPGAgentForwarding = gpg.enabled
                 gpgAgentApprovalMode = gpg.approvalMode
-                gpgForwardAllKeys = gpg.forwardedKeyIDs.isEmpty
-                gpgSelectedKeyIDs = gpg.forwardedKeyIDs
+                gpgForwardAllKeys = gpg.forwardedKeys.isAll
+                gpgSelectedKeyIDs = gpg.forwardedKeys.selectedIDs
                 gpgRemoteSocketPath = gpg.remoteSocketPath
             } else {
                 enableGPGAgentForwarding = false
@@ -2233,11 +2232,10 @@ struct ProfileEditorSheet: View {
         // Build agent config
         let agentConfig: SSHAgentConfig
         if enableAgentForwarding {
-            let forwardedKeys = agentForwardAllKeys ? Set<UUID>() : agentSelectedKeyIDs
             agentConfig = SSHAgentConfig(
                 enabled: true,
                 approvalMode: agentApprovalMode,
-                forwardedKeyIDs: forwardedKeys
+                forwardedKeys: agentForwardAllKeys ? .all : .only(agentSelectedKeyIDs)
             )
         } else {
             agentConfig = .disabled
@@ -2310,7 +2308,7 @@ struct ProfileEditorSheet: View {
             finalConfig.gpgAgentConfig = GPGAgentConfig(
                 enabled: true,
                 approvalMode: gpgAgentApprovalMode,
-                forwardedKeyIDs: gpgForwardAllKeys ? [] : gpgSelectedKeyIDs,
+                forwardedKeys: gpgForwardAllKeys ? .all : .only(gpgSelectedKeyIDs),
                 remoteSocketPath: trimmedPath.isEmpty
                     ? GPGAgentConfig.defaultRemoteSocketPath
                     : trimmedPath
