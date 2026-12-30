@@ -88,6 +88,7 @@ enum SettingFileLock {
 }
 
 /// Toggle with a caption line, matching `DescribedToggle`.
+/// `inverted` shows the toggle as the opposite of the stored value.
 struct SettingDescribedToggle: View {
     private let key: SettingKey<Bool>
     private let title: LocalizedStringKey
@@ -96,15 +97,18 @@ struct SettingDescribedToggle: View {
     private let external: Binding<Bool>?
     private let onChange: ((Bool) -> Void)?
     private let isNew: Bool
+    private let inverted: Bool
     @Setting private var stored: Bool
 
     init(_ key: SettingKey<Bool>, title: LocalizedStringKey, description: LocalizedStringKey,
-         icon: String? = nil, isNew: Bool = false, onChange: ((Bool) -> Void)? = nil) {
+         icon: String? = nil, isNew: Bool = false, inverted: Bool = false,
+         onChange: ((Bool) -> Void)? = nil) {
         self.key = key
         self.title = title
         self.description = description
         self.icon = icon
         self.isNew = isNew
+        self.inverted = inverted
         self.external = nil
         self.onChange = onChange
         _stored = Setting(key)
@@ -116,6 +120,7 @@ struct SettingDescribedToggle: View {
         self.description = description
         self.icon = nil
         self.isNew = false
+        self.inverted = false
         self.external = isOn
         self.onChange = nil
         _stored = Setting(key)
@@ -123,12 +128,13 @@ struct SettingDescribedToggle: View {
 
     private var binding: Binding<Bool> {
         if let external { return external }
-        guard let onChange else { return $stored }
+        guard inverted || onChange != nil else { return $stored }
         return Binding(
-            get: { stored },
+            get: { inverted ? !stored : stored },
             set: { newValue in
-                stored = newValue
-                onChange(newValue)
+                let value = inverted ? !newValue : newValue
+                stored = value
+                onChange?(value)
             }
         )
     }
