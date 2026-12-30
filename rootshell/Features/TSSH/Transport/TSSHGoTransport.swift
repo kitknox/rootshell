@@ -367,6 +367,10 @@ final class TrzszGoTransport: NSObject {
     /// to the main actor and forwards to the delegate (session → tmux
     /// controller reset).
     nonisolated func handleDiscardFromGoCallback(inputBytes: Int, outputLines: Int, outputBytes: Int) {
+        // Bounded: these remote values are summed below. Go casts them from
+        // uint64, so a negative one is a huge count, not an empty one.
+        let outputLines = Int(min(UInt(bitPattern: outputLines), UInt(Int32.max)))
+        let outputBytes = Int(min(UInt(bitPattern: outputBytes), UInt(Int32.max)))
         guard outputLines > 0 || outputBytes > 0 else { return }
         if Ghostty.isAppBackgroundedAtomic {
             backgroundLossLatched.withLock { $0 = true }
