@@ -65,6 +65,14 @@ nonisolated struct MuxCursor: Equatable, Sendable {
     let x: Int
     let y: Int
     let visible: Bool
+
+    /// Bounded like `MuxCellRect`: the preview adds 1 to these remote values.
+    init(x: Int, y: Int, visible: Bool) {
+        func bound(_ value: Int) -> Int { min(max(value, 0), MuxCellRect.maxCells) }
+        self.x = bound(x)
+        self.y = bound(y)
+        self.visible = visible
+    }
 }
 
 nonisolated struct MuxPaneFrame: Equatable, Sendable {
