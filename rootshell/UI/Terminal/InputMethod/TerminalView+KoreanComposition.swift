@@ -56,7 +56,10 @@ extension Ghostty.TerminalView {
 
         let result: TerminalKoreanCompositionModel.InsertResult?
         #if targetEnvironment(macCatalyst)
-        result = koreanCompositionModel.handleCatalystInsert(insertText)
+        result = koreanCompositionModel.handleCatalystInsert(
+            insertText,
+            hasFinalKeys: InputSourceCatalog.catalystCurrentInputSourceIsThreeSetKorean
+        )
         #else
         result = koreanCompositionModel.handleInsert(insertText)
         #endif

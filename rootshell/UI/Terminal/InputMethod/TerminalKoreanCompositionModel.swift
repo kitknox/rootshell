@@ -110,7 +110,9 @@ struct TerminalKoreanCompositionModel {
         return InsertResult(committedText: committedText, preeditText: preeditText)
     }
 
-    mutating func handleCatalystInsert(_ text: String) -> InsertResult? {
+    /// `hasFinalKeys` is true for 3-Set layouts. Their initial keys arrive as
+    /// the same compatibility jamo 2-Set sends, but never become a final.
+    mutating func handleCatalystInsert(_ text: String, hasFinalKeys: Bool) -> InsertResult? {
         let normalized = text.precomposedStringWithCanonicalMapping
         canConsumeNoActiveDelete = false
 
@@ -123,8 +125,12 @@ struct TerminalKoreanCompositionModel {
         let characters = Array(normalized)
         guard let last = characters.last else { return nil }
 
+        if characters.count == 1, let trailing = Self.finalKeyTrailingIndex(last) {
+            return handleCatalystFinalKey(trailing)
+        }
+
         if characters.count == 1,
-           let result = handleCatalystJamo(last) {
+           let result = handleCatalystJamo(Self.compatibilityJamo(last), hasFinalKeys: hasFinalKeys) {
             return result
         }
 
@@ -151,24 +157,45 @@ struct TerminalKoreanCompositionModel {
         return InsertResult(committedText: "", preeditText: preeditText)
     }
 
-    private mutating func handleCatalystJamo(_ character: Character) -> InsertResult? {
+    /// A final that cannot join the syllable is ignored, as macOS does. With
+    /// nothing composing, nil lets the caller send it as plain text.
+    private mutating func handleCatalystFinalKey(_ trailing: Int) -> InsertResult? {
+        loadCatalystStateFromPreeditIfNeeded()
+        guard !catalystState.isEmpty else { return nil }
+
+        if catalystState.leadingIndex != nil, catalystState.vowelIndex != nil {
+            if let existing = catalystState.trailingIndex {
+                catalystState.trailingIndex = Self.combineTrailing(existing, trailing) ?? existing
+            } else {
+                catalystState.trailingIndex = trailing
+            }
+        }
+
+        preeditText = catalystState.preeditText()
+        return InsertResult(committedText: "", preeditText: preeditText)
+    }
+
+    private mutating func handleCatalystJamo(_ character: Character, hasFinalKeys: Bool) -> InsertResult? {
         pendingReplacementDelete = false
         pendingReplacementGeneration = nil
         canDropSupersededReplacement = false
         replacementWindowGeneration = nil
 
         if let consonant = Self.modernConsonants[character] {
-            return handleCatalystConsonant(consonant)
+            return handleCatalystConsonant(consonant, hasFinalKeys: hasFinalKeys)
         }
 
         if let vowel = Self.modernVowels[character] {
-            return handleCatalystVowel(vowel)
+            return handleCatalystVowel(vowel, hasFinalKeys: hasFinalKeys)
         }
 
         return nil
     }
 
-    private mutating func handleCatalystConsonant(_ consonant: CatalystConsonant) -> InsertResult {
+    private mutating func handleCatalystConsonant(
+        _ consonant: CatalystConsonant,
+        hasFinalKeys: Bool
+    ) -> InsertResult {
         var committed = ""
 
         if catalystState.leadingIndex == nil {
@@ -187,7 +214,7 @@ struct TerminalKoreanCompositionModel {
                 committed = catalystState.preeditText() ?? preeditText ?? ""
                 catalystState.leadingIndex = consonant.leadingIndex
             }
-        } else if let trailing = consonant.trailingIndex {
+        } else if !hasFinalKeys, let trailing = consonant.trailingIndex {
             if let existingTrailing = catalystState.trailingIndex {
                 if let combinedTrailing = Self.combineTrailing(existingTrailing, trailing) {
                     catalystState.trailingIndex = combinedTrailing
@@ -207,7 +234,7 @@ struct TerminalKoreanCompositionModel {
         return InsertResult(committedText: committed, preeditText: preeditText)
     }
 
-    private mutating func handleCatalystVowel(_ vowel: Int) -> InsertResult {
+    private mutating func handleCatalystVowel(_ vowel: Int, hasFinalKeys: Bool) -> InsertResult {
         var committed = ""
 
         if catalystState.leadingIndex == nil {
@@ -222,7 +249,8 @@ struct TerminalKoreanCompositionModel {
             }
         } else if catalystState.vowelIndex == nil {
             catalystState.vowelIndex = vowel
-        } else if let trailing = catalystState.trailingIndex,
+        } else if !hasFinalKeys,
+                  let trailing = catalystState.trailingIndex,
                   let split = Self.splitTrailingBeforeVowel(trailing) {
             catalystState.trailingIndex = split.remainingTrailingIndex
             committed = catalystState.preeditText() ?? preeditText ?? ""
@@ -230,7 +258,8 @@ struct TerminalKoreanCompositionModel {
                 leadingIndex: split.nextLeadingIndex,
                 vowelIndex: vowel
             )
-        } else if let existingVowel = catalystState.vowelIndex,
+        } else if catalystState.trailingIndex == nil,
+                  let existingVowel = catalystState.vowelIndex,
                   let combinedVowel = Self.combineVowel(existingVowel, vowel) {
             catalystState.vowelIndex = combinedVowel
         } else {
@@ -528,6 +557,25 @@ struct TerminalKoreanCompositionModel {
         26: (nil, 17),
         27: (nil, 18)
     ]
+
+    /// Maps a layout's raw conjoining initial or vowel to its compatibility jamo.
+    private static func compatibilityJamo(_ character: Character) -> Character {
+        guard character.unicodeScalars.count == 1,
+              let value = character.unicodeScalars.first?.value else { return character }
+        switch value {
+        case 0x1100...0x1112: return Character(modernLeadingCharacters[Int(value - 0x1100)])
+        case 0x1161...0x1175: return Character(modernVowelCharacters[Int(value - 0x1161)])
+        default: return character
+        }
+    }
+
+    /// 3-Set final keys arrive as conjoining jamo (U+11A8...U+11C2).
+    private static func finalKeyTrailingIndex(_ character: Character) -> Int? {
+        guard character.unicodeScalars.count == 1,
+              let value = character.unicodeScalars.first?.value,
+              (0x11A8...0x11C2).contains(value) else { return nil }
+        return Int(value - 0x11A7)
+    }
 
     private static func combineLeading(_ first: Int?, _ second: Int?) -> Int? {
         guard let first, let second else { return nil }

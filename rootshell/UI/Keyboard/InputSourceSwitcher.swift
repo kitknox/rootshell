@@ -198,6 +198,12 @@ enum InputSourceCatalog {
         return snapshot.hasLanguagePrefix(prefixes)
     }
 
+    /// True for the built-in Korean layouts with separate initial and final keys.
+    static var catalystCurrentInputSourceIsThreeSetKorean: Bool {
+        guard let sourceID = catalystCurrentInputSourceSnapshotValue()?.sourceID else { return false }
+        return sourceID.hasSuffix(".390sebulshik") || sourceID.hasSuffix(".3setkorean")
+    }
+
     private static func catalystCurrentInputSourceSnapshotValue() -> CatalystCurrentInputSourceSnapshot? {
         let now = ProcessInfo.processInfo.systemUptime
         if let snapshot = catalystCurrentInputSourceSnapshot, snapshot.expiresAt > now {
