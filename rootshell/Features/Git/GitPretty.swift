@@ -104,7 +104,8 @@ enum GitDate {
             "\(count) \(unit)\(count == 1 ? "" : "s") ago"
         }
         let (span, overflow) = Int64(now).subtractingReportingOverflow(Int64(epoch))
-        var diff = overflow ? Int64.max / 4 : span
+        // Capped so the rounding below cannot overflow.
+        var diff = overflow ? Int64.max / 4 : min(span, Int64.max / 4)
         if diff < 90 { return plural(diff, "second") }
         diff = (diff + 30) / 60
         if diff < 90 { return plural(diff, "minute") }
