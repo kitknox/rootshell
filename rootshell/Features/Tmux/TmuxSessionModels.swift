@@ -110,7 +110,8 @@ nonisolated enum TmuxControlModeParser {
                 id: id,
                 name: String(fields[3]),
                 windowCount: windows,
-                attachedClients: attached))
+                // Bounded: the dashboard sums these remote values.
+                attachedClients: min(max(attached, 0), Int(Int32.max))))
         }
         return sessions
     }
