@@ -297,11 +297,22 @@ extension Ghostty.TerminalView {
         set { objc_setAssociatedObject(self, &Self.fingerDragActiveKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    /// Slides the keyboard with a pan. True when the app gets none of it.
+    private func keyboardConsumesPan(_ gesture: UIPanGestureRecognizer) -> Bool {
+        guard enclosingTerminalScrollView?.trackAppScroll(gesture) == true else { return false }
+        if gesture.state == .changed { gesture.setTranslation(.zero, in: self) }
+        // Ends a fling the pan caught, and leaves none behind.
+        stopMomentumScrolling()
+        return true
+    }
+    #endif
+
     /// Handle single-finger scroll in capture mode when scroll mode is enabled
     /// Same momentum physics as handleTwoFingerScroll but triggered by single-finger pan
     @objc func handleCaptureScrollPan(_ gesture: UIPanGestureRecognizer) {
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        enclosingTerminalScrollView?.trackAppScroll(gesture)
+        if keyboardConsumesPan(gesture) { return }
         #endif
         switch gesture.state {
         case .began:
@@ -1154,7 +1165,7 @@ extension Ghostty.TerminalView {
     /// Allows single-finger touches to reach terminal for tmux dividers/selection
     @objc private func handleTwoFingerScroll(_ gesture: UIPanGestureRecognizer) {
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        enclosingTerminalScrollView?.trackAppScroll(gesture)
+        if keyboardConsumesPan(gesture) { return }
         #endif
         switch gesture.state {
         case .began:

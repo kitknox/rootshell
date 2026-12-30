@@ -266,8 +266,17 @@ final class TerminalKeyboardAccessoryController: NSObject {
         scrollbackGestures?.removeFromSuperview()
     }
 
+    /// UIKit still draws the slid keys while it replaces them with none.
+    /// They stay below the screen until it reports the change.
+    private var heldKeysHeight: CGFloat?
+
+    private func holdKeysOffscreen() {
+        if blocksOnscreenKeys, heldKeysHeight == nil { heldKeysHeight = scrollbackDepth }
+    }
+
     private func restoreKeyboardPosition() {
         removeScrollbackGestures()
+        guard heldKeysHeight == nil else { return }
         if keyboardSlide.exposedHeight != 0 {
             keyboardSlide.exposedHeight = 0
             reportVisibleUnderlap(0)
@@ -311,6 +320,15 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     @objc private func keyboardPresentationChanged(_ notification: Notification) {
+        if let height = heldKeysHeight {
+            // UIKit announces the empty or toolbar-only frame before the keys are
+            // gone. Any completion ends the hold: some transitions only report a frame.
+            let end = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+            if notification.name == UIResponder.keyboardWillShowNotification, end?.height ?? 0 < height / 2 { return }
+            heldKeysHeight = nil
+            restoreKeyboardPosition()
+            return
+        }
         guard scrollbackDepth > 0 else { return }
         guard host?.keyboardIsFirstResponder == true else {
             // Finish the outgoing slide after UIKit hides it, or before a new
@@ -571,6 +589,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
                 // the hide completes.
                 removeScrollbackGestures()
             } else {
+                handOffSharedHide()
                 restoreKeyboardPosition()
             }
             reclaimFoldToolbar()
@@ -1106,10 +1125,12 @@ final class TerminalKeyboardAccessoryController: NSObject {
     }
 
     private func touchKeyboardSettingsDidChange() {
-        if !SettingsStore.shared.value(Settings.KeyboardToolbar.hideInFullScreenApps),
-           let pane = (host?.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView,
-           pane.fullScreenKeyboardHidden {
-            pane.stopKeyboardParking()
+        if let pane = slidPane {
+            let store = SettingsStore.shared
+            let hides = store.value(Settings.KeyboardToolbar.hideInScrollback)
+                && (!pane.fullScreenKeyboardHidden || store.value(Settings.KeyboardToolbar.hideInFullScreenApps))
+            if !hides || !store.value(Settings.KeyboardToolbar.hideInAllTerminals) { endSharedSwipeHide() }
+            if !hides { pane.stopKeyboardParking() }
         }
         let resize = SettingsStore.shared.value(Settings.KeyboardToolbar.resizeGridInScrollback)
         if resizeGridInScrollback != resize {
@@ -2478,6 +2499,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
         dismissFloatingTouchKeyboard()
         releaseTouchKeyboardState()
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        heldKeysHeight = nil
         restoreKeyboardPosition()
         NotificationCenter.default.removeObserver(self)
         // An already queued update then finds no fold frame and only reclaims.
@@ -2524,6 +2546,7 @@ final class TerminalKeyboardAccessoryController: NSObject {
             && !EffectManager.shared.isKeyboardDocked
             && !hardwareAccessoryOwnsKeyboardRegion
         toolbarOnlyUsesPrimaryInputView = !hasDetachedKeyboardPlacement
+        holdKeysOffscreen()
         #else
         toolbarOnlyUsesPrimaryInputView = true
         #endif
@@ -2567,6 +2590,34 @@ final class TerminalKeyboardAccessoryController: NSObject {
             setHideIntent(.hidden(pinned: false))
         }
     }
+
+    #if !os(visionOS) && !targetEnvironment(macCatalyst)
+    /// This host's pane while a swipe has its keys away.
+    private var slidPane: Ghostty.TerminalScrollView? {
+        guard let pane = (host?.keyboardHostView as? Ghostty.TerminalView)?.enclosingTerminalScrollView,
+              pane.fullScreenKeyboardHidden || pane.keyboardParked else { return nil }
+        return pane
+    }
+
+    /// Recorded as the chevron's hide, for the window's other terminals. This
+    /// one stays slid, with no input view change, until it loses focus.
+    func shareSwipeHide() {
+        if SettingsStore.shared.value(Settings.KeyboardToolbar.hideInAllTerminals),
+           host?.keyboardIsFirstResponder == true, hideIntent == .none { setHideIntent(.hidden(pinned: false)) }
+    }
+
+    /// The next terminal shows no keys. Keep the slid ones off screen, and
+    /// this pane as it is, while UIKit and the layout catch up.
+    func handOffSharedHide() {
+        guard blocksOnscreenKeys, hideIntent.isHidden else { return }
+        holdKeysOffscreen()
+        slidPane?.beginKeyboardHandoff()
+    }
+
+    func endSharedSwipeHide() {
+        if !toolbarOnlyMode, hideIntent == .hidden(pinned: false) { setHideIntent(.none) }
+    }
+    #endif
 
     /// Shows the keyboard without touching the window's hide intent.
     private func leaveToolbarOnlyMode() {
@@ -2675,6 +2726,19 @@ final class TerminalKeyboardAccessoryController: NSObject {
             if let window = host?.keyboardHideIntentWindow { _ = endOneShotIntent(in: window) }
         }
         let intent = hideIntent
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        // Back before the keyboard's space was taken.
+        slidPane?.finishKeyboardHandoff()
+        if let pane = slidPane, !toolbarOnlyMode {
+            // The swipe already put this terminal's keys away.
+            if intent.isHidden { return false }
+            // Another terminal brought the shared keyboard back.
+            if host?.keyboardIsFirstResponder == false,
+               SettingsStore.shared.value(Settings.KeyboardToolbar.hideInAllTerminals) {
+                pane.stopKeyboardParking()
+            }
+        }
+        #endif
         if !intent.isHidden {
             guard toolbarOnlyMode else { return false }
             if intent.isOneShot { leaveToolbarOnlyMode() } else { exitToolbarOnlyMode() }

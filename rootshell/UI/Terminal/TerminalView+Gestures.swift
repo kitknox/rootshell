@@ -2345,6 +2345,14 @@ extension Ghostty.TerminalView {
         return hypot(point.x - start.x, point.y - start.y) <= Self.captureTapMaxMovement
     }
 
+    private var canRestoreKeyboardFromTap: Bool {
+        toolbarOnlyMode && !keyboardPinnedHidden && !keyboardToolbarCollapsed && isFirstResponder
+    }
+
+    func restoreKeyboardFromTap() {
+        if canRestoreKeyboardFromTap { exitToolbarOnlyMode() }
+    }
+
     private func finishCaptureTapCandidate(_ touch: UITouch, event: UIEvent?) -> Bool {
         defer { cancelCaptureTapCandidate() }
         guard isCaptureTap(touch, event: event), isTouchScrollMode,
@@ -2377,7 +2385,9 @@ extension Ghostty.TerminalView {
         // Track touch start for keyboard restore tap detection. Finger only:
         // iPadOS answers pencil focus with the minimized-keyboard pill instead
         // of a real keyboard, so a pencil tap must not re-arm keyboard state.
-        if toolbarOnlyMode && !keyboardToolbarCollapsed,
+        // A tap that moves focus here leaves a hidden keyboard hidden.
+        dismissTapStartPoint = nil
+        if toolbarOnlyMode && !keyboardToolbarCollapsed && isFirstResponder,
            let touch = touches.first,
            touch.type == .direct {
             dismissTapStartPoint = touch.location(in: self)
@@ -2489,7 +2499,7 @@ extension Ghostty.TerminalView {
                     super.touchesBegan(touches, with: event)
                     return
                 }
-                if enclosingTerminalScrollView?.fullScreenKeyboardHidden == true {
+                if enclosingTerminalScrollView?.fullScreenKeyboardHidden == true || (toolbarOnlyMode && isFirstResponder) {
                     beginCaptureTapCandidate(touch, suppressForMomentum: false)
                 }
                 let point = touch.location(in: self)
@@ -2605,6 +2615,7 @@ extension Ghostty.TerminalView {
                 #if os(iOS) && !targetEnvironment(macCatalyst)
                 if isCaptureTap(touch, event: event) {
                     enclosingTerminalScrollView?.restoreAppKeyboard()
+                    restoreKeyboardFromTap()
                 }
                 #endif
             }
@@ -2632,7 +2643,7 @@ extension Ghostty.TerminalView {
 
         // Restore full keyboard from toolbar-only mode on tap
         // (unless the user pinned it hidden via chevron long-press)
-        if toolbarOnlyMode && !keyboardPinnedHidden && !keyboardToolbarCollapsed && isFirstResponder && touch.type == .direct {
+        if canRestoreKeyboardFromTap && touch.type == .direct {
             let allEndTouches = event?.allTouches ?? touches
             let remaining = allEndTouches.filter { $0.phase != .ended && $0.phase != .cancelled }
             if remaining.isEmpty, let startPoint = dismissTapStartPoint {
@@ -2649,6 +2660,7 @@ extension Ghostty.TerminalView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        dismissTapStartPoint = nil
         guard let touch = touches.first else {
             super.touchesCancelled(touches, with: event)
             return

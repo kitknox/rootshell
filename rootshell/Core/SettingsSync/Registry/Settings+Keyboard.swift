@@ -231,6 +231,16 @@ nonisolated extension Settings {
             "keyboardToolbarHideInFullScreenApps", default: true, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "keyboard-toolbar-hide-in-full-screen-apps",
             title: String(localized: "Hide Keyboard in Full-Screen Apps", comment: "Setting title"))
+        /// Off sends the hiding swipe to the app as well, so it scrolls.
+        static let fullScreenSwipeOnlyHides = SettingKey(
+            "keyboardToolbarFullScreenSwipeOnlyHides", default: true, group: .keyboardToolbar, policy: .localByDefault,
+            configKey: "keyboard-toolbar-full-screen-swipe-only-hides",
+            title: String(localized: "First Swipe Only Hides Keyboard", comment: "Setting title"))
+        /// Off keeps the hidden state with the pane that was swiped.
+        static let hideInAllTerminals = SettingKey(
+            "keyboardToolbarHideInAllTerminals", default: true, group: .keyboardToolbar, policy: .localByDefault,
+            configKey: "keyboard-toolbar-hide-in-all-terminals",
+            title: String(localized: "Hide Keyboard in All Terminals", comment: "Setting title"))
         static let resizeGridInScrollback = SettingKey(
             "keyboardToolbarResizeGridInScrollback", default: false, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "keyboard-toolbar-resize-grid-in-scrollback",
@@ -355,7 +365,8 @@ nonisolated extension Settings {
             minKeyWidthPhone.erased, minKeyWidthPad.erased, minKeyWidthDuoInner.erased, minKeyWidthDuoFront.erased,
             persistent.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,
             remoteScreenStripExpanded.erased, glassBarWithTerminalKeyboard.erased, hideInScrollback.erased,
-            resizeGridInScrollback.erased, hideInFullScreenApps.erased, hasSeenPinHint.erased,
+            resizeGridInScrollback.erased, hideInFullScreenApps.erased, fullScreenSwipeOnlyHides.erased,
+            hideInAllTerminals.erased, hasSeenPinHint.erased,
         ]
 
         /// The key holding a context's layout.

@@ -300,12 +300,16 @@ final class TrackpadCursorController: NSObject {
         let point = motion.position
         switch current.phase {
         case .pending, .followUp:
+            // The click can move focus here. That tap leaves a hidden keyboard hidden.
+            let wasFocused = terminal.isFirstResponder
             terminal.handleMouseDown(at: point)
             terminal.handleMouseUp(at: point)
             lastTap = (touch.timestamp, touch.location(in: terminal))
             // With the toolbar gone too, a tap down there is the way back to the keyboard.
             if touch.view is KeyboardScrollProxy {
                 _ = terminal.enclosingTerminalScrollView?.returnIfKeyboardDisplaced(at: point)
+            } else if wasFocused, terminal.keyboardAccessoryController?.toolbarOnlyHidesToolbar == true {
+                terminal.restoreKeyboardFromTap()
             }
         case .moving:
             break

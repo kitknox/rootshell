@@ -847,13 +847,13 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             nestedServerRoot = mixed ? tree.root?.serverSubtree : nil
             serverFrame = nil
         }
-        if let slidingPane, slidingPane.terminalView !== focusedPane {
+        if let slidingPane, slidingPane.terminalView !== focusedPane, slidingPane.keyboardHandoff == nil {
             keyboardSlideChanged(in: slidingPane, depth: 0)
         }
         if focusChanged, let previous = self.focusedPane,
            let wrapper = attachedContainers[ObjectIdentifier(previous)] as? Ghostty.TerminalScrollView,
-           wrapper.keyboardParked || wrapper.fullScreenKeyboardHidden {
-            wrapper.stopKeyboardParking()
+           wrapper.keyboardParked || wrapper.fullScreenKeyboardHidden, wrapper.keyboardHandoff == nil {
+            wrapper.stopKeyboardParking(focusMoved: true)
         }
         self.tree = tree
         self.focusedPane = focusedPane
@@ -1037,6 +1037,11 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                slide.reservedHeight != terminalKeyboardUnderlap {
                 slide.reservedHeight = terminalKeyboardUnderlap
             }
+        }
+        for terminal in tree.terminalLeaves {
+            guard let wrapper = terminal.enclosingTerminalScrollView, let handoff = wrapper.keyboardHandoff,
+                  handoff.underlap != wrapper.bottomUnderlap else { continue }
+            wrapper.finishKeyboardHandoff()
         }
         // Focus can move before SwiftUI delivers the new focusedPane, and
         // a newly adopted wrapper may already have a displaced keyboard.

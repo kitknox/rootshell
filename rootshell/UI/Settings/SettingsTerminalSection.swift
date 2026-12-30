@@ -33,6 +33,7 @@ struct SettingsTerminalSection: View {
     #else
     @Setting(Settings.Gestures.scrollMode) private var scrollModeEnabled
     @Setting(Settings.KeyboardToolbar.hideInScrollback) private var hideInScrollback
+    @Setting(Settings.KeyboardToolbar.hideInFullScreenApps) private var hideInFullScreenApps
     @Setting(Settings.Gestures.twoFingerLongPressDuration) private var twoFingerLongPressDuration
     @Setting(Settings.Gestures.trackpadCursorScrollStripWidth) private var trackpadCursorScrollStripWidth
     @Setting(Settings.Gestures.touchScrollSpeed) private var touchScrollSpeed
@@ -160,8 +161,28 @@ struct SettingsTerminalSection: View {
             SettingDescribedToggle(
                 Settings.KeyboardToolbar.hideInFullScreenApps,
                 title: "Hide Keyboard in Full-Screen Apps",
-                description: "Swipe down to hide the keyboard and tap to bring it back. The app receives both gestures and the grid always resizes.",
+                description: "Swipe down to hide the keyboard and tap to bring it back. The app also receives the tap, and the grid always resizes.",
                 icon: "rectangle.expand.vertical"
+            )
+            .themedRow()
+
+            if hideInFullScreenApps {
+                SettingDescribedToggle(
+                    Settings.KeyboardToolbar.fullScreenSwipeOnlyHides,
+                    title: "First Swipe Only Hides Keyboard",
+                    description: "The swipe that hides the keyboard doesn't scroll the full-screen app. Swipe again to scroll.",
+                    icon: "hand.draw",
+                    isNew: true
+                )
+                .themedRow()
+            }
+
+            SettingDescribedToggle(
+                Settings.KeyboardToolbar.hideInAllTerminals,
+                title: "Hide Keyboard in All Terminals",
+                description: "After a swipe hides the keyboard, keep it hidden in every tab and pane of the window until you tap a terminal.",
+                icon: "rectangle.on.rectangle",
+                isNew: true
             )
             .themedRow()
         }
