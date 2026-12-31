@@ -108983,6 +108983,161 @@
         }
       }
     },
+    "An exit node carries all of this device's internet traffic. If it goes offline, traffic stops until you choose another one or None." : {
+      "comment" : "Tailscale exit node footer, Whole Device mode",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنقل عقدة الخروج كل حركة الإنترنت على هذا الجهاز. إذا انقطع اتصالها، تتوقف حركة المرور حتى تختار عقدة أخرى أو «لا شيء»."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un node de sortida transporta tot el trànsit d'internet d'aquest dispositiu. Si es queda fora de línia, el trànsit s'atura fins que en triïs un altre o Cap."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Výstupní uzel přenáší veškerý internetový provoz tohoto zařízení. Pokud přejde do režimu offline, provoz se zastaví, dokud nezvolíte jiný uzel nebo možnost Žádný."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En udgangsnode fører al denne enheds internettrafik. Hvis den går offline, stopper trafikken, indtil du vælger en anden eller Ingen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Exit-Node leitet den gesamten Internetverkehr dieses Geräts weiter. Geht er offline, ruht der Datenverkehr, bis Sie einen anderen oder „Keine“ wählen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nodo de salida transporta todo el tráfico de internet de este dispositivo. Si se queda sin conexión, el tráfico se detiene hasta que elijas otro o Ninguno."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ulostulosolmu välittää kaiken tämän laitteen internetliikenteen. Jos se siirtyy offline-tilaan, liikenne pysähtyy, kunnes valitset toisen solmun tai Ei mitään."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nœud de sortie achemine tout le trafic internet de cet appareil. S’il passe hors ligne, le trafic s’arrête jusqu’à ce que vous en choisissiez un autre ou « Aucun »."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "צומת יציאה מעביר את כל תעבורת האינטרנט של מכשיר זה. אם הוא מתנתק, התעבורה נעצרת עד שתבחר צומת אחר או ״ללא״."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kilépési csomópont az eszköz teljes internetes forgalmát továbbítja. Ha offline állapotba kerül, a forgalom leáll, amíg másikat vagy a Nincs lehetőséget nem választja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nodo di uscita trasporta tutto il traffico internet di questo dispositivo. Se va offline, il traffico si interrompe finché non ne scegli un altro o Nessuno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードは、このデバイスのすべてのインターネットトラフィックを中継します。オフラインになると、別の出口ノードまたは「なし」を選択するまで通信が止まります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출구 노드는 이 기기의 모든 인터넷 트래픽을 전달합니다. 출구 노드가 오프라인이 되면 다른 노드나 ‘없음’을 선택할 때까지 트래픽이 중단됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En utgangsnode fører all internettrafikken til denne enheten. Hvis den blir frakoblet, stopper trafikken til du velger en annen eller Ingen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een uitgangsknooppunt verwerkt al het internetverkeer van dit apparaat. Als het offline gaat, stopt het verkeer totdat je een ander of ‘Geen’ kiest."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Węzeł wyjściowy przenosi cały ruch internetowy tego urządzenia. Jeśli przejdzie w tryb offline, ruch zostanie zatrzymany, dopóki nie wybierzesz innego węzła lub opcji Brak."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um nó de saída transporta todo o tráfego de internet deste dispositivo. Se ele ficar offline, o tráfego para até você escolher outro ou Nenhum."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um nó de saída transporta todo o tráfego de internet deste dispositivo. Se ficar offline, o tráfego para até escolher outro ou Nenhum."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nod de ieșire transportă tot traficul de internet al acestui dispozitiv. Dacă trece offline, traficul se oprește până alegi altul sau Niciunul."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izhodno vozlišče prenaša ves internetni promet te naprave. Če izgubi povezavo, se promet ustavi, dokler ne izberete drugega ali možnosti Brez."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En utgångsnod hanterar all internettrafik på den här enheten. Om den går offline stoppas trafiken tills du väljer en annan eller Ingen."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вихідний вузол передає весь інтернет-трафік цього пристрою. Якщо він перейде в офлайн, трафік зупиниться, доки ви не виберете інший вузол або «Немає»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nút thoát truyền tải toàn bộ lưu lượng internet của thiết bị này. Nếu nút ngoại tuyến, lưu lượng sẽ dừng cho đến khi bạn chọn nút khác hoặc “Không có”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口节点会承载此设备的所有互联网流量。如果它离线，流量会停止，直到你选择其他出口节点或“无”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口節點會承載此裝置的所有網際網路流量。如果它離線，流量會停止，直到你選擇其他出口節點或「無」。"
+          }
+        }
+      }
+    },
     "An exit node sends all of rootshell's connections through that device. Other apps aren't affected." : {
       "comment" : "Tailscale in-app footer: exit node",
       "localizations" : {
@@ -158736,6 +158891,315 @@
         }
       }
     },
+    "Block Incoming Connections" : {
+      "comment" : "Tailscale shields-up toggle",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حظر الاتصالات الواردة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloqueja les connexions entrants"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokovat příchozí připojení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloker indgående forbindelser"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eingehende Verbindungen blockieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear conexiones entrantes"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estä saapuvat yhteydet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquer les connexions entrantes"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חסימת חיבורים נכנסים"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bejövő kapcsolatok blokkolása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocca connessioni in entrata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "受信接続をブロック"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "들어오는 연결 차단"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokker innkommende tilkoblinger"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inkomende verbindingen blokkeren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokuj połączenia przychodzące"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear Conexões de Entrada"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear ligações de entrada"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blochează conexiunile de intrare"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokiraj dohodne povezave"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blockera inkommande anslutningar"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Блокувати вхідні з'єднання"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chặn kết nối đến"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻止传入连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "封鎖傳入連線"
+          }
+        }
+      }
+    },
+    "Block Incoming Connections stops other tailnet devices from connecting to this one." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمنع «حظر الاتصالات الواردة» أجهزة tailnet الأخرى من الاتصال بهذا الجهاز."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Bloqueja les connexions entrants» impedeix que altres dispositius de la tailnet es connectin a aquest."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Blokovat příchozí připojení“ zabrání ostatním zařízením v síti tailnet připojit se k tomuto zařízení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Bloker indgående forbindelser” forhindrer andre tailnet-enheder i at oprette forbindelse til denne."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Eingehende Verbindungen blockieren“ verhindert, dass sich andere tailnet-Geräte mit diesem Gerät verbinden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Bloquear conexiones entrantes» impide que otros dispositivos de la tailnet se conecten a este."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Estä saapuvat yhteydet” estää muita tailnetin laitteita yhdistämästä tähän laitteeseen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Bloquer les connexions entrantes » empêche les autres appareils du tailnet de se connecter à celui-ci."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "״חסימת חיבורים נכנסים״ מונעת ממכשירים אחרים ב-tailnet להתחבר למכשיר זה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A „Bejövő kapcsolatok blokkolása” megakadályozza, hogy a tailnet más eszközei csatlakozzanak ehhez az eszközhöz."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Blocca connessioni in entrata» impedisce agli altri dispositivi della tailnet di connettersi a questo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「受信接続をブロック」をオンにすると、tailnetの他のデバイスからこのデバイスに接続できなくなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘들어오는 연결 차단’은 다른 tailnet 기기가 이 기기에 연결하지 못하게 합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Blokker innkommende tilkoblinger» hindrer andre tailnet-enheter i å koble til denne."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Inkomende verbindingen blokkeren’ voorkomt dat andere apparaten in het tailnet verbinding maken met dit apparaat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Blokuj połączenia przychodzące” uniemożliwia innym urządzeniom w sieci tailnet łączenie się z tym urządzeniem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Bloquear Conexões de Entrada” impede que outros dispositivos da tailnet se conectem a este."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Bloquear ligações de entrada” impede que outros dispositivos da tailnet se liguem a este."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Blochează conexiunile de intrare” împiedică alte dispozitive din tailnet să se conecteze la acesta."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "»Blokiraj dohodne povezave« drugim napravam v omrežju tailnet prepreči povezovanje s to napravo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Blockera inkommande anslutningar” hindrar andra tailnet-enheter från att ansluta till den här."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Блокувати вхідні з'єднання» не дає іншим пристроям мережі tailnet підключатися до цього пристрою."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Chặn kết nối đến” ngăn các thiết bị khác trong tailnet kết nối tới thiết bị này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“阻止传入连接”会阻止其他 tailnet 设备连接到此设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「封鎖傳入連線」會阻止其他 tailnet 裝置連線至此裝置。"
+          }
+        }
+      }
+    },
     "Block WebRTC on Routed Pages" : {
       "comment" : "Browser setting\nSetting title",
       "localizations" : {
@@ -172193,6 +172657,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法向 %1$@ 驗證：%2$@。"
+          }
+        }
+      }
+    },
+    "Can’t Insert Text" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتعذّر إدراج النص"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es pot inserir el text"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text nelze vložit"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan ikke indsætte tekst"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text kann nicht eingefügt werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede insertar el texto"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekstiä ei voi syöttää"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’insérer le texte"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לא ניתן להכניס את הטקסט"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A szöveg nem szúrható be"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile inserire il testo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストを挿入できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트를 삽입할 수 없음"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan ikke sette inn tekst"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan tekst niet invoegen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie można wstawić tekstu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não É Possível Inserir o Texto"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível inserir o texto"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Textul nu poate fi inserat"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Besedila ni mogoče vstaviti"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det går inte att infoga texten"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдається вставити текст"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể chèn văn bản"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法插入文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法插入文字"
           }
         }
       }
@@ -392537,7 +393155,7 @@
       }
     },
     "Exit Node" : {
-      "comment" : "Tailscale in-app exit node picker",
+      "comment" : "Tailscale exit node picker title\nTailscale in-app exit node picker",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -489588,6 +490206,161 @@
         }
       }
     },
+    "How Tailscale connects was changed in Settings. Try again." : {
+      "comment" : "Tailscale exit node error: the mode was switched meanwhile",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تغيير طريقة اتصال Tailscale في الإعدادات. حاول مرة أخرى."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La manera de connectar-se de Tailscale ha canviat a Configuració. Torna-ho a provar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Způsob připojení Tailscale byl změněn v Nastavení. Zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Måden, Tailscale opretter forbindelse på, blev ændret i Indstillinger. Prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindungsart von Tailscale wurde in den Einstellungen geändert. Versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La forma en que se conecta Tailscale ha cambiado en Ajustes. Inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscalen yhteystapa vaihdettiin Asetuksissa. Yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode de connexion de Tailscale a été modifié dans les Réglages. Réessayez."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אופן החיבור של Tailscale השתנה בהגדרות. נסה שוב."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Tailscale csatlakozási módja megváltozott a Beállításokban. Próbálja újra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La modalità di connessione di Tailscale è stata modificata in Impostazioni. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscaleの接続方法が設定で変更されました。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에서 Tailscale 연결 방식이 변경되었습니다. 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Måten Tailscale kobler til på, ble endret i Innstillinger. Prøv igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De manier waarop Tailscale verbinding maakt, is gewijzigd in Instellingen. Probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sposób łączenia Tailscale został zmieniony w Ustawieniach. Spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A forma como o Tailscale se conecta foi alterada em Ajustes. Tente novamente."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A forma como o Tailscale se liga foi alterada nas Definições. Tente novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modul în care se conectează Tailscale a fost schimbat în Setări. Încearcă din nou."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Način povezovanja Tailscale je bil spremenjen v Nastavitvah. Poskusite znova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sättet som Tailscale ansluter på ändrades i Inställningar. Försök igen."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спосіб підключення Tailscale було змінено в Налаштуваннях. Спробуйте ще раз."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cách Tailscale kết nối đã được thay đổi trong Cài đặt. Hãy thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 的连接方式已在设置中更改。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 的連線方式已在設定中變更。請再試一次。"
+          }
+        }
+      }
+    },
     "How to generate an API key" : {
       "localizations" : {
         "ar" : {
@@ -572552,6 +573325,314 @@
         }
       }
     },
+    "Let programs show an image by naming a file or shared memory on this device instead of sending it. Any program or host in an allowed pane can then check which files exist here, and delete temporary image files and shared memory. Most programs send the image when this is off." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح للبرامج بعرض صورة بذكر اسم ملف أو ذاكرة مشتركة على هذا الجهاز بدلاً من إرسالها. يمكن عندئذٍ لأي برنامج أو مضيف في جزء مسموح به معرفة الملفات الموجودة هنا، وحذف ملفات الصور المؤقتة والذاكرة المشتركة. ترسل معظم البرامج الصورة عند إيقاف هذا الخيار."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet que els programes mostrin una imatge indicant un fitxer o memòria compartida d'aquest dispositiu en lloc d'enviar-la. Aleshores, qualsevol programa o amfitrió d'un plafó permès pot comprovar quins fitxers hi ha aquí i suprimir fitxers d'imatge temporals i memòria compartida. La majoria de programes envien la imatge quan això està desactivat."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umožní programům zobrazit obrázek odkazem na soubor nebo sdílenou paměť v tomto zařízení, aniž by ho posílaly. Jakýkoli program nebo hostitel v povoleném panelu pak může zjistit, které soubory zde existují, a mazat dočasné soubory obrázků a sdílenou paměť. Pokud je volba vypnutá, většina programů obrázek pošle."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lad programmer vise et billede ved at angive en fil eller delt hukommelse på denne enhed i stedet for at sende det. Ethvert program eller enhver vært i en tilladt rude kan så se, hvilke filer der findes her, og slette midlertidige billedfiler og delt hukommelse. De fleste programmer sender billedet, når dette er slået fra."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programme können ein Bild anzeigen, indem sie eine Datei oder gemeinsam genutzten Speicher auf diesem Gerät angeben, statt es zu senden. Jedes Programm und jeder Host in einem erlaubten Bereich kann dann prüfen, welche Dateien hier vorhanden sind, und temporäre Bilddateien sowie gemeinsam genutzten Speicher löschen. Ist dies deaktiviert, senden die meisten Programme das Bild."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que los programas muestren una imagen indicando un archivo o memoria compartida de este dispositivo en lugar de enviarla. Cualquier programa o host de un panel permitido podrá entonces comprobar qué archivos existen aquí y eliminar archivos de imagen temporales y memoria compartida. La mayoría de los programas envían la imagen cuando esto está desactivado."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anna ohjelmien näyttää kuva nimeämällä tämän laitteen tiedosto tai jaettu muisti kuvan lähettämisen sijaan. Mikä tahansa sallitun ruudun ohjelma tai isäntä voi silloin tarkistaa, mitä tiedostoja täällä on, ja poistaa väliaikaisia kuvatiedostoja ja jaettua muistia. Useimmat ohjelmat lähettävät kuvan, kun tämä on pois päältä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet aux programmes d’afficher une image en désignant un fichier ou une mémoire partagée de cet appareil au lieu de l’envoyer. Tout programme ou hôte d’un panneau autorisé peut alors vérifier quels fichiers existent ici, et supprimer des fichiers image temporaires et de la mémoire partagée. La plupart des programmes envoient l’image lorsque cette option est désactivée."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אפשר לתוכניות להציג תמונה על ידי ציון קובץ או זיכרון משותף במכשיר זה במקום לשלוח אותה. כל תוכנית או מארח בחלונית מותרת יוכלו אז לבדוק אילו קבצים קיימים כאן, ולמחוק קובצי תמונה זמניים וזיכרון משותף. רוב התוכניות שולחות את התמונה כשאפשרות זו כבויה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lehetővé teszi, hogy a programok úgy jelenítsenek meg képet, hogy elküldés helyett egy ezen az eszközön lévő fájlt vagy megosztott memóriát neveznek meg. Ekkor az engedélyezett panelek bármely programja vagy gazdagépe ellenőrizheti, milyen fájlok vannak itt, és törölhet ideiglenes képfájlokat és megosztott memóriát. Ha ez ki van kapcsolva, a legtöbb program elküldi a képet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti ai programmi di mostrare un'immagine indicando un file o memoria condivisa su questo dispositivo invece di inviarla. Qualsiasi programma o host in un riquadro consentito può quindi verificare quali file esistono qui ed eliminare file immagine temporanei e memoria condivisa. La maggior parte dei programmi invia l'immagine quando questa opzione è disattivata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プログラムが画像を送信する代わりに、このデバイス上のファイルや共有メモリを指定して画像を表示できるようにします。許可したペイン内のプログラムやホストは、ここにどのファイルがあるかを確認したり、一時画像ファイルや共有メモリを削除したりできるようになります。オフの場合、ほとんどのプログラムは画像を送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램이 이미지를 보내는 대신 이 기기의 파일이나 공유 메모리를 지정하여 이미지를 표시하도록 허용합니다. 그러면 허용된 분할 영역의 모든 프로그램이나 호스트가 여기에 어떤 파일이 있는지 확인하고 임시 이미지 파일과 공유 메모리를 삭제할 수 있습니다. 이 옵션이 꺼져 있으면 대부분의 프로그램은 이미지를 보냅니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La programmer vise et bilde ved å oppgi en fil eller delt minne på denne enheten i stedet for å sende det. Alle programmer og verter i en tillatt rute kan da sjekke hvilke filer som finnes her, og slette midlertidige bildefiler og delt minne. De fleste programmer sender bildet når dette er av."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat programma’s een afbeelding tonen door een bestand of gedeeld geheugen op dit apparaat te noemen in plaats van de afbeelding te versturen. Elk programma of elke host in een toegestaan deelvenster kan dan nagaan welke bestanden hier staan, en tijdelijke afbeeldingsbestanden en gedeeld geheugen verwijderen. De meeste programma’s versturen de afbeelding als dit uit staat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwala programom wyświetlać obraz przez wskazanie pliku lub pamięci współdzielonej na tym urządzeniu zamiast jego wysyłania. Każdy program lub host w dozwolonym panelu może wtedy sprawdzić, jakie pliki się tu znajdują, oraz usuwać tymczasowe pliki obrazów i pamięć współdzieloną. Gdy ta opcja jest wyłączona, większość programów wysyła obraz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita que programas mostrem uma imagem indicando um arquivo ou memória compartilhada neste dispositivo em vez de enviá-la. Qualquer programa ou host em um painel permitido poderá então verificar quais arquivos existem aqui e apagar arquivos de imagem temporários e memória compartilhada. A maioria dos programas envia a imagem quando esta opção está desativada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita que os programas mostrem uma imagem indicando um ficheiro ou memória partilhada neste dispositivo em vez de a enviarem. Qualquer programa ou anfitrião num painel permitido pode então verificar que ficheiros existem aqui e eliminar ficheiros de imagem temporários e memória partilhada. A maioria dos programas envia a imagem quando esta opção está desativada."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite programelor să afișeze o imagine indicând un fișier sau o memorie partajată de pe acest dispozitiv în loc să o trimită. Orice program sau gazdă dintr-un panou permis poate verifica apoi ce fișiere există aici și poate șterge fișiere imagine temporare și memorie partajată. Majoritatea programelor trimit imaginea când această opțiune este dezactivată."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programom omogoči prikaz slike z navedbo datoteke ali skupnega pomnilnika v tej napravi, namesto da bi jo poslali. Vsak program ali gostitelj v dovoljenem podoknu lahko nato preveri, katere datoteke so tukaj, ter izbriše začasne slikovne datoteke in skupni pomnilnik. Ko je ta možnost izklopljena, večina programov sliko pošlje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Låt program visa en bild genom att ange en fil eller delat minne på den här enheten i stället för att skicka den. Alla program och värdar i en tillåten ruta kan då kontrollera vilka filer som finns här och radera tillfälliga bildfiler och delat minne. De flesta program skickar bilden när det här är av."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дозволяє програмам показувати зображення, указуючи файл або спільну пам'ять на цьому пристрої, замість того щоб надсилати його. Тоді будь-яка програма чи хост у дозволеній панелі зможе перевіряти, які файли тут є, і видаляти тимчасові файли зображень та спільну пам'ять. Коли цей параметр вимкнено, більшість програм надсилають зображення."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho phép chương trình hiển thị hình ảnh bằng cách chỉ định một tệp hoặc bộ nhớ dùng chung trên thiết bị này thay vì gửi hình ảnh. Khi đó, mọi chương trình hoặc máy chủ trong ngăn được phép có thể kiểm tra những tệp nào tồn tại ở đây, đồng thời xóa các tệp hình ảnh tạm thời và bộ nhớ dùng chung. Hầu hết chương trình sẽ gửi hình ảnh khi tùy chọn này tắt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许程序通过指定此设备上的文件或共享内存来显示图片，而无需发送图片。这样，允许的窗格中的任何程序或主机都可以检查此处存在哪些文件，并删除临时图片文件和共享内存。关闭此选项时，大多数程序会发送图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許程式透過指定此裝置上的檔案或共享記憶體來顯示圖片，而不必傳送圖片。如此一來，允許的窗格中的任何程式或主機都可以檢查此處有哪些檔案，並刪除暫存圖片檔案和共享記憶體。關閉此選項時，大多數程式會傳送圖片。"
+          }
+        }
+      }
+    },
+    "Let programs show an image by naming a file or shared memory on this Mac instead of sending it. Any program or host in an allowed pane can then check which files exist here, and delete temporary image files and shared memory. That includes a host you reach by typing ssh in a local shell. Most programs send the image when this is off." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح للبرامج بعرض صورة بذكر اسم ملف أو ذاكرة مشتركة على هذا الـ Mac بدلاً من إرسالها. يمكن عندئذٍ لأي برنامج أو مضيف في جزء مسموح به معرفة الملفات الموجودة هنا، وحذف ملفات الصور المؤقتة والذاكرة المشتركة. ويشمل ذلك أي مضيف تصل إليه بكتابة ssh في صدفة محلية. ترسل معظم البرامج الصورة عند إيقاف هذا الخيار."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet que els programes mostrin una imatge indicant un fitxer o memòria compartida d'aquest Mac en lloc d'enviar-la. Aleshores, qualsevol programa o amfitrió d'un plafó permès pot comprovar quins fitxers hi ha aquí i suprimir fitxers d'imatge temporals i memòria compartida. Això inclou un amfitrió al qual accedeixis escrivint ssh en un shell local. La majoria de programes envien la imatge quan això està desactivat."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umožní programům zobrazit obrázek odkazem na soubor nebo sdílenou paměť na tomto Macu, aniž by ho posílaly. Jakýkoli program nebo hostitel v povoleném panelu pak může zjistit, které soubory zde existují, a mazat dočasné soubory obrázků a sdílenou paměť. Platí to i pro hostitele, ke kterému se připojíte zadáním ssh v lokálním shellu. Pokud je volba vypnutá, většina programů obrázek pošle."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lad programmer vise et billede ved at angive en fil eller delt hukommelse på denne Mac i stedet for at sende det. Ethvert program eller enhver vært i en tilladt rude kan så se, hvilke filer der findes her, og slette midlertidige billedfiler og delt hukommelse. Det gælder også en vært, du når ved at skrive ssh i en lokal shell. De fleste programmer sender billedet, når dette er slået fra."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programme können ein Bild anzeigen, indem sie eine Datei oder gemeinsam genutzten Speicher auf diesem Mac angeben, statt es zu senden. Jedes Programm und jeder Host in einem erlaubten Bereich kann dann prüfen, welche Dateien hier vorhanden sind, und temporäre Bilddateien sowie gemeinsam genutzten Speicher löschen. Das gilt auch für Hosts, die Sie durch Eingabe von ssh in einer lokalen Shell erreichen. Ist dies deaktiviert, senden die meisten Programme das Bild."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite que los programas muestren una imagen indicando un archivo o memoria compartida de este Mac en lugar de enviarla. Cualquier programa o host de un panel permitido podrá entonces comprobar qué archivos existen aquí y eliminar archivos de imagen temporales y memoria compartida. Esto incluye un host al que accedas escribiendo ssh en una shell local. La mayoría de los programas envían la imagen cuando esto está desactivado."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anna ohjelmien näyttää kuva nimeämällä tämän Macin tiedosto tai jaettu muisti kuvan lähettämisen sijaan. Mikä tahansa sallitun ruudun ohjelma tai isäntä voi silloin tarkistaa, mitä tiedostoja täällä on, ja poistaa väliaikaisia kuvatiedostoja ja jaettua muistia. Tämä koskee myös isäntää, johon yhdistät kirjoittamalla ssh paikallisessa komentotulkissa. Useimmat ohjelmat lähettävät kuvan, kun tämä on pois päältä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permet aux programmes d’afficher une image en désignant un fichier ou une mémoire partagée de ce Mac au lieu de l’envoyer. Tout programme ou hôte d’un panneau autorisé peut alors vérifier quels fichiers existent ici, et supprimer des fichiers image temporaires et de la mémoire partagée. Cela inclut un hôte auquel vous accédez en saisissant ssh dans un shell local. La plupart des programmes envoient l’image lorsque cette option est désactivée."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אפשר לתוכניות להציג תמונה על ידי ציון קובץ או זיכרון משותף ב-Mac זה במקום לשלוח אותה. כל תוכנית או מארח בחלונית מותרת יוכלו אז לבדוק אילו קבצים קיימים כאן, ולמחוק קובצי תמונה זמניים וזיכרון משותף. זה כולל מארח שאליו מגיעים על ידי הקלדת ssh במעטפת מקומית. רוב התוכניות שולחות את התמונה כשאפשרות זו כבויה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lehetővé teszi, hogy a programok úgy jelenítsenek meg képet, hogy elküldés helyett egy ezen a Macen lévő fájlt vagy megosztott memóriát neveznek meg. Ekkor az engedélyezett panelek bármely programja vagy gazdagépe ellenőrizheti, milyen fájlok vannak itt, és törölhet ideiglenes képfájlokat és megosztott memóriát. Ez arra a gazdagépre is vonatkozik, amelyhez a helyi shellben az ssh beírásával csatlakozik. Ha ez ki van kapcsolva, a legtöbb program elküldi a képet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti ai programmi di mostrare un'immagine indicando un file o memoria condivisa su questo Mac invece di inviarla. Qualsiasi programma o host in un riquadro consentito può quindi verificare quali file esistono qui ed eliminare file immagine temporanei e memoria condivisa. Questo include un host che raggiungi digitando ssh in una shell locale. La maggior parte dei programmi invia l'immagine quando questa opzione è disattivata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プログラムが画像を送信する代わりに、このMac上のファイルや共有メモリを指定して画像を表示できるようにします。許可したペイン内のプログラムやホストは、ここにどのファイルがあるかを確認したり、一時画像ファイルや共有メモリを削除したりできるようになります。ローカルシェルでsshと入力して接続したホストも含まれます。オフの場合、ほとんどのプログラムは画像を送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램이 이미지를 보내는 대신 이 Mac의 파일이나 공유 메모리를 지정하여 이미지를 표시하도록 허용합니다. 그러면 허용된 분할 영역의 모든 프로그램이나 호스트가 여기에 어떤 파일이 있는지 확인하고 임시 이미지 파일과 공유 메모리를 삭제할 수 있습니다. 로컬 셸에서 ssh를 입력하여 연결한 호스트도 포함됩니다. 이 옵션이 꺼져 있으면 대부분의 프로그램은 이미지를 보냅니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La programmer vise et bilde ved å oppgi en fil eller delt minne på denne Macen i stedet for å sende det. Alle programmer og verter i en tillatt rute kan da sjekke hvilke filer som finnes her, og slette midlertidige bildefiler og delt minne. Det gjelder også en vert du når ved å skrive ssh i et lokalt skall. De fleste programmer sender bildet når dette er av."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat programma’s een afbeelding tonen door een bestand of gedeeld geheugen op deze Mac te noemen in plaats van de afbeelding te versturen. Elk programma of elke host in een toegestaan deelvenster kan dan nagaan welke bestanden hier staan, en tijdelijke afbeeldingsbestanden en gedeeld geheugen verwijderen. Dat geldt ook voor een host die je bereikt door ssh te typen in een lokale shell. De meeste programma’s versturen de afbeelding als dit uit staat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwala programom wyświetlać obraz przez wskazanie pliku lub pamięci współdzielonej na tym Macu zamiast jego wysyłania. Każdy program lub host w dozwolonym panelu może wtedy sprawdzić, jakie pliki się tu znajdują, oraz usuwać tymczasowe pliki obrazów i pamięć współdzieloną. Dotyczy to także hosta, z którym łączysz się, wpisując ssh w lokalnej powłoce. Gdy ta opcja jest wyłączona, większość programów wysyła obraz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita que programas mostrem uma imagem indicando um arquivo ou memória compartilhada neste Mac em vez de enviá-la. Qualquer programa ou host em um painel permitido poderá então verificar quais arquivos existem aqui e apagar arquivos de imagem temporários e memória compartilhada. Isso inclui um host que você acessa digitando ssh em um shell local. A maioria dos programas envia a imagem quando esta opção está desativada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita que os programas mostrem uma imagem indicando um ficheiro ou memória partilhada neste Mac em vez de a enviarem. Qualquer programa ou anfitrião num painel permitido pode então verificar que ficheiros existem aqui e eliminar ficheiros de imagem temporários e memória partilhada. Isto inclui um anfitrião a que aceda escrevendo ssh numa shell local. A maioria dos programas envia a imagem quando esta opção está desativada."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite programelor să afișeze o imagine indicând un fișier sau o memorie partajată de pe acest Mac în loc să o trimită. Orice program sau gazdă dintr-un panou permis poate verifica apoi ce fișiere există aici și poate șterge fișiere imagine temporare și memorie partajată. Aceasta include o gazdă la care ajungi tastând ssh într-un shell local. Majoritatea programelor trimit imaginea când această opțiune este dezactivată."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programom omogoči prikaz slike z navedbo datoteke ali skupnega pomnilnika v tem Macu, namesto da bi jo poslali. Vsak program ali gostitelj v dovoljenem podoknu lahko nato preveri, katere datoteke so tukaj, ter izbriše začasne slikovne datoteke in skupni pomnilnik. To velja tudi za gostitelja, do katerega dostopate z vnosom ssh v lokalni lupini. Ko je ta možnost izklopljena, večina programov sliko pošlje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Låt program visa en bild genom att ange en fil eller delat minne på den här Mac-datorn i stället för att skicka den. Alla program och värdar i en tillåten ruta kan då kontrollera vilka filer som finns här och radera tillfälliga bildfiler och delat minne. Det gäller även en värd som du når genom att skriva ssh i ett lokalt skal. De flesta program skickar bilden när det här är av."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дозволяє програмам показувати зображення, указуючи файл або спільну пам'ять на цьому Mac, замість того щоб надсилати його. Тоді будь-яка програма чи хост у дозволеній панелі зможе перевіряти, які файли тут є, і видаляти тимчасові файли зображень та спільну пам'ять. Це стосується й хоста, до якого ви підключаєтеся, ввівши ssh у локальній оболонці. Коли цей параметр вимкнено, більшість програм надсилають зображення."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho phép chương trình hiển thị hình ảnh bằng cách chỉ định một tệp hoặc bộ nhớ dùng chung trên máy Mac này thay vì gửi hình ảnh. Khi đó, mọi chương trình hoặc máy chủ trong ngăn được phép có thể kiểm tra những tệp nào tồn tại ở đây, đồng thời xóa các tệp hình ảnh tạm thời và bộ nhớ dùng chung. Điều này bao gồm cả máy chủ mà bạn kết nối bằng cách nhập ssh trong shell cục bộ. Hầu hết chương trình sẽ gửi hình ảnh khi tùy chọn này tắt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许程序通过指定此 Mac 上的文件或共享内存来显示图片，而无需发送图片。这样，允许的窗格中的任何程序或主机都可以检查此处存在哪些文件，并删除临时图片文件和共享内存。这也包括你在本地 Shell 中输入 ssh 所连接的主机。关闭此选项时，大多数程序会发送图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許程式透過指定此 Mac 上的檔案或共享記憶體來顯示圖片，而不必傳送圖片。如此一來，允許的窗格中的任何程式或主機都可以檢查此處有哪些檔案，並刪除暫存圖片檔案和共享記憶體。這也包括你在本機 Shell 中輸入 ssh 所連線的主機。關閉此選項時，大多數程式會傳送圖片。"
+          }
+        }
+      }
+    },
     "Let the keyboard float beyond the app window. To float or dock it, change placement on Apple’s keyboard, then switch back." : {
       "localizations" : {
         "ar" : {
@@ -582452,6 +583533,470 @@
         }
       }
     },
+    "Load Images from Files" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحميل الصور من الملفات"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carrega imatges de fitxers"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Načítat obrázky ze souborů"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indlæs billeder fra filer"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder aus Dateien laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargar imágenes desde archivos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lataa kuvat tiedostoista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charger les images depuis des fichiers"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "טעינת תמונות מקבצים"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Képek betöltése fájlokból"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carica immagini da file"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルから画像を読み込む"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일에서 이미지 불러오기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last inn bilder fra filer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afbeeldingen uit bestanden laden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wczytuj obrazy z plików"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar Imagens de Arquivos"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar imagens de ficheiros"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Încarcă imagini din fișiere"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naloži slike iz datotek"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läs in bilder från filer"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантажувати зображення з файлів"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải hình ảnh từ tệp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从文件加载图片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從檔案載入圖片"
+          }
+        }
+      }
+    },
+    "Load Images from Files (Local)" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحميل الصور من الملفات (محلي)"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carrega imatges de fitxers (local)"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Načítat obrázky ze souborů (místní)"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indlæs billeder fra filer (lokalt)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder aus Dateien laden (Lokal)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargar imágenes desde archivos (local)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lataa kuvat tiedostoista (paikallinen)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charger les images depuis des fichiers (local)"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "טעינת תמונות מקבצים (מקומי)"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Képek betöltése fájlokból (helyi)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carica immagini da file (locale)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルから画像を読み込む（ローカル）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일에서 이미지 불러오기(로컬)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last inn bilder fra filer (lokalt)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afbeeldingen uit bestanden laden (lokaal)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wczytuj obrazy z plików (lokalnie)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar Imagens de Arquivos (Local)"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar imagens de ficheiros (local)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Încarcă imagini din fișiere (local)"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naloži slike iz datotek (krajevno)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läs in bilder från filer (lokalt)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантажувати зображення з файлів (локально)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải hình ảnh từ tệp (Cục bộ)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从文件加载图片（本地）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從檔案載入圖片（本機）"
+          }
+        }
+      }
+    },
+    "Load Images from Files (Remote)" : {
+      "comment" : "Setting title",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحميل الصور من الملفات (بعيد)"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carrega imatges de fitxers (remot)"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Načítat obrázky ze souborů (vzdálené)"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indlæs billeder fra filer (eksternt)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder aus Dateien laden (Remote)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargar imágenes desde archivos (remoto)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lataa kuvat tiedostoista (etä)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charger les images depuis des fichiers (distant)"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "טעינת תמונות מקבצים (מרוחק)"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Képek betöltése fájlokból (távoli)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carica immagini da file (remoto)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルから画像を読み込む（リモート）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일에서 이미지 불러오기(원격)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last inn bilder fra filer (eksternt)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afbeeldingen uit bestanden laden (extern)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wczytuj obrazy z plików (zdalnie)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar Imagens de Arquivos (Remoto)"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregar imagens de ficheiros (remoto)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Încarcă imagini din fișiere (la distanță)"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naloži slike iz datotek (oddaljeno)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läs in bilder från filer (fjärr)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантажувати зображення з файлів (віддалено)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tải hình ảnh từ tệp (Từ xa)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从文件加载图片（远程）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從檔案載入圖片（遠端）"
+          }
+        }
+      }
+    },
     "Load More" : {
       "comment" : "File manager: load next page of S3 listing",
       "localizations" : {
@@ -583991,6 +585536,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在載入可用影片⋯"
+          }
+        }
+      }
+    },
+    "Loading exit nodes…" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ تحميل عقد الخروج…"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregant nodes de sortida…"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Načítání výstupních uzlů…"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indlæser udgangsnoder…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit-Nodes werden geladen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargando nodos de salida…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ladataan ulostulosolmuja…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement des nœuds de sortie…"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "טוען צומתי יציאה…"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilépési csomópontok betöltése…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caricamento dei nodi di uscita…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードを読み込み中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출구 노드 불러오는 중…"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laster inn utgangsnoder …"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uitgangsknooppunten laden…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wczytywanie węzłów wyjściowych…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregando nós de saída…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A carregar nós de saída…"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se încarcă nodurile de ieșire…"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nalaganje izhodnih vozlišč…"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läser in utgångsnoder…"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантаження вихідних вузлів…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tải nút thoát…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载出口节点…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入出口節點…"
           }
         }
       }
@@ -587701,6 +589400,160 @@
         }
       }
     },
+    "Local Panes" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأجزاء المحلية"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plafons locals"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Místní panely"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokale ruder"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokale Bereiche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paneles locales"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paikalliset ruudut"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panneaux locaux"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חלוניות מקומיות"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helyi panelek"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riquadri locali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルペイン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 분할 영역"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokale ruter"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokale deelvensters"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panele lokalne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painéis Locais"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painéis locais"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panouri locale"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krajevna podokna"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokala rutor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальні панелі"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngăn cục bộ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地窗格"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機窗格"
+          }
+        }
+      }
+    },
     "Local port" : {
       "comment" : "Port forward field placeholder",
       "localizations" : {
@@ -590790,6 +592643,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "位置：%@"
+          }
+        }
+      }
+    },
+    "Locations" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المواقع"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ubicacions"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umístění"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Placeringer"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standorte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ubicaciones"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sijainnit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emplacements"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "מיקומים"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helyek"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posizioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "場所"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위치"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plasseringer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locaties"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokalizacje"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locais"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Localizações"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locații"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokacije"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Platser"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розташування"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vị trí"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置"
           }
         }
       }
@@ -659687,6 +661694,161 @@
         }
       }
     },
+    "No exit nodes match." : {
+      "comment" : "Tailscale exit node search: no results",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد عقد خروج مطابقة."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hi ha cap node de sortida que coincideixi."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádné odpovídající výstupní uzly."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingen udgangsnoder matcher."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine passenden Exit-Nodes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay nodos de salida que coincidan."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei vastaavia ulostulosolmuja."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun nœud de sortie correspondant."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "אין צומתי יציאה תואמים."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nincs egyező kilépési csomópont."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun nodo di uscita corrispondente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致する出口ノードがありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 출구 노드가 없습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingen utgangsnoder samsvarer."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen overeenkomende uitgangsknooppunten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak pasujących węzłów wyjściowych."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum nó de saída correspondente."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum nó de saída correspondente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niciun nod de ieșire potrivit."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni ujemajočih se izhodnih vozlišč."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inga utgångsnoder matchar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Немає відповідних вихідних вузлів."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có nút thoát nào khớp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配的出口节点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合的出口節點。"
+          }
+        }
+      }
+    },
     "No exit nodes on this tailnet." : {
       "comment" : "Browser exit nodes empty",
       "localizations" : {
@@ -664007,6 +666169,316 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未記錄位置"
+          }
+        }
+      }
+    },
+    "No longer an exit node" : {
+      "comment" : "Tailscale: the chosen device stopped offering to be an exit node",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يعد عقدة خروج"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja no és un node de sortida"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Už není výstupním uzlem"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke længere en udgangsnode"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Exit-Node mehr"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no es un nodo de salida"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei enää ulostulosolmu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’est plus un nœud de sortie"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "כבר לא צומת יציאה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Már nem kilépési csomópont"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è più un nodo di uscita"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードではなくなりました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 이상 출구 노드가 아님"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke lenger en utgangsnode"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen uitgangsknooppunt meer"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie jest już węzłem wyjściowym"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é mais um nó de saída"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já não é um nó de saída"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu mai este un nod de ieșire"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni več izhodno vozlišče"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inte längre en utgångsnod"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Більше не є вихідним вузлом"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không còn là nút thoát"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再是出口节点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再是出口節點"
+          }
+        }
+      }
+    },
+    "No longer an exit node, traffic is stopped" : {
+      "comment" : "Tailscale exit node state: the device stopped offering to be one",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يعد عقدة خروج، وحركة المرور متوقفة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja no és un node de sortida, el trànsit està aturat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Už není výstupním uzlem, provoz je zastaven"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke længere en udgangsnode, trafikken er stoppet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Exit-Node mehr, Datenverkehr angehalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no es un nodo de salida, el tráfico está detenido"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei enää ulostulosolmu, liikenne on pysäytetty"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’est plus un nœud de sortie, trafic interrompu"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "כבר לא צומת יציאה, התעבורה נעצרה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Már nem kilépési csomópont, a forgalom leállt"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è più un nodo di uscita, traffico interrotto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードではなくなったため、通信は停止中です"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 이상 출구 노드가 아님, 트래픽 중단됨"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke lenger en utgangsnode, trafikken er stoppet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen uitgangsknooppunt meer, verkeer is gestopt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie jest już węzłem wyjściowym, ruch jest zatrzymany"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é mais um nó de saída, o tráfego está parado"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já não é um nó de saída, o tráfego está parado"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu mai este un nod de ieșire, traficul este oprit"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni več izhodno vozlišče, promet je ustavljen"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inte längre en utgångsnod, trafiken är stoppad"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Більше не є вихідним вузлом, трафік зупинено"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không còn là nút thoát, lưu lượng đã dừng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再是出口节点，流量已停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再是出口節點，流量已停止"
           }
         }
       }
@@ -682857,6 +685329,161 @@
         }
       }
     },
+    "Not in use, disconnect and connect again" : {
+      "comment" : "Tailscale exit node state: the system refused the VPN's routes",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير مستخدمة، اقطع الاتصال ثم اتصل مجددًا"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No s'està fent servir, desconnecta i torna a connectar"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nepoužívá se, odpojte se a znovu připojte"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke i brug, afbryd og opret forbindelse igen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht in Verwendung, trennen und erneut verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No está en uso, desconecta y vuelve a conectar"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei käytössä, katkaise yhteys ja yhdistä uudelleen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non utilisé, déconnectez-vous puis reconnectez-vous"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לא בשימוש, התנתק והתחבר שוב"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nincs használatban, bontsa a kapcsolatot, majd csatlakozzon újra"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non in uso, disconnetti e riconnetti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用されていません。切断してから接続し直してください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용되지 않음, 연결을 해제한 후 다시 연결하세요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke i bruk, koble fra og koble til igjen"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet in gebruik, verbreek de verbinding en maak opnieuw verbinding"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieużywany, rozłącz się i połącz ponownie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está em uso, desconecte e conecte novamente"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está em utilização, desligue e volte a ligar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu este folosit, deconectează-te și conectează-te din nou"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni v uporabi, prekinite povezavo in se znova povežite"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Används inte, koppla från och anslut igen"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не використовується, відключіться й підключіться знову"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không được sử dụng, hãy ngắt kết nối rồi kết nối lại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未在使用，请断开后重新连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未在使用，請中斷連線後重新連線"
+          }
+        }
+      }
+    },
     "Not inspected" : {
       "comment" : "HTTP capture tunnel reason",
       "localizations" : {
@@ -683162,6 +685789,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暫時不要"
+          }
+        }
+      }
+    },
+    "Not on this tailnet" : {
+      "comment" : "Tailscale: the chosen exit node no longer exists",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ليس على شبكة tailnet هذه"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No és en aquesta tailnet"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Není v této síti tailnet"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke på dette tailnet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht in diesem tailnet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No está en esta tailnet"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei tässä tailnetissa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absent de ce tailnet"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לא ב-tailnet זו"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nincs ezen a tailneten"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non in questa tailnet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このtailnetにありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 tailnet에 없음"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke i dette tailnetet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet in dit tailnet"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie należy do tej sieci tailnet"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está nesta tailnet"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está nesta tailnet"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu se află în acest tailnet"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni v tem omrežju tailnet"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finns inte i det här tailnetet"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Немає в цій мережі tailnet"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không nằm trong tailnet này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不在此 tailnet 上"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不在此 tailnet 上"
           }
         }
       }
@@ -692744,6 +695526,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離線"
+          }
+        }
+      }
+    },
+    "Offline, traffic is stopped" : {
+      "comment" : "Tailscale exit node state",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير متصلة، وحركة المرور متوقفة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fora de línia, el trànsit està aturat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, provoz je zastaven"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, trafikken er stoppet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, Datenverkehr angehalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin conexión, el tráfico está detenido"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, liikenne on pysäytetty"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hors ligne, trafic interrompu"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לא מקוון, התעבורה נעצרה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, a forgalom leállt"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, traffico interrotto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインのため、通信は停止中です"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인, 트래픽 중단됨"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frakoblet, trafikken er stoppet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, verkeer is gestopt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, ruch jest zatrzymany"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, o tráfego está parado"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, o tráfego está parado"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, traficul este oprit"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brez povezave, promet je ustavljen"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline, trafiken är stoppad"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Офлайн, трафік зупинено"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngoại tuyến, lưu lượng đã dừng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线，流量已停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離線，流量已停止"
           }
         }
       }
@@ -809541,6 +812478,160 @@
         }
       }
     },
+    "Remote Panes" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأجزاء البعيدة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plafons remots"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vzdálené panely"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksterne ruder"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote-Bereiche"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paneles remotos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etäruudut"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panneaux distants"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חלוניות מרוחקות"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Távoli panelek"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riquadri remoti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートペイン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 분할 영역"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksterne ruter"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Externe deelvensters"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panele zdalne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painéis Remotos"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painéis remotos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panouri la distanță"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oddaljena podokna"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fjärrutor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Віддалені панелі"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngăn từ xa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程窗格"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遠端窗格"
+          }
+        }
+      }
+    },
     "Remote path" : {
       "localizations" : {
         "ar" : {
@@ -882497,6 +885588,160 @@
         }
       }
     },
+    "Search Exit Nodes" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البحث في عقد الخروج"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nodes de sortida"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hledat výstupní uzly"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Søg efter udgangsnoder"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit-Nodes suchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar nodos de salida"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hae ulostulosolmuja"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher des nœuds de sortie"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חיפוש צומתי יציאה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilépési csomópontok keresése"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nodi di uscita"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードを検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출구 노드 검색"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Søk etter utgangsnoder"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoek uitgangsknooppunten"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukaj węzłów wyjściowych"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar Nós de Saída"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesquisar nós de saída"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caută noduri de ieșire"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Išči izhodna vozlišča"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sök utgångsnoder"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пошук вихідних вузлів"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm kiếm nút thoát"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索出口节点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋出口節點"
+          }
+        }
+      }
+    },
     "Search for a city or town." : {
       "localizations" : {
         "ar" : {
@@ -899938,6 +903183,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "透過 SSH 傳送其他流量"
+          }
+        }
+      }
+    },
+    "Send Other Traffic Through SSH is on. Turn it off in Tailscale settings to use an exit node." : {
+      "comment" : "Tailscale exit node error",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«إرسال باقي حركة المرور عبر SSH» قيد التشغيل. أوقفه في إعدادات Tailscale لاستخدام عقدة خروج."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Envia la resta del trànsit per SSH» està activat. Desactiva-ho a la configuració de Tailscale per fer servir un node de sortida."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volba Posílat ostatní provoz přes SSH je zapnutá. Chcete-li použít výstupní uzel, vypněte ji v nastavení Tailscale."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send anden trafik gennem SSH er slået til. Slå det fra i Tailscale-indstillingerne for at bruge en udgangsnode."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Anderen Datenverkehr über SSH senden“ ist aktiviert. Deaktivieren Sie es in den Tailscale-Einstellungen, um einen Exit-Node zu verwenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Enviar el resto del tráfico por SSH» está activado. Desactívalo en los ajustes de Tailscale para usar un nodo de salida."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lähetä muu liikenne SSH:n kautta on päällä. Poista se käytöstä Tailscalen asetuksissa, jotta voit käyttää ulostulosolmua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Envoyer le reste du trafic via SSH » est activé. Désactivez cette option dans les réglages Tailscale pour utiliser un nœud de sortie."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "״שלח תעבורה אחרת דרך SSH״ פועל. כבה אותו בהגדרות Tailscale כדי להשתמש בצומת יציאה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Többi forgalom küldése SSH-n át be van kapcsolva. Kilépési csomópont használatához kapcsolja ki a Tailscale beállításaiban."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Invia altro traffico tramite SSH» è attivo. Disattivalo nelle impostazioni di Tailscale per usare un nodo di uscita."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「その他のトラフィックをSSH経由で送信」がオンです。出口ノードを使用するには、Tailscaleの設定でオフにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘SSH를 통해 기타 트래픽 보내기’가 켜져 있습니다. 출구 노드를 사용하려면 Tailscale 설정에서 끄세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send annen trafikk gjennom SSH er på. Slå det av i Tailscale-innstillingene for å bruke en utgangsnode."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Ander verkeer via SSH sturen’ staat aan. Zet het uit in de Tailscale-instellingen om een uitgangsknooppunt te gebruiken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opcja „Wysyłaj pozostały ruch przez SSH” jest włączona. Wyłącz ją w ustawieniach Tailscale, aby użyć węzła wyjściowego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Enviar Outro Tráfego pelo SSH” está ativado. Desative-o nos ajustes do Tailscale para usar um nó de saída."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Enviar Outro Tráfego por SSH” está ativado. Desative-o nas definições do Tailscale para utilizar um nó de saída."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Trimite restul traficului prin SSH” este activat. Dezactivează-l în setările Tailscale pentru a folosi un nod de ieșire."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Možnost »Pošlji ostali promet prek SSH« je vklopljena. Če želite uporabiti izhodno vozlišče, jo izklopite v nastavitvah Tailscale."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skicka annan trafik via SSH är på. Stäng av det i Tailscale-inställningarna för att använda en utgångsnod."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Надсилати інший трафік через SSH» увімкнено. Вимкніть цей параметр у налаштуваннях Tailscale, щоб використовувати вихідний вузол."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Gửi lưu lượng khác qua SSH” đang bật. Hãy tắt tùy chọn này trong cài đặt Tailscale để dùng nút thoát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“通过 SSH 发送其他流量”已打开。请在 Tailscale 设置中将其关闭以使用出口节点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「透過 SSH 傳送其他流量」已開啟。請在 Tailscale 設定中將其關閉以使用出口節點。"
           }
         }
       }
@@ -942601,6 +946001,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入 %@"
+          }
+        }
+      }
+    },
+    "Sign in to Tailscale to choose an exit node." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سجّل الدخول إلى Tailscale لاختيار عقدة خروج."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia la sessió a Tailscale per triar un node de sortida."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chcete-li zvolit výstupní uzel, přihlaste se k Tailscale."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log ind på Tailscale for at vælge en udgangsnode."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melden Sie sich bei Tailscale an, um einen Exit-Node zu wählen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en Tailscale para elegir un nodo de salida."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kirjaudu Tailscaleen, jotta voit valita ulostulosolmun."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous à Tailscale pour choisir un nœud de sortie."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "התחבר ל-Tailscale כדי לבחור צומת יציאה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilépési csomópont kiválasztásához jelentkezzen be a Tailscale-be."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accedi a Tailscale per scegliere un nodo di uscita."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードを選択するには、Tailscaleにサインインしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출구 노드를 선택하려면 Tailscale에 로그인하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logg inn på Tailscale for å velge en utgangsnode."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meld je aan bij Tailscale om een uitgangsknooppunt te kiezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaloguj się do Tailscale, aby wybrać węzeł wyjściowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicie sessão no Tailscale para escolher um nó de saída."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicie sessão no Tailscale para escolher um nó de saída."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentifică-te în Tailscale pentru a alege un nod de ieșire."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Če želite izbrati izhodno vozlišče, se prijavite v Tailscale."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logga in på Tailscale för att välja en utgångsnod."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увійдіть у Tailscale, щоб вибрати вихідний вузол."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đăng nhập vào Tailscale để chọn nút thoát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请登录 Tailscale 以选择出口节点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請登入 Tailscale 以選擇出口節點。"
           }
         }
       }
@@ -1020010,6 +1023564,316 @@
         }
       }
     },
+    "Tailnet DNS uses the servers and domains set up for your tailnet. Device names work either way." : {
+      "comment" : "Tailscale DNS toggle footer, rootshell Only mode",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم DNS الخاص بـ tailnet الخوادم والنطاقات المُعدّة لشبكة tailnet الخاصة بك. تعمل أسماء الأجهزة في الحالتين."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El DNS de la tailnet fa servir els servidors i dominis configurats per a la teva tailnet. Els noms de dispositiu funcionen igualment."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS sítě tailnet používá servery a domény nastavené pro vaši síť tailnet. Názvy zařízení fungují v obou případech."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS bruger de servere og domæner, der er konfigureret for dit tailnet. Enhedsnavne virker i begge tilfælde."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS verwendet die für Ihr tailnet eingerichteten Server und Domains. Gerätenamen funktionieren in beiden Fällen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El DNS de la tailnet usa los servidores y dominios configurados para tu tailnet. Los nombres de los dispositivos funcionan en ambos casos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnetin DNS käyttää tailnetillesi määritettyjä palvelimia ja verkkotunnuksia. Laitteiden nimet toimivat kummassakin tapauksessa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le DNS du tailnet utilise les serveurs et domaines configurés pour votre tailnet. Les noms d’appareils fonctionnent dans les deux cas."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ה-DNS של ה-tailnet משתמש בשרתים ובדומיינים שהוגדרו עבור ה-tailnet שלך. שמות מכשירים פועלים בכל מקרה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tailnet DNS a tailnet hálózatához beállított szervereket és tartományokat használja. Az eszköznevek mindkét esetben működnek."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il DNS della tailnet usa i server e i domini configurati per la tua tailnet. I nomi dei dispositivi funzionano in entrambi i casi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNSは、お使いのtailnetに設定されたサーバとドメインを使用します。デバイス名はオン・オフどちらでも使用できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS는 사용자의 tailnet에 설정된 서버와 도메인을 사용합니다. 기기 이름은 어느 쪽이든 작동합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS bruker tjenerne og domenene som er konfigurert for ditt tailnet. Enhetsnavn fungerer uansett."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS gebruikt de servers en domeinen die voor je tailnet zijn ingesteld. Apparaatnamen werken in beide gevallen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS sieci tailnet korzysta z serwerów i domen skonfigurowanych dla Twojej sieci tailnet. Nazwy urządzeń działają w obu przypadkach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DNS da tailnet usa os servidores e domínios configurados para sua tailnet. Os nomes dos dispositivos funcionam de qualquer forma."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DNS da tailnet utiliza os servidores e domínios configurados para a sua tailnet. Os nomes dos dispositivos funcionam em ambos os casos."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-ul tailnet folosește serverele și domeniile configurate pentru tailnet-ul tău. Numele dispozitivelor funcționează în ambele cazuri."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS omrežja tailnet uporablja strežnike in domene, nastavljene za vaše omrežje tailnet. Imena naprav delujejo v obeh primerih."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS använder servrarna och domänerna som är konfigurerade för ditt tailnet. Enhetsnamn fungerar i båda fallen."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS мережі tailnet використовує сервери й домени, налаштовані для вашої мережі tailnet. Імена пристроїв працюють у будь-якому разі."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS của tailnet dùng các máy chủ và tên miền được thiết lập cho tailnet của bạn. Tên thiết bị hoạt động trong cả hai trường hợp."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS 使用为你的 tailnet 设置的服务器和域名。无论是否开启，设备名称都可以使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS 使用為你的 tailnet 設定的伺服器和網域。無論是否開啟，裝置名稱都可以使用。"
+          }
+        }
+      }
+    },
+    "Tailnet DNS uses the servers and domains set up for your tailnet. Without it, reach devices by address." : {
+      "comment" : "Tailscale DNS toggle footer, Whole Device mode",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم DNS الخاص بـ tailnet الخوادم والنطاقات المُعدّة لشبكة tailnet الخاصة بك. من دونه، يمكنك الوصول إلى الأجهزة بعناوينها."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El DNS de la tailnet fa servir els servidors i dominis configurats per a la teva tailnet. Sense ell, accedeix als dispositius per adreça."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS sítě tailnet používá servery a domény nastavené pro vaši síť tailnet. Bez něj se k zařízením připojujte pomocí adresy."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS bruger de servere og domæner, der er konfigureret for dit tailnet. Uden det skal du bruge enhedernes adresser."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS verwendet die für Ihr tailnet eingerichteten Server und Domains. Ohne diese Option erreichen Sie Geräte über ihre Adresse."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El DNS de la tailnet usa los servidores y dominios configurados para tu tailnet. Sin él, accede a los dispositivos por su dirección."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnetin DNS käyttää tailnetillesi määritettyjä palvelimia ja verkkotunnuksia. Ilman sitä laitteet tavoitetaan osoitteella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le DNS du tailnet utilise les serveurs et domaines configurés pour votre tailnet. Sans lui, accédez aux appareils par leur adresse."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ה-DNS של ה-tailnet משתמש בשרתים ובדומיינים שהוגדרו עבור ה-tailnet שלך. בלעדיו, יש לגשת למכשירים לפי כתובת."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tailnet DNS a tailnet hálózatához beállított szervereket és tartományokat használja. Nélküle az eszközök a címükön érhetők el."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il DNS della tailnet usa i server e i domini configurati per la tua tailnet. Senza, raggiungi i dispositivi tramite indirizzo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNSは、お使いのtailnetに設定されたサーバとドメインを使用します。オフの場合は、アドレスでデバイスに接続してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS는 사용자의 tailnet에 설정된 서버와 도메인을 사용합니다. 사용하지 않으면 주소로 기기에 연결하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS bruker tjenerne og domenene som er konfigurert for ditt tailnet. Uten det må du bruke adressen for å nå enheter."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS gebruikt de servers en domeinen die voor je tailnet zijn ingesteld. Zonder deze optie bereik je apparaten via hun adres."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS sieci tailnet korzysta z serwerów i domen skonfigurowanych dla Twojej sieci tailnet. Bez niego łącz się z urządzeniami po adresie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DNS da tailnet usa os servidores e domínios configurados para sua tailnet. Sem ele, acesse os dispositivos pelo endereço."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DNS da tailnet utiliza os servidores e domínios configurados para a sua tailnet. Sem ele, aceda aos dispositivos pelo endereço."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS-ul tailnet folosește serverele și domeniile configurate pentru tailnet-ul tău. Fără el, accesează dispozitivele după adresă."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS omrežja tailnet uporablja strežnike in domene, nastavljene za vaše omrežje tailnet. Brez njega do naprav dostopajte prek naslova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS använder servrarna och domänerna som är konfigurerade för ditt tailnet. Utan det når du enheter via deras adress."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS мережі tailnet використовує сервери й домени, налаштовані для вашої мережі tailnet. Без нього звертайтеся до пристроїв за адресою."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS của tailnet dùng các máy chủ và tên miền được thiết lập cho tailnet của bạn. Nếu không dùng, hãy truy cập thiết bị bằng địa chỉ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS 使用为你的 tailnet 设置的服务器和域名。如果不使用，请通过地址访问设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS 使用為你的 tailnet 設定的伺服器和網域。若不使用，請透過位址連接裝置。"
+          }
+        }
+      }
+    },
     "Tailnet only" : {
       "comment" : "VPN quick connect: Tailscale without SSH egress",
       "localizations" : {
@@ -1022329,6 +1026193,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale 已設為「僅 rootshell」。請開啟 rootshell 進行連線。"
+          }
+        }
+      }
+    },
+    "Tailscale is still connecting. Try again once it's connected." : {
+      "comment" : "Tailscale exit node change error",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يزال Tailscale قيد الاتصال. حاول مرة أخرى بعد اكتمال الاتصال."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale encara s'està connectant. Torna-ho a provar quan estigui connectat."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale se stále připojuje. Zkuste to znovu, až bude připojeno."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale er stadig ved at oprette forbindelse. Prøv igen, når der er forbindelse."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale stellt die Verbindung noch her. Versuchen Sie es erneut, sobald die Verbindung steht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale aún se está conectando. Inténtalo de nuevo cuando esté conectado."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale yhdistää vielä. Yritä uudelleen, kun yhteys on muodostettu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale est encore en cours de connexion. Réessayez une fois la connexion établie."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale עדיין מתחבר. נסה שוב לאחר השלמת החיבור."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Tailscale még csatlakozik. Próbálja újra, amint létrejött a kapcsolat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale si sta ancora connettendo. Riprova quando è connesso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscaleはまだ接続中です。接続が完了してから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale이 아직 연결 중입니다. 연결된 후 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale kobler fortsatt til. Prøv igjen når tilkoblingen er klar."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale is nog bezig met verbinden. Probeer het opnieuw zodra er verbinding is."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale nadal się łączy. Spróbuj ponownie po nawiązaniu połączenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Tailscale ainda está se conectando. Tente novamente quando ele estiver conectado."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Tailscale ainda está a ligar. Tente novamente quando estiver ligado."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale încă se conectează. Încearcă din nou după ce se conectează."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale se še povezuje. Poskusite znova, ko bo povezan."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale ansluter fortfarande. Försök igen när det är anslutet."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale ще підключається. Спробуйте ще раз, коли з'єднання буде встановлено."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale vẫn đang kết nối. Hãy thử lại khi đã kết nối xong."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 仍在连接。请在连接完成后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale 仍在連線。請在連線完成後再試一次。"
           }
         }
       }
@@ -1048136,6 +1052155,160 @@
         }
       }
     },
+    "The exit node carries other traffic. Set Exit Node to None to send it through SSH instead." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنقل عقدة الخروج باقي حركة المرور. اضبط «عقدة الخروج» على «لا شيء» لإرسالها عبر SSH بدلاً من ذلك."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El node de sortida transporta la resta del trànsit. Posa Node de sortida a Cap per enviar-lo per SSH."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ostatní provoz přenáší výstupní uzel. Chcete-li ho místo toho posílat přes SSH, nastavte Výstupní uzel na Žádný."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udgangsnoden fører den øvrige trafik. Sæt Udgangsnode til Ingen for at sende den gennem SSH i stedet."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Exit-Node leitet den anderen Datenverkehr weiter. Setzen Sie „Exit-Node“ auf „Keine“, um ihn stattdessen über SSH zu senden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El nodo de salida transporta el resto del tráfico. Pon Nodo de salida en Ninguno para enviarlo por SSH."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ulostulosolmu välittää muun liikenteen. Jos haluat lähettää sen SSH:n kautta, aseta Ulostulosolmu-kohtaan Ei mitään."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nœud de sortie achemine le reste du trafic. Réglez « Nœud de sortie » sur « Aucun » pour l’envoyer plutôt via SSH."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "צומת היציאה מעביר את שאר התעבורה. הגדר את ״צומת יציאה״ ל״ללא״ כדי לשלוח אותה דרך SSH במקום זאת."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A többi forgalmat a kilépési csomópont továbbítja. Ha inkább SSH-n át küldené, állítsa a Kilépési csomópont beállítást Nincs értékre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il nodo di uscita trasporta il resto del traffico. Imposta Nodo di uscita su Nessuno per inviarlo invece tramite SSH."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他のトラフィックは出口ノードを経由します。代わりにSSH経由で送信するには、「出口ノード」を「なし」に設定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기타 트래픽은 출구 노드가 전달합니다. 대신 SSH를 통해 보내려면 ‘출구 노드’를 ‘없음’으로 설정하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utgangsnoden fører den andre trafikken. Sett Utgangsnode til Ingen for å sende den gennom SSH i stedet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het uitgangsknooppunt verwerkt het andere verkeer. Zet ‘Uitgangsknooppunt’ op ‘Geen’ om het in plaats daarvan via SSH te sturen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozostały ruch przechodzi przez węzeł wyjściowy. Aby zamiast tego wysyłać go przez SSH, ustaw Węzeł wyjściowy na Brak."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nó de saída transporta o restante do tráfego. Defina Nó de saída como Nenhum para enviá-lo pelo SSH."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nó de saída transporta o restante tráfego. Defina Nó de saída como Nenhum para o enviar antes por SSH."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nodul de ieșire transportă restul traficului. Setează Nod de ieșire la Niciunul pentru a-l trimite în schimb prin SSH."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ostali promet prenaša izhodno vozlišče. Če ga želite namesto tega pošiljati prek SSH, nastavite Izhodno vozlišče na Brez."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utgångsnoden hanterar annan trafik. Ställ in Utgångsnod på Ingen för att skicka den via SSH i stället."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Інший трафік іде через вихідний вузол. Щоб натомість надсилати його через SSH, установіть для параметра «Вихідний вузол» значення «Немає»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nút thoát truyền tải lưu lượng khác. Đặt “Nút thoát” thành “Không có” để gửi lưu lượng đó qua SSH."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他流量由出口节点承载。若要改为通过 SSH 发送，请将“出口节点”设为“无”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他流量由出口節點承載。若要改為透過 SSH 傳送，請將「出口節點」設為「無」。"
+          }
+        }
+      }
+    },
     "The file changed into a symbolic link before saving; the link was left untouched." : {
       "comment" : "File editor symlink race error",
       "localizations" : {
@@ -1069286,6 +1073459,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作階段現已在此裝置上執行。"
+          }
+        }
+      }
+    },
+    "The shell can’t insert text containing control characters or reserved shell characters. Remove those characters and try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتعذّر على الصدفة إدراج نص يحتوي على أحرف تحكم أو أحرف محجوزة للصدفة. أزل هذه الأحرف وحاول مرة أخرى."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El shell no pot inserir text que contingui caràcters de control o caràcters reservats del shell. Elimina aquests caràcters i torna-ho a provar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell nemůže vložit text obsahující řídicí znaky nebo vyhrazené znaky shellu. Odeberte tyto znaky a zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shellen kan ikke indsætte tekst, der indeholder kontroltegn eller reserverede shelltegn. Fjern tegnene, og prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Shell kann keinen Text einfügen, der Steuerzeichen oder reservierte Shell-Zeichen enthält. Entfernen Sie diese Zeichen und versuchen Sie es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La shell no puede insertar texto que contenga caracteres de control o caracteres reservados de la shell. Elimina esos caracteres e inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komentotulkki ei voi syöttää tekstiä, joka sisältää ohjausmerkkejä tai komentotulkin varattuja merkkejä. Poista kyseiset merkit ja yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le shell ne peut pas insérer de texte contenant des caractères de contrôle ou des caractères réservés du shell. Supprimez ces caractères et réessayez."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "המעטפת לא יכולה להכניס טקסט שמכיל תווי בקרה או תווים השמורים למעטפת. הסר את התווים האלה ונסה שוב."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A shell nem tud vezérlőkaraktereket vagy fenntartott shellkaraktereket tartalmazó szöveget beszúrni. Távolítsa el ezeket a karaktereket, és próbálja újra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La shell non può inserire testo che contiene caratteri di controllo o caratteri riservati della shell. Rimuovi quei caratteri e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "制御文字やシェルの予約文字を含むテキストは、シェルに挿入できません。それらの文字を削除して、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셸은 제어 문자나 셸 예약 문자가 포함된 텍스트를 삽입할 수 없습니다. 해당 문자를 제거한 후 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skallet kan ikke sette inn tekst som inneholder kontrolltegn eller reserverte skalltegn. Fjern tegnene og prøv igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De shell kan geen tekst invoegen die stuurtekens of gereserveerde shelltekens bevat. Verwijder die tekens en probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powłoka nie może wstawić tekstu zawierającego znaki sterujące lub zastrzeżone znaki powłoki. Usuń te znaki i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O shell não pode inserir texto que contenha caracteres de controle ou caracteres reservados do shell. Remova esses caracteres e tente novamente."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A shell não pode inserir texto que contenha caracteres de controlo ou caracteres reservados da shell. Remova esses caracteres e tente novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell-ul nu poate insera text care conține caractere de control sau caractere rezervate ale shell-ului. Elimină aceste caractere și încearcă din nou."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lupina ne more vstaviti besedila, ki vsebuje kontrolne znake ali rezervirane znake lupine. Odstranite te znake in poskusite znova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skalet kan inte infoga text som innehåller kontrolltecken eller reserverade skaltecken. Ta bort tecknen och försök igen."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оболонка не може вставити текст, що містить керуючі символи або зарезервовані символи оболонки. Видаліть ці символи й спробуйте ще раз."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell không thể chèn văn bản chứa ký tự điều khiển hoặc ký tự dành riêng của shell. Hãy xóa các ký tự đó rồi thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 无法插入包含控制字符或 Shell 保留字符的文本。请移除这些字符后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shell 無法插入包含控制字元或 Shell 保留字元的文字。請移除這些字元後再試一次。"
           }
         }
       }
@@ -1140542,6 +1144869,161 @@
         }
       }
     },
+    "Turn off Send Other Traffic Through SSH to use an exit node." : {
+      "comment" : "Tailscale exit node footer: conflicts with SSH egress",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أوقف «إرسال باقي حركة المرور عبر SSH» لاستخدام عقدة خروج."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactiva «Envia la resta del trànsit per SSH» per fer servir un node de sortida."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chcete-li použít výstupní uzel, vypněte Posílat ostatní provoz přes SSH."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå Send anden trafik gennem SSH fra for at bruge en udgangsnode."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deaktivieren Sie „Anderen Datenverkehr über SSH senden“, um einen Exit-Node zu verwenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactiva «Enviar el resto del tráfico por SSH» para usar un nodo de salida."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poista Lähetä muu liikenne SSH:n kautta käytöstä, jotta voit käyttää ulostulosolmua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivez « Envoyer le reste du trafic via SSH » pour utiliser un nœud de sortie."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "כבה את ״שלח תעבורה אחרת דרך SSH״ כדי להשתמש בצומת יציאה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilépési csomópont használatához kapcsolja ki a Többi forgalom küldése SSH-n át lehetőséget."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disattiva «Invia altro traffico tramite SSH» per usare un nodo di uscita."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードを使用するには、「その他のトラフィックをSSH経由で送信」をオフにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출구 노드를 사용하려면 ‘SSH를 통해 기타 트래픽 보내기’를 끄세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå av Send annen trafikk gjennom SSH for å bruke en utgangsnode."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zet ‘Ander verkeer via SSH sturen’ uit om een uitgangsknooppunt te gebruiken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyłącz „Wysyłaj pozostały ruch przez SSH”, aby użyć węzła wyjściowego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desative “Enviar Outro Tráfego pelo SSH” para usar um nó de saída."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desative “Enviar Outro Tráfego por SSH” para utilizar um nó de saída."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dezactivează „Trimite restul traficului prin SSH” pentru a folosi un nod de ieșire."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Če želite uporabiti izhodno vozlišče, izklopite »Pošlji ostali promet prek SSH«."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stäng av Skicka annan trafik via SSH för att använda en utgångsnod."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вимкніть «Надсилати інший трафік через SSH», щоб використовувати вихідний вузол."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tắt “Gửi lưu lượng khác qua SSH” để dùng nút thoát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭“通过 SSH 发送其他流量”以使用出口节点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉「透過 SSH 傳送其他流量」以使用出口節點。"
+          }
+        }
+      }
+    },
     "Turn on Detect Coding Agents in Terminal settings to enable agent notifications." : {
       "localizations" : {
         "ar" : {
@@ -1151496,6 +1155978,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此裝置上無法使用 · 點一下以編輯"
+          }
+        }
+      }
+    },
+    "Unavailable, traffic is stopped" : {
+      "comment" : "Tailscale exit node state: it left the tailnet",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير متوفرة، وحركة المرور متوقفة"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible, el trànsit està aturat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nedostupné, provoz je zastaven"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikke tilgængelig, trafikken er stoppet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht verfügbar, Datenverkehr angehalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible, el tráfico está detenido"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei käytettävissä, liikenne on pysäytetty"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponible, trafic interrompu"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "לא זמין, התעבורה נעצרה"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nem érhető el, a forgalom leállt"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non disponibile, traffico interrotto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用できないため、通信は停止中です"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 불가, 트래픽 중단됨"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilgjengelig, trafikken er stoppet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet beschikbaar, verkeer is gestopt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niedostępny, ruch jest zatrzymany"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponível, o tráfego está parado"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponível, o tráfego está parado"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponibil, traficul este oprit"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni na voljo, promet je ustavljen"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ej tillgänglig, trafiken är stoppad"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Недоступно, трафік зупинено"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không khả dụng, lưu lượng đã dừng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不可用，流量已停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法使用，流量已停止"
           }
         }
       }
@@ -1162476,6 +1167113,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即更新列表"
+          }
+        }
+      }
+    },
+    "Update the rootshell VPN system extension to use exit nodes." : {
+      "comment" : "Tailscale exit node error: the Mac system extension is too old",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حدّث امتداد نظام VPN الخاص بـ rootshell لاستخدام عقد الخروج."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualitza l'extensió del sistema VPN de rootshell per fer servir nodes de sortida."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chcete-li používat výstupní uzly, aktualizujte systémové rozšíření VPN aplikace rootshell."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdater rootshells VPN-systemudvidelse for at bruge udgangsnoder."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisieren Sie die VPN-Systemerweiterung von rootshell, um Exit-Nodes zu verwenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza la extensión del sistema de la VPN de rootshell para usar nodos de salida."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitä rootshellin VPN-järjestelmälaajennus, jotta voit käyttää ulostulosolmuja."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez à jour l’extension système du VPN de rootshell pour utiliser des nœuds de sortie."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "עדכן את הרחבת המערכת של ה-VPN של rootshell כדי להשתמש בצומתי יציאה."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilépési csomópontok használatához frissítse a rootshell VPN rendszerbővítményét."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna l'estensione di sistema della VPN di rootshell per usare i nodi di uscita."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出口ノードを使用するには、rootshell VPNのシステム機能拡張をアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출구 노드를 사용하려면 rootshell VPN 시스템 확장을 업데이트하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdater VPN-systemutvidelsen til rootshell for å bruke utgangsnoder."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werk de VPN-systeemextensie van rootshell bij om uitgangsknooppunten te gebruiken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaktualizuj rozszerzenie systemowe VPN rootshell, aby korzystać z węzłów wyjściowych."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize a extensão de sistema da VPN do rootshell para usar nós de saída."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualize a extensão de sistema da VPN do rootshell para utilizar nós de saída."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizează extensia de sistem VPN rootshell pentru a folosi noduri de ieșire."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Če želite uporabljati izhodna vozlišča, posodobite sistemsko razširitev VPN za rootshell."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdatera rootshells VPN-systemtillägg för att använda utgångsnoder."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оновіть системне розширення VPN rootshell, щоб використовувати вихідні вузли."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cập nhật tiện ích mở rộng hệ thống VPN của rootshell để dùng nút thoát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新 rootshell VPN 系统扩展以使用出口节点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請更新 rootshell VPN 系統延伸功能以使用出口節點。"
           }
         }
       }
@@ -1178411,6 +1183203,161 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用系統按鍵重複"
+          }
+        }
+      }
+    },
+    "Use Tailnet DNS" : {
+      "comment" : "Tailscale accept-dns toggle",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدام DNS الخاص بـ tailnet"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fes servir el DNS de la tailnet"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používat DNS sítě tailnet"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brug tailnet-DNS"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar el DNS de la tailnet"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytä tailnetin DNS:ää"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser le DNS du tailnet"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "שימוש ב-DNS של ה-tailnet"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS használata"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa DNS della tailnet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNSを使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet DNS 사용"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruk tailnet-DNS"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailnet-DNS gebruiken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używaj DNS sieci tailnet"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar DNS da Tailnet"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilizar o DNS da tailnet"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folosește DNS-ul tailnet"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uporabi DNS omrežja tailnet"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd tailnet-DNS"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Використовувати DNS мережі tailnet"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng DNS của tailnet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Tailnet DNS"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Tailnet DNS"
           }
         }
       }
@@ -1234487,6 +1239434,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的連線設定會覆寫伺服器偏好設定。變更只會套用至此連線。"
+          }
+        }
+      }
+    },
+    "Your Devices" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أجهزتك"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Els teus dispositius"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaše zařízení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine enheder"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Geräte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omat laitteet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos appareils"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "המכשירים שלך"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saját eszközök"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi dispositivi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お使いのデバイス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자의 기기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dine enheter"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jouw apparaten"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje urządzenia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus Dispositivos"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os seus dispositivos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispozitivele tale"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaše naprave"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dina enheter"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваші пристрої"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết bị của bạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的裝置"
           }
         }
       }
