@@ -2696,6 +2696,20 @@ extension Ghostty {
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
         }
 
+        #if !targetEnvironment(macCatalyst)
+        /// Sizes and resize confirmations that arrived while the window was
+        /// in the background were dropped. An unchanged size sends nothing.
+        private func resyncSizeAfterSceneActivation() {
+            guard window != nil, !surfaceController.sizeUpdatesSuppressed else { return }
+            let settled = surfaceController.isSettled(at: bounds.size, scale: contentScaleFactor)
+            flushOverlayPreservationSuppressedResize()
+            if settled { updatePTYSize() }
+            if isHerdrPane { noteHerdrHostLayout() }
+            // tmux splits and Rex panes at another client's grid report from here.
+            enclosingSplitHost?.setNeedsLayout()
+        }
+        #endif
+
         /// Overlay keyboard preservation ended. Layouts that landed while it
         /// was armed were dropped and UIKit will not re-fire them, so push the
         /// current bounds through. Deliberately NO invalidateCachedSize():
@@ -3144,6 +3158,7 @@ extension Ghostty {
                     MainActor.assumeIsolated {
                         #if !targetEnvironment(macCatalyst)
                         self?.isPreservingResponderAcrossSceneDeactivation = false
+                        self?.resyncSizeAfterSceneActivation()
                         #endif
                         self?.syncFocusForWindowStateChange()
                     }

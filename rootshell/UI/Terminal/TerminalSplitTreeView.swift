@@ -1322,6 +1322,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // A sole tiled pane sizes its window itself, panes floating over it or not.
         guard (nestedServerRoot ?? tree.root)?.leaves().count != 1,
               let pane = tree.terminalLeaves.first(where: { $0.isTmuxPane }),
+              !pane.suppressPTYSizeUpdates,
               let binding = pane.tmuxPaneBinding,
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
               let cells = tmuxWindowCells()
