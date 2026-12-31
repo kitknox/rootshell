@@ -42,6 +42,7 @@ extension Ghostty.TerminalView {
     private static var scrollVelocityXKey: UInt8 = 0
     private static var scrollVelocityYKey: UInt8 = 0
     private static var lastScrollTimeKey: UInt8 = 0
+    private static var lastMomentumTargetKey: UInt8 = 0
 
     // Deceleration rate per second (velocity multiplier)
     // 0.01 means velocity decays to 1% after 1 second - fast decay for snappy feel
@@ -70,12 +71,19 @@ extension Ghostty.TerminalView {
         set { objc_setAssociatedObject(self, &Self.lastScrollTimeKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
+    /// The frame time momentum has advanced to, or 0 before the first tick.
+    private var lastMomentumTarget: CFTimeInterval {
+        get { (objc_getAssociatedObject(self, &Self.lastMomentumTargetKey) as? CFTimeInterval) ?? 0 }
+        set { objc_setAssociatedObject(self, &Self.lastMomentumTargetKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+
     // MARK: - Momentum Animation
 
     /// Start momentum scrolling animation with current velocity
     private func startMomentumScrolling() {
         // Just invalidate any existing display link, don't zero velocity
         momentumDisplayLink?.invalidate()
+        lastMomentumTarget = 0
 
         let displayLink = CADisplayLink(target: self, selector: #selector(momentumTick))
         displayLink.add(to: .main, forMode: .common)
@@ -84,31 +92,34 @@ extension Ghostty.TerminalView {
     }
 
     @objc private func momentumTick(_ link: CADisplayLink) {
-        // Calculate frame duration for frame-rate independent physics
-        let frameDuration = link.targetTimestamp - link.timestamp
-        guard frameDuration > 0 && frameDuration < 0.5 else { return }  // Sanity check
-
-        // Apply deceleration: velocity *= decelerationPerSecond^frameDuration
-        // This gives smooth decay regardless of frame rate
-        let decay = pow(Self.decelerationPerSecond, CGFloat(frameDuration))
-
-        scrollVelocityX *= decay
-        scrollVelocityY *= decay
-
-        // Stop if velocity is below threshold
-        if abs(scrollVelocityX) < Self.minimumVelocity && abs(scrollVelocityY) < Self.minimumVelocity {
+        // Time since the last tick, so dropped frames are caught up instead of slowing the fling
+        let previousTarget = lastMomentumTarget > 0 ? lastMomentumTarget : link.timestamp
+        let frameDuration = link.targetTimestamp - previousTarget
+        lastMomentumTarget = link.targetTimestamp
+        guard frameDuration > 0 else { return }
+        // A fling does not outlive a long stall or a trip to the background
+        guard frameDuration < 0.5 else {
             stopMomentumScrolling()
             return
         }
 
-        // Calculate scroll delta for this frame
-        // Velocity is in points/second, multiply by frameDuration to get points this frame
+        // Velocity decays as e^(-rate * t). Integrate it, up to the moment the faster axis
+        // reaches the stop threshold, so distance does not depend on frame timing.
+        let rate = -log(Self.decelerationPerSecond)
+        let speed = max(abs(scrollVelocityX), abs(scrollVelocityY))
+        let timeToStop = log(speed / Self.minimumVelocity) / rate
+        let decay = exp(-rate * min(CGFloat(frameDuration), timeToStop))
+
         // No 2x multiplier for momentum - that's only for active scrolling
-        let deltaX = scrollVelocityX * CGFloat(frameDuration)
-        let deltaY = scrollVelocityY * CGFloat(frameDuration)
+        let deltaX = scrollVelocityX * (1 - decay) / rate
+        let deltaY = scrollVelocityY * (1 - decay) / rate
+        scrollVelocityX *= decay
+        scrollVelocityY *= decay
 
         // Send scroll event to Ghostty
         sendNativeScrollEvent(deltaX: deltaX, deltaY: deltaY)
+
+        if CGFloat(frameDuration) >= timeToStop { stopMomentumScrolling() }
     }
 
     /// Stop momentum animation but preserve velocity for continued tracking
