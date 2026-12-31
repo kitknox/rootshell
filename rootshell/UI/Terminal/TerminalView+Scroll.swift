@@ -86,6 +86,10 @@ extension Ghostty.TerminalView {
         lastMomentumTarget = 0
 
         let displayLink = CADisplayLink(target: self, selector: #selector(momentumTick))
+        // Without a range the system may run a fling below the display's rate.
+        if PowerManager.shared.tier == .full {
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        }
         displayLink.add(to: .main, forMode: .common)
         momentumDisplayLink = displayLink
         refreshNativeScrollActivity()
