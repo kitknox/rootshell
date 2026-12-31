@@ -191,7 +191,6 @@ final class LocalSSHAgentServer: @unchecked Sendable {
 
         let peer = LocalAgentPeerResolver.resolve(fd: fd)
         var sessionBinds = LocalAgentSessionBinds()
-        var boundDestination: LocalAgentBoundDestination?
         var cachedGate: LocalAgentClientGateDecision?
 
         while let frame = SSHAgentWireCodec.readFrame(fd: fd) {
@@ -208,32 +207,21 @@ final class LocalSSHAgentServer: @unchecked Sendable {
                     SSHAgentWireCodec.writeFrame(fd: fd, frame: SSHAgentWireCodec.failureFrame)
                     continue
                 }
-                if boundDestination == nil, let first = sessionBinds.first {
-                    let sem = DispatchSemaphore(value: 0)
-                    nonisolated(unsafe) var destination: LocalAgentBoundDestination?
-                    Task { @MainActor in
-                        destination = LocalSSHAgentManager.shared.makeBoundDestination(
-                            hostKeyBlob: first.hostKeyBlob,
-                            isForwarding: first.isForwarding
-                        )
-                        sem.signal()
-                    }
-                    sem.wait()
-                    boundDestination = destination
-                }
             }
 
             let sem = DispatchSemaphore(value: 0)
             nonisolated(unsafe) var response = SSHAgentWireCodec.failureFrame
             nonisolated(unsafe) var updatedGate: LocalAgentClientGateDecision?
-            // No destination after a failed bind: rules that pin hosts or require a bind then refuse.
-            let destinationForRequest = sessionBinds.failed ? nil : boundDestination
+            nonisolated(unsafe) var bindsForRequest = sessionBinds
             let cachedGateForRequest = cachedGate
             Task { @MainActor in
+                if case .sessionBind = request {
+                    bindsForRequest.nameLastHost { self.manager.knownHostName(for: $0) }
+                }
                 let result = await self.manager.handle(
                     request: request,
                     peer: peer,
-                    destination: destinationForRequest,
+                    binds: bindsForRequest,
                     cachedGate: cachedGateForRequest
                 )
                 response = result.frame
@@ -242,6 +230,7 @@ final class LocalSSHAgentServer: @unchecked Sendable {
             }
             sem.wait()
             cachedGate = updatedGate
+            sessionBinds = bindsForRequest
             SSHAgentWireCodec.writeFrame(fd: fd, frame: response)
         }
     }

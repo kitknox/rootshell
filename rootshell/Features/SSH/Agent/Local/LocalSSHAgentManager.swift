@@ -13,22 +13,42 @@ import os.log
 /// (process_ext_session_bind): the host key must have signed the session ID, nothing may
 /// follow an authentication bind, and at most 16 are kept.
 nonisolated struct LocalAgentSessionBinds: Sendable {
-    private struct Bind: Sendable {
+    struct Bind: Sendable {
         var hostKeyBlob: Data
         var sessionID: Data
         var isForwarding: Bool
+        var host: LocalAgentBoundHost
     }
 
     private var binds: [Bind] = []
 
     /// A failed bind is final, as in OpenSSH: the hop it described is missing, so a later bind
-    /// (which a hostile hop can replay from another host) can't be trusted to name the first one.
-    private(set) var failed = false
+    /// (which a hostile hop can replay from another host) can't be trusted to complete the path.
+    private var failed = false
 
-    /// The first hop: the host the connecting client itself reached. Later hops, sent through a
-    /// forwarded agent, can't replace it.
-    var first: (hostKeyBlob: Data, isForwarding: Bool)? {
-        failed ? nil : binds.first.map { ($0.hostKeyBlob, $0.isForwarding) }
+    /// Every bound host in order: the forwarding hops, then the authentication bind if there is
+    /// one. Empty after a failed bind, so rules that pin hosts or require a bind refuse.
+    var hops: [Bind] {
+        failed ? [] : binds
+    }
+
+    /// Whether signing `data` authenticates to the last bound host, as OpenSSH's ssh-agent
+    /// decides it. A forwarding hop can ask for any other signature without naming its host.
+    func lastHopIsDestination(ofSigning data: Data, keyBlob: Data) -> Bool {
+        guard let last = hops.last, !last.isForwarding,
+              let userauth = SSHAgentWireCodec.parseUserauthRequest(data, signingKeyBlob: keyBlob),
+              userauth.sessionID == last.sessionID else {
+            return false
+        }
+        // Only a direct login may leave out the host key.
+        guard let hostKeyBlob = userauth.hostKeyBlob else { return hops.count == 1 }
+        return hostKeyBlob == last.hostKeyBlob
+    }
+
+    /// Called once per bind, since the lookup walks every known host.
+    mutating func nameLastHost(_ knownHostName: (Bind) -> String?) {
+        guard let last = binds.last else { return }
+        binds[binds.count - 1].host.knownHostName = knownHostName(last)
     }
 
     mutating func markFailed() {
@@ -53,7 +73,12 @@ nonisolated struct LocalAgentSessionBinds: Sendable {
             }
         }
         guard binds.count < SSHAgentWireCodec.maxSessionBinds else { return false }
-        binds.append(Bind(hostKeyBlob: hostKeyBlob, sessionID: sessionID, isForwarding: isForwarding))
+        binds.append(Bind(
+            hostKeyBlob: hostKeyBlob,
+            sessionID: sessionID,
+            isForwarding: isForwarding,
+            host: LocalAgentBoundHost(fingerprint: SSHAgentSignPurpose.fingerprint(of: hostKeyBlob))
+        ))
         return true
     }
 
@@ -71,14 +96,26 @@ nonisolated struct LocalAgentSessionBinds: Sendable {
     }
 }
 
-nonisolated struct LocalAgentBoundDestination: Sendable, Equatable {
-    var hostKeyBlob: Data
-    var isForwarding: Bool
+nonisolated struct LocalAgentBoundHost: Sendable, Equatable {
     var fingerprint: String
     var knownHostName: String?
 
     var displayName: String {
         knownHostName ?? fingerprint
+    }
+}
+
+/// Where one request leads, and the hosts the agent was forwarded through to get there.
+nonisolated struct LocalAgentBoundDestination: Sendable, Equatable {
+    /// Nil when a signature isn't tied to a bound host.
+    var host: LocalAgentBoundHost?
+    var forwardedThrough: [LocalAgentBoundHost]
+
+    var displayName: String {
+        let name = host?.displayName ?? String(localized: "Unknown Host", comment: "Local SSH agent destination that the client did not prove")
+        guard !forwardedThrough.isEmpty else { return name }
+        let hops = forwardedThrough.map(\.displayName).joined(separator: ", ")
+        return String(localized: "\(name) through \(hops)", comment: "Local SSH agent destination reached by agent forwarding. First value is the destination host, second is the list of hosts in between")
     }
 }
 
@@ -107,13 +144,13 @@ nonisolated private struct LocalAgentSignatureApprovalKey: Hashable, Sendable {
     var keyID: UUID
     var clientIdentity: String
     var destinationFingerprint: String?
-    var isForwarding: Bool?
+    var forwardedThrough: [String]
 
     init(keyID: UUID, peer: LocalAgentPeerIdentity, destination: LocalAgentBoundDestination?) {
         self.keyID = keyID
         self.clientIdentity = peer.ruleKey?.description ?? "pid:\(peer.pid):path:\(peer.path)"
-        self.destinationFingerprint = destination?.fingerprint
-        self.isForwarding = destination?.isForwarding
+        self.destinationFingerprint = destination?.host?.fingerprint
+        self.forwardedThrough = destination?.forwardedThrough.map(\.fingerprint) ?? []
     }
 }
 
@@ -205,9 +242,11 @@ final class LocalSSHAgentManager {
     func handle(
         request: SSHAgentWireCodec.Request,
         peer: LocalAgentPeerIdentity,
-        destination: LocalAgentBoundDestination?,
+        binds: LocalAgentSessionBinds,
         cachedGate: LocalAgentClientGateDecision?
     ) async -> LocalAgentHandleResult {
+        let destination = boundDestination(for: request, binds: binds)
+
         if case .sessionBind = request {
             audit(peer: peer, action: .sessionBind, destination: destination, outcome: .allowed)
             return LocalAgentHandleResult(frame: SSHAgentWireCodec.successFrame, clientGate: cachedGate)
@@ -293,18 +332,20 @@ final class LocalSSHAgentManager {
         }
     }
 
-    func makeBoundDestination(hostKeyBlob: Data, isForwarding: Bool) -> LocalAgentBoundDestination {
-        let fingerprint = Self.fingerprint(for: hostKeyBlob)
-        let hostName = KnownHostsManager.shared.allHosts.first { known in
+    private func boundDestination(for request: SSHAgentWireCodec.Request, binds: LocalAgentSessionBinds) -> LocalAgentBoundDestination? {
+        let hops = binds.hops
+        guard let last = hops.last else { return nil }
+        if case .sign(let keyBlob, let data, _) = request, !binds.lastHopIsDestination(ofSigning: data, keyBlob: keyBlob) {
+            return LocalAgentBoundDestination(host: nil, forwardedThrough: hops.filter(\.isForwarding).map(\.host))
+        }
+        return LocalAgentBoundDestination(host: last.host, forwardedThrough: hops.dropLast().map(\.host))
+    }
+
+    func knownHostName(for bind: LocalAgentSessionBinds.Bind) -> String? {
+        KnownHostsManager.shared.allHosts.first { known in
             guard let knownBlob = Data(base64Encoded: known.publicKeyData) else { return false }
-            return knownBlob == hostKeyBlob || known.fullFingerprint == fingerprint
+            return knownBlob == bind.hostKeyBlob || known.fullFingerprint == bind.host.fingerprint
         }?.displayName
-        return LocalAgentBoundDestination(
-            hostKeyBlob: hostKeyBlob,
-            isForwarding: isForwarding,
-            fingerprint: fingerprint,
-            knownHostName: hostName
-        )
     }
 
     private func clientGate(
@@ -482,7 +523,7 @@ final class LocalSSHAgentManager {
         }
 
         guard destinationAllowed(rule: rule, destination: destination) else {
-            audit(peer: peer, action: .sign, keyName: keyMeta.name, destination: destination, outcome: .denied, detail: "destination rejected")
+            audit(peer: peer, action: .sign, keyName: keyMeta.name, destination: destination, outcome: .denied, detail: destination?.host == nil ? "destination not proven" : "destination rejected")
             return SSHAgentWireCodec.failureFrame
         }
 
@@ -807,14 +848,14 @@ final class LocalSSHAgentManager {
         effectiveAllowedKeyIDs(rule: rule).map { $0.contains(id) } ?? true
     }
 
+    /// Pins cover the whole path: the host being authenticated to and every host in between.
     private func destinationAllowed(rule: LocalAgentClientRule?, destination: LocalAgentBoundDestination?) -> Bool {
-        guard let rule else { return true }
-        if rule.requireSessionBind, destination == nil {
-            return false
-        }
+        guard let rule, rule.requireSessionBind || !rule.pinnedHostKeyFingerprints.isEmpty else { return true }
+        guard let destination, let host = destination.host else { return false }
         guard !rule.pinnedHostKeyFingerprints.isEmpty else { return true }
-        guard let destination else { return false }
-        return rule.pinnedHostKeyFingerprints.contains(destination.fingerprint)
+        return (destination.forwardedThrough + [host]).allSatisfy {
+            rule.pinnedHostKeyFingerprints.contains($0.fingerprint)
+        }
     }
 
     private func purgeExpiredEphemeralIdentities() {
@@ -838,7 +879,7 @@ final class LocalSSHAgentManager {
             action: action,
             keyName: keyName,
             destination: destination?.displayName,
-            destinationFingerprint: destination?.fingerprint,
+            destinationFingerprint: destination?.host?.fingerprint,
             outcome: outcome,
             detail: detail
         ))

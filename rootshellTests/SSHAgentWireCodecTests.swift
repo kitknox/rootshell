@@ -14,6 +14,47 @@ final class SSHAgentWireCodecTests: XCTestCase {
         XCTAssertEqual(parse(27, string("other@example.com")), .unsupported(27))
     }
 
+    func testUserauthRequestNamesItsSessionAndHost() {
+        let key = string("ssh-ed25519") + string("public key")
+        func request(
+            _ method: String, service: String = "ssh-connection", signed: UInt8 = 1,
+            algorithm: String = "ssh-ed25519", key blob: Data? = nil
+        ) -> Data {
+            string("sid") + Data([50]) + string("user") + string(service) + string(method)
+                + Data([signed]) + string(algorithm) + string(blob ?? key)
+        }
+        func parse(_ data: Data, signedBy signer: Data? = nil) -> SSHAgentWireCodec.UserauthRequest? {
+            SSHAgentWireCodec.parseUserauthRequest(data, signingKeyBlob: signer ?? key)
+        }
+        let hostbound = "publickey-hostbound-v00@openssh.com"
+        XCTAssertEqual(
+            parse(request("publickey")),
+            .init(sessionID: Data("sid".utf8), hostKeyBlob: nil)
+        )
+        XCTAssertEqual(
+            parse(request(hostbound) + string("host key")),
+            .init(sessionID: Data("sid".utf8), hostKeyBlob: Data("host key".utf8))
+        )
+        // Nothing here proves a destination.
+        XCTAssertNil(parse(request(hostbound)))
+        XCTAssertNil(parse(request("publickey") + string("extra")))
+        XCTAssertNil(parse(request("publickey", signed: 0)))
+        XCTAssertNil(parse(request("publickey", service: "other")))
+        XCTAssertNil(parse(request("password")))
+        XCTAssertNil(parse(Data("SSHSIG".utf8) + string("git") + string("")))
+        XCTAssertNil(parse(request("publickey"), signedBy: string("ssh-ed25519") + string("another key")))
+        XCTAssertNil(parse(request("publickey", algorithm: "rsa-sha2-512")))
+        for (type, algorithm) in [
+            ("ssh-rsa", "rsa-sha2-512"),
+            ("ssh-rsa-cert-v01@openssh.com", "rsa-sha2-256-cert-v01@openssh.com"),
+            ("sk-ecdsa-sha2-nistp256@openssh.com", "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"),
+        ] {
+            let key = string(type) + string("public key")
+            XCTAssertNotNil(parse(request("publickey", algorithm: algorithm, key: key), signedBy: key))
+            XCTAssertNil(parse(request("publickey", algorithm: "ssh-ed25519", key: key), signedBy: key))
+        }
+    }
+
     func testConstraintsAreNeverDropped() {
         XCTAssertEqual(constraints(Data([1, 0, 0, 0, 60, 2])), [.lifetime(60), .confirm])
         let restrict = "restrict-destination-v00@openssh.com"

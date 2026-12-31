@@ -91,6 +91,58 @@ nonisolated enum SSHAgentWireCodec {
         }
     }
 
+    /// The session, and for hostbound requests the host, that a userauth signature is for.
+    struct UserauthRequest: Sendable, Equatable {
+        var sessionID: Data
+        var hostKeyBlob: Data?
+    }
+
+    /// Reads the data a client signs for publickey authentication (RFC 4252 section 7, or
+    /// OpenSSH's hostbound variant). Nil for anything else, such as an SSHSIG or a request
+    /// that names another key than the one signing it.
+    static func parseUserauthRequest(_ data: Data, signingKeyBlob: Data) -> UserauthRequest? {
+        var reader = SSHAgentReader(Data(data))
+        guard let sessionID = reader.readStringData(), !sessionID.isEmpty,
+              reader.readUInt8() == 50, // SSH_MSG_USERAUTH_REQUEST
+              reader.readStringData() != nil, // user
+              reader.readString() == "ssh-connection",
+              let method = reader.readString(),
+              reader.readUInt8() == 1, // has signature
+              let algorithm = reader.readString(),
+              reader.readStringData() == signingKeyBlob,
+              signatureAlgorithm(algorithm, fitsKeyBlob: signingKeyBlob) else {
+            return nil
+        }
+        var hostKeyBlob: Data?
+        switch method {
+        case "publickey":
+            break
+        case "publickey-hostbound-v00@openssh.com":
+            guard let blob = reader.readStringData() else { return nil }
+            hostKeyBlob = blob
+        default:
+            return nil
+        }
+        guard reader.isAtEnd else { return nil }
+        return UserauthRequest(sessionID: sessionID, hostKeyBlob: hostKeyBlob)
+    }
+
+    /// Signature algorithms are named after the key type, except for RSA with SHA-2 and WebAuthn.
+    private static func signatureAlgorithm(_ algorithm: String, fitsKeyBlob keyBlob: Data) -> Bool {
+        var reader = SSHAgentReader(Data(keyBlob))
+        guard let keyType = reader.readString() else { return false }
+        switch keyType {
+        case "ssh-rsa":
+            return [keyType, "rsa-sha2-256", "rsa-sha2-512"].contains(algorithm)
+        case "ssh-rsa-cert-v01@openssh.com":
+            return [keyType, "rsa-sha2-256-cert-v01@openssh.com", "rsa-sha2-512-cert-v01@openssh.com"].contains(algorithm)
+        case "sk-ecdsa-sha2-nistp256@openssh.com":
+            return [keyType, "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"].contains(algorithm)
+        default:
+            return algorithm == keyType
+        }
+    }
+
     struct Identity: Sendable, Equatable, Identifiable {
         var id: Data { publicKeyBlob }
         var publicKeyBlob: Data
