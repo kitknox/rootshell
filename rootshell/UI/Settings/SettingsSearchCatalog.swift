@@ -803,6 +803,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["sidebar", "switcher", "density", "compact", "dense", "row height"]),
             row("window-sidebar-agent-rows", String(localized: "Sidebar Agent Rows"), in: .windowTabSwitcher,
                 keywords: ["sidebar", "switcher", "agent", "card", "one line", "two lines"]),
+            row("window-sidebar-group-outlines", String(localized: "Sidebar Group Outlines"), in: .windowTabSwitcher,
+                keywords: ["sidebar", "switcher", "outline", "border", "box", "indent", "groups"]),
             row("window-tabs-in-titlebar", String(localized: "Tabs in Title Bar"), in: .windowTabBar,
                 keywords: ["titlebar", "tabs"], available: isCatalyst),
             row("window-hide-titlebar", String(localized: "Hide Title Bar"), in: .windowTabBar,

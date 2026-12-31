@@ -127,8 +127,14 @@ struct SidebarMetrics: Equatable {
 
     let rowHeight: CGFloat
     let rowSpacing: CGFloat
-    /// Leading space per nesting level.
-    let indentStep: CGFloat
+    /// Leading space per nesting level; zero where outlines show nesting instead.
+    private(set) var indentStep: CGFloat
+    /// Space per nested outline, on each side. Zero draws no outlines.
+    private(set) var outlineInset: CGFloat = 0
+    /// Between the list's edge and its rows.
+    private(set) var listInset: CGFloat = 8
+    private(set) var rowLeadingInset: CGFloat = 10
+    private(set) var rowTrailingInset: CGFloat = 8
     /// Between a tab row's dots, logo and title.
     let rowItemSpacing: CGFloat
     /// A status dot takes the place of the plain dot instead of following it.
@@ -208,6 +214,18 @@ struct SidebarMetrics: Equatable {
     func withAgentRowStyle(_ style: SidebarAgentRowStyle) -> SidebarMetrics {
         var copy = self
         copy.agentRowStyle = style
+        return copy
+    }
+
+    /// Outlines around groups in place of indentation, with slimmer margins.
+    func withGroupOutlines(_ on: Bool) -> SidebarMetrics {
+        guard on else { return self }
+        var copy = self
+        copy.indentStep = 0
+        copy.outlineInset = 3
+        copy.listInset = 4
+        copy.rowLeadingInset = 5
+        copy.rowTrailingInset = 4
         return copy
     }
 
@@ -381,6 +399,7 @@ struct VerticalTabSidebar: View {
     @Setting(Settings.Sidebar.density) private var density
     @Setting(Settings.Sidebar.agentRowStyle) private var agentRowStyle
     @Setting(Settings.Sidebar.rowLines) private var titleLines
+    @Setting(Settings.Sidebar.groupOutlines) private var groupOutlines
 
     @State private var showingAppearance = false
 
@@ -426,6 +445,7 @@ struct VerticalTabSidebar: View {
         SidebarMetrics(textSize: textSize, density: density)
             .withTitleLines(titleLines)
             .withAgentRowStyle(agentRowStyle)
+            .withGroupOutlines(groupOutlines)
     }
 
     /// Explicit because `.tint` doesn't reach `Color.accentColor` in this
@@ -1092,9 +1112,11 @@ struct VerticalTabSidebar: View {
 
     private func rowList(_ rows: [SidebarRow], gatewayOwnerIDs: [UUID]) -> some View {
         let list = ScrollView(.vertical, showsIndicators: false) {
+            let outlines = metrics.outlineInset > 0 ? Self.outlines(for: rows) : [:]
             LazyVStack(spacing: metrics.rowSpacing) {
                 ForEach(rows) { row in
                     rowView(row: row, rows: rows, gatewayOwnerIDs: gatewayOwnerIDs)
+                        .modifier(SidebarRowOutlines(outlines: outlines[row.id] ?? [], metrics: metrics))
                         .id(row.id)
                 }
             }
@@ -1106,7 +1128,7 @@ struct VerticalTabSidebar: View {
                 guard width > 0, dragPreviewWidth != width else { return }
                 dragPreviewWidth = width
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, metrics.listInset)
             .padding(.vertical, 6)
         }
         .onScrollPhaseChange { _, newPhase in
@@ -1133,6 +1155,21 @@ struct VerticalTabSidebar: View {
                 return completeDrag()
             }
         ))
+    }
+
+    /// The outlines around each row, outermost first. A row whose next row is
+    /// nested deeper starts one, which runs to the last row nested under it.
+    private static func outlines(for rows: [SidebarRow]) -> [String: [SidebarRowOutline]] {
+        var result: [String: [SidebarRowOutline]] = [:]
+        var open: [(level: Int, start: Int)] = []
+        for (index, row) in rows.enumerated() {
+            let level = row.visualIndentLevel
+            let nextLevel = index + 1 < rows.count ? rows[index + 1].visualIndentLevel : 0
+            if nextLevel > level { open.append((level, index)) }
+            result[row.id] = open.map { SidebarRowOutline(starts: $0.start == index, ends: nextLevel <= $0.level) }
+            open.removeAll { nextLevel <= $0.level }
+        }
+        return result
     }
 
     private func selectedRowID(in rows: [SidebarRow]) -> String? {
@@ -4359,9 +4396,8 @@ struct SidebarTabRow: View {
                 mainLine(labels)
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
-        .padding(.leading, CGFloat(indentLevel) * metrics.indentStep)
+        .padding(.leading, metrics.rowLeadingInset + CGFloat(indentLevel) * metrics.indentStep)
+        .padding(.trailing, metrics.rowTrailingInset)
         .environment(\.themeLabels, labels)
         .frame(height: rowHeight)
         .contentShape(Rectangle())
@@ -4577,6 +4613,65 @@ struct SidebarTabRow: View {
         if isHighlighted { return accentTint.opacity(0.22) }
         if isSelected { return accentTint.opacity(0.12) }
         return .clear
+    }
+}
+
+/// One row's part of an outline around a group of rows.
+private struct SidebarRowOutline: Equatable {
+    let starts: Bool
+    let ends: Bool
+}
+
+/// Insets a row inside its outlines and draws its stretch of each. Drawn per
+/// row, since the list is lazy.
+private struct SidebarRowOutlines: ViewModifier {
+    let outlines: [SidebarRowOutline]
+    let metrics: SidebarMetrics
+
+    func body(content: Content) -> some View {
+        let step = metrics.outlineInset
+        content
+            .padding(.horizontal, CGFloat(outlines.count) * step)
+            .padding(.top, CGFloat(outlines.count(where: \.starts)) * step)
+            .padding(.bottom, CGFloat(outlines.count(where: \.ends)) * step)
+            .background {
+                ForEach(outlines.indices, id: \.self) { index in
+                    let outer = outlines[..<index]
+                    OutlineSlice(outline: outlines[index], radius: max(4, 10 - 2 * CGFloat(index)), overlap: metrics.rowSpacing)
+                        .stroke(Color.primary.opacity(0.2), lineWidth: 1)
+                        .padding(.horizontal, CGFloat(index) * step + 0.5)
+                        .padding(.top, CGFloat(outer.count(where: \.starts)) * step + (outlines[index].starts ? 0.5 : 0))
+                        .padding(.bottom, CGFloat(outer.count(where: \.ends)) * step + (outlines[index].ends ? 0.5 : 0))
+                }
+            }
+    }
+
+    private struct OutlineSlice: Shape {
+        let outline: SidebarRowOutline
+        let radius: CGFloat
+        /// Reaches across the gap to the next row.
+        let overlap: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            let bottom = rect.maxY + (outline.ends ? 0 : overlap)
+            let r = min(radius, rect.width / 2, rect.height / 2)
+            // Up the left side, across a starting row's top, down the right.
+            path.move(to: CGPoint(x: rect.minX, y: outline.ends ? bottom - r : bottom))
+            if outline.starts {
+                path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: r)
+                path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: bottom), radius: r)
+            } else {
+                path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+                path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            }
+            path.addLine(to: CGPoint(x: rect.maxX, y: outline.ends ? bottom - r : bottom))
+            if outline.ends {
+                path.addArc(tangent1End: CGPoint(x: rect.maxX, y: bottom), tangent2End: CGPoint(x: rect.minX, y: bottom), radius: r)
+                path.addArc(tangent1End: CGPoint(x: rect.minX, y: bottom), tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: r)
+            }
+            return path
+        }
     }
 }
 
