@@ -166,7 +166,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         label.textAlignment = .center
         label.baselineAdjustment = .alignCenters
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.65
+        label.minimumScaleFactor = small ? 0.5 : 0.65
         plate.addSubview(label)
         subtitleLabel.text = subtitle
         subtitleLabel.isHidden = subtitle == nil
@@ -205,7 +205,8 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         let lift = (Art.legendOffset(size: size, role: role, design: design) * scale).rounded() / scale
         let bottom: CGFloat = locked ? 4 : 0
         let shape = design == .beigeBox ? Art.BeigeShape(size: size, role: role) : nil
-        let margin = shape.map { $0.side + 1.5 } ?? 4
+        let tight = small && !drawer
+        let margin = shape.map { $0.side + (tight ? 0 : 1.5) } ?? (tight ? 2 : 4)
         label.frame = CGRect(x: margin + lean, y: lift, width: max(0, size.width - margin * 2), height: max(0, size.height - bottom))
         layoutCorner()
         if !subtitleLabel.isHidden {

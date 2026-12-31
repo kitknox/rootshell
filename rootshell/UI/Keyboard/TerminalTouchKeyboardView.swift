@@ -1967,6 +1967,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         toolbarDrawerOpenByDefault = manager.drawerOpenByDefault
     }
 
+    /// The key width the system keyboard's toolbar counts with here, at the chosen height.
+    private var systemToolbarKeyWidth: Double {
+        // The window's size classes pick it; a settings preview's own can differ inside a sheet.
+        KeyboardSizes.accessory(traitCollection: window?.traitCollection ?? traitCollection,
+                                context: toolbarContext).button.normalWidth
+    }
+
     /// Keys the toolbar row holds at a width, for the configured layout.
     private func toolbarSlots(width: CGFloat) -> Int {
         let pinned = configuredLeading + configuredTrailing
@@ -1977,8 +1984,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     private func toolbarCapacity(width: CGFloat, pinned: Int, togglePinned: Bool, scrolls: Bool) -> Int {
         Model.toolbarCapacity(
-            width: toolbarWidth(width), minimumKeyWidth: configuredMinimumKeyWidth, pinned: pinned,
-            drawerToggle: configuredDrawerToggle != nil && !togglePinned, scrolls: scrolls)
+            width: toolbarWidth(width), keyWidth: systemToolbarKeyWidth, minimumKeyWidth: configuredMinimumKeyWidth,
+            pinned: pinned, drawerToggle: configuredDrawerToggle != nil && !togglePinned, scrolls: scrolls)
     }
 
     /// The toolbar row's capacity were these keys the pinned ones, for a
@@ -2006,8 +2013,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                                  trailing: scrolling.trailing.count)
         }
         let fitted = Model.toolbarKeys(leading: configuredLeading, main: configuredMain, trailing: configuredTrailing,
-            drawers: configuredDrawers, width: toolbarWidth(width), minimumKeyWidth: configuredMinimumKeyWidth,
-            drawerToggle: configuredDrawerToggle)
+            drawers: configuredDrawers, width: toolbarWidth(width), keyWidth: systemToolbarKeyWidth,
+            minimumKeyWidth: configuredMinimumKeyWidth, drawerToggle: configuredDrawerToggle)
         return FittedToolbar(caps: fitted.main, drawers: fitted.drawers,
                              leading: fitted.main.prefix { configuredLeading.contains($0) }.count,
                              trailing: fitted.main.reversed().prefix { configuredTrailing.contains($0) }.count)

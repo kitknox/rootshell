@@ -505,11 +505,8 @@ final class ToolbarLayoutPreviewHostView: UIView {
             keyboard.layoutIfNeeded()
         }
         let layout = KeyboardToolbarManager.shared.layout(for: context)
-        let pinned = (layout.pinnedLeading ?? []) + (layout.pinnedTrailing ?? [])
-        let capacity = TerminalTouchKeyboardModel.toolbarCapacity(
-            width: width, minimumKeyWidth: KeyboardToolbarSize.currentMinimumKeyWidth, pinned: pinned.count,
-            drawerToggle: !layout.hiddenKeys.contains(.drawerToggle) && !pinned.contains(.builtIn(.drawerToggle)),
-            scrolls: layout.mainRowScrolls)
+        let capacity = keyboard.previewToolbarCapacity(
+            leading: layout.pinnedLeading ?? [], trailing: layout.pinnedTrailing ?? [], scrolling: layout.mainRowScrolls)
         return (CGSize(width: width, height: height), capacity)
         #else
         return (.zero, 1)

@@ -287,7 +287,7 @@ final class TerminalTouchSculptedKeycap: TerminalTouchKeycap {
         label.textAlignment = .center
         label.baselineAdjustment = .alignCenters
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.75
+        label.minimumScaleFactor = small ? 0.5 : 0.75
         label.text = key.title
         plate.addSubview(label)
         subtitleLabel.text = subtitle
@@ -333,10 +333,12 @@ final class TerminalTouchSculptedKeycap: TerminalTouchKeycap {
             : (key.title.count == 1 ? 25 * legendScale : 16))
         label.font = .systemFont(ofSize: min(preferred, max(12, height - 6)),
                                  weight: toolbarKey || drawerKey || key.title.count > 1 ? .medium : legendWeight(.regular))
-        label.frame = CGRect(x: 3, y: 0, width: max(0, plate.bounds.width - 6), height: max(0, height - (locked ? 4 : 0)))
+        let labelInset: CGFloat = toolbarKey && !drawerKey ? 2 : 3
+        label.frame = CGRect(x: labelInset, y: 0, width: max(0, plate.bounds.width - labelInset * 2), height: max(0, height - (locked ? 4 : 0)))
         layoutCorner()
         if drawerKey {
-            label.numberOfLines = subtitleLabel.isHidden ? 2 : 1
+            // A short title shrinks rather than break: "C-b" would split at its hyphen.
+            label.numberOfLines = subtitleLabel.isHidden && key.title.count > 4 ? 2 : 1
             if !subtitleLabel.isHidden {
                 let subtitleHeight = min(15, height * 0.45)
                 label.frame.size.height = max(0, height - subtitleHeight - 2)

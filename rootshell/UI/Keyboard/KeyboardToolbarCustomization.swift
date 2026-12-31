@@ -575,7 +575,8 @@ enum KeyboardToolbarSize: String, CaseIterable, Sendable {
         }
     }
 
-    /// Applied to the system keyboard toolbar's usual key sizes.
+    /// Applied to the system keyboard toolbar's usual key sizes, whose width the
+    /// terminal keyboard's toolbar counts with too.
     var scale: CGFloat {
         switch self {
         case .automatic, .medium: return 1

@@ -1215,19 +1215,23 @@ nonisolated enum TerminalTouchKeyboardModel {
         }
     }
 
-    /// Keys the keyboard's own toolbar row holds at a width. A wider
-    /// `minimumKeyWidth` than the row's own 40 points fits fewer.
-    static func toolbarCapacity(width: CGFloat, minimumKeyWidth: Double = 0) -> Int {
-        max(1, Int(max(0, width - 10) / max(40, minimumKeyWidth)))
+    /// The most a toolbar key asks for while no minimum width is set.
+    static let widestToolbarKey = 40.0
+
+    /// Keys the keyboard's own toolbar row holds at a width. `keyWidth` is the
+    /// system keyboard toolbar's, which counts here up to `widestToolbarKey`.
+    /// A wider `minimumKeyWidth` fits fewer.
+    static func toolbarCapacity(width: CGFloat, keyWidth: Double, minimumKeyWidth: Double = 0) -> Int {
+        max(1, Int(max(0, width - 10) / max(min(keyWidth, widestToolbarKey), minimumKeyWidth)))
     }
 
     /// The row's capacity for a layout: its minimum key width, less whatever
     /// the pinned keys need back. A pinned drawer toggle counts as pinned.
-    static func toolbarCapacity(width: CGFloat, minimumKeyWidth: Double, pinned: Int, drawerToggle: Bool,
-                                scrolls: Bool = false) -> Int {
+    static func toolbarCapacity(width: CGFloat, keyWidth: Double, minimumKeyWidth: Double, pinned: Int,
+                                drawerToggle: Bool, scrolls: Bool = false) -> Int {
         KeyboardToolbarOverflow.capacity(
-            usual: toolbarCapacity(width: width),
-            widened: toolbarCapacity(width: width, minimumKeyWidth: minimumKeyWidth),
+            usual: toolbarCapacity(width: width, keyWidth: keyWidth),
+            widened: toolbarCapacity(width: width, keyWidth: keyWidth, minimumKeyWidth: minimumKeyWidth),
             pinned: pinned, drawerToggle: drawerToggle, scrolls: scrolls)
     }
 
@@ -1243,10 +1247,10 @@ nonisolated enum TerminalTouchKeyboardModel {
     /// Keep configured rows intact. Main-row overflow joins the first drawer,
     /// including a button displaced to keep the drawer toggle reachable.
     static func toolbarKeys(leading: [Key] = [], main: [Key], trailing: [Key] = [], drawers: [[Key]], width: CGFloat,
-                            minimumKeyWidth: Double = 0,
+                            keyWidth: Double, minimumKeyWidth: Double = 0,
                             drawerToggle: Key? = nil) -> (main: [Key], drawers: [[Key]]) {
         KeyboardToolbarOverflow.layout(leading: leading, main: main, trailing: trailing, drawers: drawers,
-            capacity: toolbarCapacity(width: width, minimumKeyWidth: minimumKeyWidth,
+            capacity: toolbarCapacity(width: width, keyWidth: keyWidth, minimumKeyWidth: minimumKeyWidth,
                                       pinned: leading.count + trailing.count,
                                       drawerToggle: drawerToggle.map { !(leading + trailing).contains($0) } ?? false),
             drawerToggle: drawerToggle ?? Key(title: "…", action: .drawer),
