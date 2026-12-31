@@ -3,6 +3,53 @@
 All notable changes to the rootshell app for iPhone, iPad, Vision Pro, and Mac, newest first.
 Versions are listed as `release-build`, matching the version shown in Settings, About.
 
+## 1.0.22-205 - December 31, 2026
+
+### Smoother Scrolling
+
+- On supported **iPhones**, scrolling now stays at **120 Hz** until it stops, so text no longer stutters as it slows down.
+- **Heavy terminal output** now gives way to scrolling. Sidebar and connection card timers wait until you stop scrolling to update.
+- Flicks in **tmux** and other programs that use the mouse now request 120 Hz and keep their speed even when frames drop.
+
+### Tailscale
+
+- The new `tailscale` command in the **iPhone and iPad local shell** controls the mode selected in Settings > VPN > Tailscale. It works in pipes and scripts and supports Tab completion. Run `tailscale help` for the full list of commands, including `up`, `down`, `status`, `set`, `ping`, `nc`, `whois`, `netcheck`, and `dns`. Requested by @heywoodlh.
+- **Exit nodes** now work in **Whole Device** mode. You can switch nodes while connected. If the node goes offline, traffic stops instead of bypassing it.
+- Search the exit node list, which shows your own devices first, then locations such as Mullvad’s grouped by country. Settings tells you when the selected node isn’t working.
+- Each mode remembers its own exit node. A node chosen for **rootshell Only** no longer carries traffic for the whole device.
+- Two new switches let you **Use Tailnet DNS** and **Block Incoming Connections**.
+- Signing out now keeps your custom server, so **Headscale** users return to the right sign-in page.
+- On **Mac**, Tailscale no longer gets stuck without an address in rootshell Only mode.
+
+### Screen Sharing
+
+- **High Performance** mode now pauses video in hidden tabs to save data and battery. Sessions that play the Mac’s audio, show multiple displays, or use Picture in Picture keep running. Thanks to @o-borovets.
+- High Performance mode now recovers when the Mac declines a video request.
+
+### Sidebar and Windows
+
+- **Pane titles** extend to the edge of the row. Dense and Compact lists use less indentation, and Dense rows show one dot instead of two. Thanks to @unphased.
+- On **iPad and iPhone Duo**, terminals in covered windows keep their size so full-screen programs redraw at the right size when you switch windows.
+
+### Security
+
+- Remote panes now block SSH hosts from using the **Kitty graphics protocol** to check which files exist on your device. Review **Load Images from Files** in Settings > Terminal. On Mac, rootshell treats `ssh` started in a local shell as local. [Reported by Ryan Castellucci](https://www.openwall.com/lists/oss-security/2026/12/29/4).
+- **croc and Rex** senders can no longer use special Unicode characters to write files outside the download folder.
+- rootshell rejects file names containing **control characters** when you drop, paste, or upload files. These characters could run commands in some shells. Custom keys now stop at the rejection without pressing Return. Thanks to @schwartz1375.
+- The **Mac SSH agent** (direct download) now requires every host along a forwarded connection to be pinned when using host pins. Prompts show the actual destination. Rules with pins or **Require Destination Binding** also block Git commit signing through a forwarded agent.
+- Remote file names can no longer send terminal commands through `scp` and `sftp` progress displays.
+
+### iOS Local Shell
+
+- `git grep` no longer loads entire files into memory. Press **Ctrl-C** to stop it.
+- Commands such as `whatismyip` in `.rootshellrc` now print an error instead of hanging the app at launch.
+- Closing a tab while **Helix** is drawing no longer risks a crash. All output appears before the prompt returns.
+- Fixed a crash with very long wildcard patterns.
+
+### Other
+
+- Typing over **tssh** now takes less processing per keystroke.
+
 ## 1.0.22-204 - December 30, 2026
 
 ### Terminal Keyboard on iPhone and iPad
