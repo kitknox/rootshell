@@ -25,7 +25,7 @@ extension LocalShellSession {
 
     private func launchHelix(config: HelixLaunchConfig) {
         // Capture outputSink directly — it's nonisolated and @unchecked Sendable,
-        // safe to call from HelixCommand's detached output reader task.
+        // safe to call from HelixCommand's output reader queue.
         let sink = self.outputSink
         let helixCommand = HelixCommand(
             config: config,

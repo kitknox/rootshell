@@ -28,9 +28,10 @@ final class HelixCommand {
     // Pipe FDs: Swift owns the write end of input and read end of output.
     // Helix owns the read end of input and write end of output.
     private var inputWriteFd: Int32 = -1
-    private var outputReadFd: Int32 = -1
 
-    private var outputTask: Task<Void, Never>?
+    /// Sole owner of the output read end, which only its cancel handler closes.
+    private var outputSource: DispatchSourceRead?
+    private let outputQueue = DispatchQueue(label: "com.kk2.rootshell.helix.output", qos: .userInitiated)
     private var pollTask: Task<Void, Never>?
 
     var onOutput: (@Sendable (Data) -> Void)?
@@ -65,10 +66,13 @@ final class HelixCommand {
     func start() {
         _ = Self.configureHost
         // Create pipe pairs
-        var inPipe: [Int32] = [0, 0]
-        var outPipe: [Int32] = [0, 0]
-        guard pipe(&inPipe) == 0, pipe(&outPipe) == 0 else {
+        var inPipe: [Int32] = [-1, -1]
+        var outPipe: [Int32] = [-1, -1]
+        // drainOutput() needs nonblocking reads to stop at an empty pipe.
+        guard pipe(&inPipe) == 0, pipe(&outPipe) == 0,
+              fcntl(outPipe[0], F_SETFL, O_NONBLOCK) == 0 else {
             Self.logger.error("Failed to create pipes for Helix")
+            for fd in inPipe + outPipe where fd >= 0 { close(fd) }
             onComplete?()
             return
         }
@@ -77,11 +81,12 @@ final class HelixCommand {
         // inPipe[1] = write end (Swift writes keystrokes) — we keep this
         // outPipe[0] = read end (Swift reads output) — we keep this
         // outPipe[1] = write end (Helix writes ANSI) — ownership transfers to Rust
-        inputWriteFd = inPipe[1]
-        outputReadFd = outPipe[0]
-
         let helixInputFd = inPipe[0]
         let helixOutputFd = outPipe[1]
+
+        // Shutdown closes our ends first. Writers must get EPIPE, not a fatal SIGPIPE.
+        _ = fcntl(inPipe[1], F_SETNOSIGPIPE, 1)
+        _ = fcntl(helixOutputFd, F_SETNOSIGPIPE, 1)
 
         // Get runtime path from app bundle
         guard let runtimePath = Bundle.main.path(forResource: "helix-runtime", ofType: nil) else {
@@ -91,8 +96,6 @@ final class HelixCommand {
             // Close all pipe FDs since we're not passing them to Helix
             close(inPipe[0]); close(inPipe[1])
             close(outPipe[0]); close(outPipe[1])
-            inputWriteFd = -1
-            outputReadFd = -1
             onComplete?()
             return
         }
@@ -117,21 +120,21 @@ final class HelixCommand {
             Self.logger.error("helix_create_with_args returned NULL")
             let msg = "hx: failed to create editor instance\r\n"
             onOutput?(Data(msg.utf8))
-            // Helix didn't take ownership, close the FDs it would have owned
-            close(helixInputFd)
-            close(helixOutputFd)
-            closePipes()
+            // Helix closes the FDs it was given even when creation fails.
+            close(inPipe[1])
+            close(outPipe[0])
             onComplete?()
             return
         }
 
         handle = createdHandle
+        inputWriteFd = inPipe[1]
         let logCols = cols
         let logRows = rows
         Self.logger.info("Helix started: \(logCols)x\(logRows)")
 
         // Start reading output from Helix
-        startOutputReader()
+        startOutputReader(outPipe[0])
 
         // Poll for completion
         startCompletionPoll()
@@ -152,9 +155,10 @@ final class HelixCommand {
         helix_resize(handle, cols, rows)
     }
 
-    /// Request graceful shutdown
+    /// Forced shutdown: drops unread output and never calls onComplete.
     func cancel() {
         guard let handle else { return }
+        pollTask?.cancel()
         helix_shutdown(handle)
         // Close pipes to unblock the Helix thread immediately.
         // Without this, the thread may be blocked writing to the output pipe
@@ -162,20 +166,46 @@ final class HelixCommand {
         closePipes()
     }
 
-    /// Read Helix's ANSI output and forward to the terminal
-    private func startOutputReader() {
-        let readFd = outputReadFd
+    /// Read Helix's ANSI output and forward to the terminal. Takes ownership of `fd`.
+    /// EOF can't end the reader: overlapping editors can keep the write end open as stdout.
+    private func startOutputReader(_ fd: Int32) {
         let onOutput = onOutput
-        outputTask = Task.detached {
-            let bufferSize = 8192
-            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
-            defer { buffer.deallocate() }
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: outputQueue)
+        source.setEventHandler { @Sendable in
+            _ = Self.forwardChunk(from: source, to: onOutput)
+        }
+        source.setCancelHandler { @Sendable in _ = Darwin.close(fd) }
+        source.resume()
+        outputSource = source
+    }
 
-            while !Task.isCancelled {
-                let bytesRead = Darwin.read(readFd, buffer, bufferSize)
-                if bytesRead <= 0 { break }
-                let data = Data(bytes: buffer, count: bytesRead)
-                onOutput?(data)
+    /// Forward one chunk, on outputQueue. False once nothing is left to read.
+    private nonisolated static func forwardChunk(from source: DispatchSourceRead,
+                                                 to onOutput: (@Sendable (Data) -> Void)?) -> Bool {
+        // Once cancelled, the descriptor may already be closed.
+        guard !source.isCancelled else { return false }
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        var count: Int
+        repeat {
+            count = Darwin.read(Int32(source.handle), &buffer, buffer.count)
+        } while count < 0 && errno == EINTR
+        if count > 0 {
+            onOutput?(Data(buffer[..<count]))
+            return true
+        }
+        if count == 0 || errno != EAGAIN { source.cancel() }
+        return false
+    }
+
+    /// Forward what Helix queued before it exited, such as the sequences that restore the screen.
+    private func drainOutput() async {
+        guard let source = outputSource else { return }
+        let onOutput = onOutput
+        await withCheckedContinuation { continuation in
+            outputQueue.async { @Sendable in
+                while Self.forwardChunk(from: source, to: onOutput) {}
+                source.cancel()
+                continuation.resume()
             }
         }
     }
@@ -185,10 +215,12 @@ final class HelixCommand {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
-                guard let self else { break }
+                guard !Task.isCancelled, let self else { break }
                 guard let handle = self.handle else { break }
                 if !helix_is_running(handle) {
                     Self.logger.info("Helix exited")
+                    await self.drainOutput()
+                    guard !Task.isCancelled else { break }
                     self.cleanup()
                     self.onComplete?()
                     break
@@ -205,14 +237,11 @@ final class HelixCommand {
             close(inputWriteFd)
             inputWriteFd = -1
         }
-        if outputReadFd >= 0 {
-            close(outputReadFd)
-            outputReadFd = -1
-        }
+        outputSource?.cancel()
+        outputSource = nil
     }
 
     private func cleanup() {
-        outputTask?.cancel()
         pollTask?.cancel()
         closePipes()
 
@@ -232,11 +261,10 @@ final class HelixCommand {
         // to a background thread so we never block the MainActor on join().
         let sendableH = handle.map { SendableHandle(pointer: $0) }
         let inFd = inputWriteFd
-        let outFd = outputReadFd
-        if sendableH != nil || inFd >= 0 || outFd >= 0 {
+        outputSource?.cancel()
+        if sendableH != nil || inFd >= 0 {
             DispatchQueue.global(qos: .utility).async {
                 if inFd >= 0 { close(inFd) }
-                if outFd >= 0 { close(outFd) }
                 if let sendableH {
                     helix_shutdown(sendableH.pointer)
                     helix_destroy(sendableH.pointer)
