@@ -105,76 +105,51 @@ nonisolated enum CrocReceiver {
             guard !overflow else { throw CrocError.protocolError("total transfer size overflows") }
             totalSize = sum
 
-            // Go cleans FolderRemote before validation (croc.go:1330)
-            let cleanedFolder = cleanPath(file.folderRemote)
-            let fullPath = cleanedFolder.isEmpty ? file.name : cleanedFolder + "/" + file.name
+            // Refuses absolute paths and any ".." (Go: utils.go:784, IsAbs and IsLocal)
+            let parts = try pathComponents(of: file)
 
             // Check for .ssh directory (Go: croc.go:1332)
-            if fullPath.contains(".ssh") {
-                throw CrocError.pathTraversalDetected(fullPath)
+            if parts.contains(where: { $0.contains(".ssh") }) {
+                throw CrocError.pathTraversalDetected(parts.joined(separator: "/"))
             }
 
             // Check for non-graphic unicode characters (Go: utils.go:768 — unicode.IsGraphic)
-            for scalar in fullPath.unicodeScalars {
+            for scalar in (file.folderRemote + file.name).unicodeScalars {
                 if !scalar.properties.isEmoji && !isGraphic(scalar) {
                     throw CrocError.invalidFilename(file.name)
                 }
             }
-
-            // Check for absolute path (Go: utils.go:784 — filepath.IsAbs)
-            if fullPath.hasPrefix("/") {
-                throw CrocError.pathTraversalDetected(fullPath)
-            }
-
-            // Check filepath.IsLocal equivalent (Go: utils.go:788)
-            // A path is "local" if it doesn't escape the base directory.
-            // Reject if any component is exactly ".." and the resolved path escapes root.
-            if !isLocalPath(fullPath) {
-                throw CrocError.pathTraversalDetected(fullPath)
-            }
         }
+    }
+
+    /// The parts of the peer's path. Refuses an absolute path, `..` and NUL.
+    private static func pathComponents(of file: CrocFileInfo) throws -> [String] {
+        let path = file.folderRemote.isEmpty ? file.name : file.folderRemote + "/" + file.name
+        let parts = path.slashSeparatedComponents.filter { !$0.isEmpty && $0 != "." }
+        guard path.utf8.first != UInt8(ascii: "/"), !path.utf8.contains(0), !parts.contains("..") else {
+            throw CrocError.pathTraversalDetected(path)
+        }
+        return parts
     }
 
     /// Where a peer's entry lands under `root`. Refuses `..` and any link below `root`,
     /// which the same sender may have planted. Call it right before touching the path.
     static func destination(for file: CrocFileInfo, in root: String) throws -> String {
-        let relative = (file.folderRemote as NSString).appendingPathComponent(file.name)
-        let parts = relative.split(separator: "/").filter { $0 != "." }
-        guard !parts.contains("..") else { throw CrocError.pathTraversalDetected(relative) }
+        let parts = try pathComponents(of: file)
+        // A nameless link would become `root` itself when that folder does not exist yet.
+        guard !parts.isEmpty || file.symlink.isEmpty else { throw CrocError.invalidFilename(file.name) }
 
         var path = root
         for (index, part) in parts.enumerated() {
-            path = (path as NSString).appendingPathComponent(String(part))
+            path += "/" + part
             // Creating a link never follows one already at its own path.
             if index == parts.count - 1, !file.symlink.isEmpty { break }
             var info = stat()
             if lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
-                throw CrocError.transferFailed("'\(relative)' would be written through a symbolic link")
+                throw CrocError.transferFailed("'\(parts.joined(separator: "/"))' would be written through a symbolic link")
             }
         }
         return path
-    }
-
-    /// Equivalent of Go's filepath.Clean — normalize path separators and resolve . and ..
-    private static func cleanPath(_ path: String) -> String {
-        guard !path.isEmpty else { return "." }
-        return (path as NSString).standardizingPath
-    }
-
-    /// Equivalent of Go's filepath.IsLocal — path must not escape the current directory.
-    /// Allows "hi..txt" and "rel/..txt" (.. not a standalone component).
-    /// Rejects "..", "a/../../../b", etc.
-    private static func isLocalPath(_ path: String) -> Bool {
-        if path.isEmpty { return false }
-        let cleaned = cleanPath(path)
-        // After cleaning, check if any component is ".." that would escape
-        if cleaned == ".." { return false }
-        if cleaned.hasPrefix("../") || cleaned.hasPrefix("..\\") { return false }
-        if cleaned.contains("/../") || cleaned.contains("\\..\\") { return false }
-        if cleaned.hasSuffix("/..") || cleaned.hasSuffix("\\..") { return false }
-        // Absolute paths are not local
-        if cleaned.hasPrefix("/") { return false }
-        return true
     }
 
     /// Equivalent of Go's unicode.IsGraphic — checks if a scalar is graphic (printable).
@@ -196,18 +171,31 @@ nonisolated enum CrocReceiver {
         }
     }
 
-    /// Initialize the destination file for receiving.
-    static func prepareFile(at path: String, size: Int64, mode: UInt32) throws {
-        let fm = FileManager.default
-        let dir = (path as NSString).deletingLastPathComponent
-        if !dir.isEmpty && !fm.fileExists(atPath: dir) {
-            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        }
+    /// Opens a path from `destination(for:in:)` for writing, creating it and its folders when
+    /// missing. The kernel refuses a link anywhere below `root`.
+    static func openFile(
+        at path: String, under root: String, mode: UInt32
+    ) throws -> (handle: FileHandle, created: Bool) {
+        let relative = String(decoding: path.utf8.dropFirst(root.utf8.count + 1), as: UTF8.self)
+        let parent = path.utf8.lastIndex(of: UInt8(ascii: "/")).map { String(path[..<$0]) } ?? root
+        try FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
 
-        if !fm.fileExists(atPath: path) {
-            // Go sends its own FileMode, with setuid at 1<<23. Foundation traps on anything above 65535.
-            fm.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: mode & 0o777])
+        let folder = open(root, O_SEARCH | O_CLOEXEC)
+        guard folder >= 0 else { throw CrocError.transferFailed(String(cString: strerror(errno))) }
+        defer { close(folder) }
+
+        let flags = O_WRONLY | O_NOFOLLOW_ANY | O_CLOEXEC
+        // Go sends its own FileMode, with setuid at 1<<23.
+        let permissions = mode_t(mode & 0o777)
+        var fd = openat(folder, relative, flags | O_CREAT | O_EXCL, permissions)
+        let created = fd >= 0
+        if created {
+            fchmod(fd, permissions) // past the umask
+        } else if errno == EEXIST {
+            fd = openat(folder, relative, flags)
         }
+        guard fd >= 0 else { throw CrocError.transferFailed("'\(relative)': \(String(cString: strerror(errno)))") }
+        return (FileHandle(fileDescriptor: fd, closeOnDealloc: true), created)
     }
 }
 

@@ -3132,7 +3132,8 @@ final class RexTransferTests: XCTestCase {
     }
 
     func testTarReaderRefusesUnsafeNames() throws {
-        for name in ["../escape", "/etc/passwd", "a/../../b"] {
+        // U+0301 and U+0D4E join a slash into one Character.
+        for name in ["../escape", "/etc/passwd", "a/../../b", "../\u{301}escape", "/\u{301}etc", "a\u{D4E}/../../b"] {
             let entry = RexTarEntry(name: name, kind: .directory, mode: 0o755, modified: Date(), size: 0)
             let out = scratch.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -3144,11 +3145,29 @@ final class RexTransferTests: XCTestCase {
     }
 
     func testTarReaderRefusesWritingThroughALinkFromTheSameTar() throws {
-        let link = RexTarEntry(name: "link", kind: .symlink(target: "/tmp"), mode: 0o755, modified: Date(), size: 0)
-        let through = RexTarEntry(name: "link/owned", kind: .directory, mode: 0o755, modified: Date(), size: 0)
+        let outside = scratch.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        // U+0D4E and U+0301 join the slash into one Character.
+        for (name, child) in [("link", "owned"), ("link\u{D4E}", "owned"), ("link", "\u{301}owned")] {
+            let root = scratch.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let link = RexTarEntry(name: name, kind: .symlink(target: outside.path), mode: 0o755, modified: Date(), size: 0)
+            let through = RexTarEntry(name: name + "/" + child, kind: .directory, mode: 0o755, modified: Date(), size: 0)
+            let reader = RexTarReader(root: root)
+            try reader.consume(RexTarWriter.headers(for: link))
+            XCTAssertThrowsError(try reader.consume(RexTarWriter.headers(for: through)), through.name)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
+    }
+
+    func testTarReaderKeepsFoldersWhoseNameJoinsTheSlash() throws {
+        let name = "a\u{D4E}/\u{301}b"
         let reader = RexTarReader(root: scratch)
-        try reader.consume(RexTarWriter.headers(for: link))
-        XCTAssertThrowsError(try reader.consume(RexTarWriter.headers(for: through)))
+        for entry in ["a\u{D4E}", name] {
+            try reader.consume(RexTarWriter.headers(for: RexTarEntry(name: entry, kind: .directory, mode: 0o755, modified: Date(), size: 0)))
+        }
+        XCTAssertEqual(reader.topLevel, ["a\u{D4E}"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.path + "/" + name))
     }
 
 

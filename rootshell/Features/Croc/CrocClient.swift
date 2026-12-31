@@ -920,8 +920,8 @@ nonisolated final class CrocClient: @unchecked Sendable {
             if file.size == 0 || !file.symlink.isEmpty {
                 if !file.symlink.isEmpty {
                     try? FileManager.default.createSymbolicLink(atPath: destPath, withDestinationPath: file.symlink)
-                } else {
-                    try CrocReceiver.prepareFile(at: destPath, size: 0, mode: file.mode)
+                } else if !FileManager.default.fileExists(atPath: destPath) {
+                    _ = try CrocReceiver.openFile(at: destPath, under: outDir, mode: file.mode)
                 }
                 fileIndex += 1
                 continue
@@ -963,21 +963,14 @@ nonisolated final class CrocClient: @unchecked Sendable {
             }
 
             // Owner access until the transfer is done, or a read-only file could not be opened below.
-            let isNewFile = !FileManager.default.fileExists(atPath: destPath)
-            try CrocReceiver.prepareFile(at: destPath, size: file.size, mode: file.mode | 0o600)
+            let (handle, isNewFile) = try CrocReceiver.openFile(at: destPath, under: outDir, mode: file.mode | 0o600)
 
             // Calculate missing chunks for resume support
             let chunkRanges = CrocReceiver.missingChunks(at: destPath, fileSize: file.size, chunkSize: CrocConstants.chunkSize)
             currentFileChunks = try CrocReceiver.chunkRangesToChunks(chunkRanges, fileSize: file.size).sorted().map { Int64($0) }
 
-            // Open file and set up state for long-lived data tasks.
+            // Set up state for long-lived data tasks.
             // Lock protects against concurrent data task access.
-            let handle: FileHandle
-            do {
-                handle = try FileHandle(forWritingTo: URL(fileURLWithPath: destPath))
-            } catch {
-                throw CrocError.transferFailed(error.localizedDescription)
-            }
             try handle.truncate(atOffset: UInt64(file.size))
             receiverLock.withLock {
                 currentFile = handle

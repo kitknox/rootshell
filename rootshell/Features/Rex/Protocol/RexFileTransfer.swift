@@ -516,9 +516,9 @@ nonisolated struct RexFileTransfer: Sendable {
             // Folders already here keep their mode and time; only new ones take the archive's.
             let placed = Dictionary(firstWins: zip(reader.topLevel, targets))
             let created = reader.directories.compactMap { directory -> (URL, UInt32, Date)? in
-                let parts = directory.name.split(separator: "/", maxSplits: 1).map(String.init)
+                let parts = directory.name.slashSeparatedComponents
                 guard let base = placed[parts[0]] else { return nil }
-                let destination = parts.count > 1 ? base.appendingPathComponent(parts[1]) : base
+                let destination = parts.dropFirst().reduce(base) { $0.appendingPathComponent($1) }
                 if FileManager.default.fileExists(atPath: destination.path) { return nil }
                 return (destination, directory.mode, directory.modified)
             }

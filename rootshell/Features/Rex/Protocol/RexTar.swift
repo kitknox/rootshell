@@ -486,7 +486,7 @@ nonisolated final class RexTarReader: @unchecked Sendable {
     /// is a link or not a folder, so nothing is written outside `root`.
     private func prepareParents(of name: String) throws {
         var path = root.path
-        for part in name.split(separator: "/").dropLast() {
+        for part in name.slashSeparatedComponents.dropLast() {
             path += "/" + part
             switch Self.fileType(at: path) {
             case nil:
@@ -517,19 +517,20 @@ nonisolated final class RexTarReader: @unchecked Sendable {
     }
 
     private func validated(_ raw: String) throws -> String {
-        var name = raw
-        while name.hasPrefix("./") { name.removeFirst(2) }
-        while name.hasSuffix("/") { name.removeLast() }
-        let parts = name.split(separator: "/", omittingEmptySubsequences: false)
-        guard !name.isEmpty, !raw.hasPrefix("/"), !parts.contains(where: { $0.isEmpty || $0 == ".." || $0 == "." }) else {
+        var parts = raw.slashSeparatedComponents[...]
+        while parts.count > 1, parts.first == "." { parts.removeFirst() }
+        while parts.last == "" { parts.removeLast() }
+        guard !parts.isEmpty, !raw.utf8.contains(0),
+              !parts.contains(where: { $0.isEmpty || $0 == ".." || $0 == "." }) else {
             throw RexTarError.unsafeName(raw)
         }
+        let name = parts.joined(separator: "/")
         // Folded, as the destination volume compares names.
         let folded = fold(name)
         guard seen.insert(folded).inserted else { throw RexTarError.unsafeName("\(raw) (twice)") }
         var prefix = ""
-        for part in folded.split(separator: "/").dropLast() {
-            prefix = prefix.isEmpty ? String(part) : prefix + "/" + part
+        for part in folded.slashSeparatedComponents.dropLast() {
+            prefix = prefix.isEmpty ? part : prefix + "/" + part
             if links.contains(prefix) { throw RexTarError.unsafeName("\(raw) (under a link)") }
         }
         if parts.count == 1 { topLevel.append(name) }
