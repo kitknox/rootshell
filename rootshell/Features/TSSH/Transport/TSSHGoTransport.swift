@@ -649,10 +649,7 @@ final class TrzszGoTransport: NSObject {
 
     private lazy var resizeController = TSSHResizeController { [weak self] size in
         guard let self, let sRef = self.sessionRef else { throw CancellationError() }
-        let probeID = self.ioProbe.begin(kind: "resize", label: self.debugLabel, [
-            ("cols", size.cols), ("rows", size.rows),
-        ])
-        self.ioProbe.scheduleStallCheck(id: probeID, thresholdSeconds: 2.0)
+        let probeID = self.ioProbe.begin(.resize(cols: size.cols, rows: size.rows), label: self.debugLabel)
         do {
             try await TSSHCallGate.shared.resize(sRef, rows: size.rows, cols: size.cols)
             self.ioProbe.end(id: probeID)
@@ -1156,10 +1153,7 @@ final class TrzszGoTransport: NSObject {
         let debugLabel = self.debugLabel
         sendQueue.async { [weak self] in
             guard let sRef = currentSession.withLock({ $0 }) else { return }
-            let probeID = probe.begin(kind: "send", label: debugLabel, [
-                ("bytes", data.count),
-            ])
-            probe.scheduleStallCheck(id: probeID, thresholdSeconds: 2.0)
+            let probeID = probe.begin(.send(bytes: data.count), label: debugLabel)
             do {
                 try TSSHCallGate.shared.writeBlocking(sRef, data)
                 probe.end(id: probeID)
@@ -1340,69 +1334,123 @@ final class TrzszGoTransport: NSObject {
 // MARK: - TSSH IO Probe
 
 private nonisolated final class TrzszIOProbe: Sendable {
+    enum Call: Sendable {
+        case send(bytes: Int)
+        case resize(cols: Int, rows: Int)
+
+        var kind: String {
+            switch self {
+            case .send: "send"
+            case .resize: "resize"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .send(let bytes): "bytes=\(bytes)"
+            case .resize(let cols, let rows): "cols=\(cols) rows=\(rows)"
+            }
+        }
+    }
+
     private struct Operation: Sendable {
-        let kind: String
+        let call: Call
         let label: String
         let startedAt: TimeInterval
-        let detail: String
+        let stallDeadline: DispatchTime
+        var stallReported = false
     }
 
     private struct State: Sendable {
         var nextID: UInt64 = 0
         var inFlight: [UInt64: Operation] = [:]
+        var stallCheckScheduled = false
     }
+
+    private static let stallThreshold: TimeInterval = 2.0
 
     private let state = OSAllocatedUnfairLock<State>(initialState: State())
 
-    func begin(kind: String, label: String, _ kv: [(String, Any)] = []) -> UInt64 {
-        let detail = kv.map { "\($0.0)=\($0.1)" }.joined(separator: " ")
-        let snapshot = state.withLock { state -> (id: UInt64, inFlight: Int) in
+    /// Returns nil, and does no work, while breadcrumbs are off.
+    func begin(_ call: Call, label: String) -> UInt64? {
+        guard WedgeBreadcrumbLogger.shared.isEnabled else { return nil }
+
+        let operation = Operation(
+            call: call,
+            label: label,
+            startedAt: Date().timeIntervalSinceReferenceDate,
+            stallDeadline: .now() + Self.stallThreshold
+        )
+        let snapshot = state.withLock { state -> (id: UInt64, inFlight: Int, needsCheck: Bool) in
             state.nextID &+= 1
             let id = state.nextID
-            state.inFlight[id] = Operation(
-                kind: kind,
-                label: label,
-                startedAt: Date().timeIntervalSinceReferenceDate,
-                detail: detail
-            )
-            return (id, state.inFlight.count)
+            state.inFlight[id] = operation
+            let needsCheck = !state.stallCheckScheduled
+            state.stallCheckScheduled = true
+            return (id, state.inFlight.count, needsCheck)
+        }
+
+        if snapshot.needsCheck {
+            scheduleStallCheck(at: operation.stallDeadline)
         }
 
         if snapshot.inFlight >= 4 {
             WedgeBreadcrumbLogger.shared.critical("tssh.io.inflightHigh", [
-                ("kind", kind),
+                ("kind", call.kind),
                 ("label", label),
                 ("id", snapshot.id),
                 ("inFlight", snapshot.inFlight),
-                ("detail", detail),
+                ("detail", call.detail),
             ])
         }
 
         return snapshot.id
     }
 
-    func scheduleStallCheck(id: UInt64, thresholdSeconds: TimeInterval) {
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + thresholdSeconds) { [self] in
-            guard let snapshot = state.withLock({ state -> (Operation, Int)? in
-                guard let op = state.inFlight[id] else { return nil }
-                return (op, state.inFlight.count)
-            }) else {
-                return
-            }
+    /// One timer covers every operation in flight, so a burst of writes does
+    /// not queue a timer each.
+    private func scheduleStallCheck(at deadline: DispatchTime) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: deadline) { [self] in
+            checkForStalls()
+        }
+    }
 
-            let elapsedMs = (Date().timeIntervalSinceReferenceDate - snapshot.0.startedAt) * 1000
+    private func checkForStalls() {
+        let now = DispatchTime.now()
+        let result = state.withLock { state -> (stalled: [(UInt64, Operation)], inFlight: Int, next: DispatchTime?) in
+            var stalled: [(UInt64, Operation)] = []
+            var next: DispatchTime?
+            for (id, operation) in state.inFlight where !operation.stallReported {
+                if operation.stallDeadline <= now {
+                    state.inFlight[id]?.stallReported = true
+                    stalled.append((id, operation))
+                } else {
+                    next = min(next ?? operation.stallDeadline, operation.stallDeadline)
+                }
+            }
+            state.stallCheckScheduled = next != nil
+            return (stalled, state.inFlight.count, next)
+        }
+
+        if let next = result.next {
+            scheduleStallCheck(at: next)
+        }
+
+        let wallNow = Date().timeIntervalSinceReferenceDate
+        for (id, operation) in result.stalled {
             WedgeBreadcrumbLogger.shared.critical("tssh.io.stalled", [
-                ("kind", snapshot.0.kind),
-                ("label", snapshot.0.label),
+                ("kind", operation.call.kind),
+                ("label", operation.label),
                 ("id", id),
-                ("ms", String(format: "%.2f", elapsedMs)),
-                ("inFlight", snapshot.1),
-                ("detail", snapshot.0.detail),
+                ("ms", String(format: "%.2f", (wallNow - operation.startedAt) * 1000)),
+                ("inFlight", result.inFlight),
+                ("detail", operation.call.detail),
             ])
         }
     }
 
-    func end(id: UInt64, error: String? = nil) {
+    func end(id: UInt64?, error: String? = nil) {
+        guard let id else { return }
         let endedAt = Date().timeIntervalSinceReferenceDate
         guard let snapshot = state.withLock({ state -> (Operation, Int)? in
             guard let op = state.inFlight.removeValue(forKey: id) else { return nil }
@@ -1415,12 +1463,12 @@ private nonisolated final class TrzszIOProbe: Sendable {
         guard elapsedMs >= 500 || error != nil else { return }
 
         var fields: [(String, Any)] = [
-            ("kind", snapshot.0.kind),
+            ("kind", snapshot.0.call.kind),
             ("label", snapshot.0.label),
             ("id", id),
             ("ms", String(format: "%.2f", elapsedMs)),
             ("inFlight", snapshot.1),
-            ("detail", snapshot.0.detail),
+            ("detail", snapshot.0.call.detail),
         ]
         if let error {
             fields.append(("error", error))
