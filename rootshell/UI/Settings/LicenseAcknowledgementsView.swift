@@ -315,6 +315,13 @@ struct LicenseAcknowledgementsView: View {
                 licenseText: mitLicenseText
             ),
             LicenseEntry(
+                name: "gVisor",
+                licenseType: "Apache 2.0",
+                copyright: "Copyright 2018 The gVisor Authors",
+                repositoryURL: "https://github.com/google/gvisor",
+                licenseText: apache2LicenseText
+            ),
+            LicenseEntry(
                 name: "yubikey-agent",
                 licenseType: "BSD 3-Clause",
                 copyright: "Copyright 2020 Google LLC\nCopyright 2026 Filippo Valsorda",
