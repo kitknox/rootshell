@@ -728,12 +728,8 @@ nonisolated final class TerminalBufferedPipeWriter: @unchecked Sendable {
             self?.drainBuffer()
         }
 
-        source.setCancelHandler { [weak self] in
-            guard let self = self else { return }
-            os_unfair_lock_lock(&self.bufferLock)
-            self.isSuspended = true
-            os_unfair_lock_unlock(&self.bufferLock)
-        }
+        // No cancel handler: it would run after a replacement source is
+        // installed, and `isSuspended` describes that one by then.
 
         os_unfair_lock_unlock(&bufferLock)
     }
