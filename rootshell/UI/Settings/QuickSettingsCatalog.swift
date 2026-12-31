@@ -324,6 +324,7 @@ enum QuickSettingsCatalog {
             number(Settings.Sidebar.buttonSize, SidebarButtonSize.range),
             choices(Settings.Sidebar.density, label: { $0.displayName }),
             choices(Settings.Sidebar.agentRowStyle, label: { $0.displayName }),
+            toggle(Settings.Sidebar.groupOutlines),
             integer(Settings.Sidebar.rowLines, 1...3),
         ]
         #if os(iOS) && !targetEnvironment(macCatalyst)

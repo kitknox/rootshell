@@ -13,6 +13,7 @@ struct SidebarAppearancePopover: View {
     @Setting(Settings.Sidebar.density) private var density
     @Setting(Settings.Sidebar.agentRowStyle) private var agentRowStyle
     @Setting(Settings.Sidebar.rowLines) private var titleLines
+    @Setting(Settings.Sidebar.groupOutlines) private var groupOutlines
 
     private var isDefault: Bool {
         textSize == Settings.Sidebar.textSize.defaultValue
@@ -20,6 +21,7 @@ struct SidebarAppearancePopover: View {
             && density == Settings.Sidebar.density.defaultValue
             && agentRowStyle == Settings.Sidebar.agentRowStyle.defaultValue
             && titleLines == Settings.Sidebar.rowLines.defaultValue
+            && groupOutlines == Settings.Sidebar.groupOutlines.defaultValue
     }
 
     var body: some View {
@@ -89,6 +91,8 @@ struct SidebarAppearancePopover: View {
                 }
             }
 
+            Toggle(isOn: $groupOutlines) { title("Group Outlines") }
+
             Divider()
 
             Button("Reset to Defaults") {
@@ -97,6 +101,7 @@ struct SidebarAppearancePopover: View {
                 _density.reset()
                 _agentRowStyle.reset()
                 _titleLines.reset()
+                _groupOutlines.reset()
             }
             .font(.system(size: 13))
             .disabled(isDefault)

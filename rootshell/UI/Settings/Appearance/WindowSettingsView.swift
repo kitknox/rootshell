@@ -691,6 +691,7 @@ struct WindowTabSwitcherSettingsView: View {
     @Setting(Settings.Sidebar.textSize) private var tabSidebarTextSize
     @Setting(Settings.Sidebar.buttonSize) private var tabSidebarButtonSize
     @Setting(Settings.Sidebar.density) private var tabSidebarDensity
+    @Setting(Settings.Sidebar.groupOutlines) private var tabSidebarGroupOutlines
     @Setting(Settings.Sidebar.autoHideOnSelect) private var autoHideOnSelect
 
     /// Compact layouts present tabs in a switcher; regular ones in a sidebar.
@@ -805,8 +806,14 @@ struct WindowTabSwitcherSettingsView: View {
 
                 AgentRowStylePicker()
                 .themedRow()
+
+                Toggle(isOn: $tabSidebarGroupOutlines) {
+                    Text("Group Outlines")
+                        .settingRow(Settings.Sidebar.groupOutlines)
+                }
+                .themedRow()
             } footer: {
-                Text("Agent rows show a coding agent's status, project and branch on up to two extra lines.")
+                Text("Agent rows show a coding agent's status, project and branch on up to two extra lines. Group outlines replace indentation, leaving more room for titles.")
             }
         }
         .themedList()
