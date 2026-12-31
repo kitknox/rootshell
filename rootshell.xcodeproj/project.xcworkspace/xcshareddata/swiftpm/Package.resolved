@@ -1,5 +1,5 @@
 {
-  "originHash" : "1a30de2feacbbddeba3ed4151c3cdf6e3f3c251bd6a816b6fc05ecbb05a8e508",
+  "originHash" : "43b58c50a08a1e76a296ccef439d0875470aff489bc66ff88a529a8d876e435e",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -53,6 +53,15 @@
       "state" : {
         "revision" : "942bd09058e151eb912f428a47ad384367c5c204",
         "version" : "0.17.4-rootshell.3"
+      }
+    },
+    {
+      "identity" : "ghosttykit-rootshell",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kitknox/ghosttykit-rootshell.git",
+      "state" : {
+        "revision" : "26654cea3a5d4285cc7b30403ec5858c6aba2fac",
+        "version" : "0.2.49"
       }
     },
     {
