@@ -46,6 +46,11 @@ struct GitOutput: @unchecked Sendable {
         buffer = ""
     }
 
+    /// Flushes once enough has built up, so a long listing is not held whole.
+    mutating func flushIfLarge() {
+        if buffer.utf8.count >= 64 * 1024 { flush() }
+    }
+
     /// Write text directly without buffering.
     func writeDirect(_ text: String) {
         write(text)

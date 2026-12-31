@@ -89,84 +89,135 @@ enum GitGrep: GitWorkingDirectorySubcommand {
         let before = max(try parsed.int("before-context") ?? parsed.int("context") ?? 0, 0)
         let after = max(try parsed.int("after-context") ?? parsed.int("context") ?? 0, 0)
         let limit = try parsed.int("max-count").flatMap { $0 < 0 ? nil : $0 } ?? Int.max
+        if limit == 0 { return 1 }
         let showNames = !parsed.has("h")
+        let showNumbers = parsed.has("line-number")
+        let onlyMatching = parsed.has("only-matching")
         let invert = parsed.has("invert-match")
+        let quiet = parsed.has("quiet")
+        let listMissing = parsed.has("files-without-match")
+        // These need one match per file, however many there are.
+        let namesOnly = quiet || listMissing || parsed.has("files-with-matches")
+        let counting = parsed.has("count") && !namesOnly
         var out = GitOutput(write: output)
         var anyMatch = false
+        var readFailed = false
         let workdir = git_repository_workdir(repo).map { String(cString: $0) } ?? ""
 
-        /// Searches one file's bytes. `label` is how the file is named in output.
-        func search(_ data: Data, label: String) {
-            // Like git, treat a file with a NUL in its first block as binary.
-            let binary = !parsed.has("text") && data.prefix(8000).contains(0)
-            // Split on the line feed byte so CRLF files still have lines.
-            let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
-            var hits: [Int] = []
-            for (number, line) in lines.enumerated() where number < lines.count - 1 || !line.isEmpty {
-                let text = line
-                let found = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
-                if found != invert {
-                    hits.append(number)
-                    if hits.count >= limit { break }
-                }
+        func ranges(in text: String) -> [Range<String.Index>] {
+            regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+        }
+
+        func isStopped() -> Bool {
+            GitDiagnostics.isOutputClosed || ios_sessionCancelRequested()
+        }
+
+        func isDone() -> Bool {
+            isStopped() || (quiet && anyMatch)
+        }
+
+        /// Searches one file. `label` is how the file is named in output.
+        /// Returns false when it could not be read to the end.
+        @discardableResult
+        func search(label: String, source: @escaping GitGrepLines.Source) -> Bool {
+            var lines = GitGrepLines(source: source)
+            let binary = !parsed.has("text") && lines.isBinary()
+            var scan = GitGrepScan(limit: limit)
+            if namesOnly || (binary && !counting) {
+                scan.limit = 1
+            } else if !counting {
+                scan.before = before
+                scan.after = after
             }
-            if parsed.has("files-without-match") {
-                if hits.isEmpty {
-                    out.line(GitStyle.fg(GitStyle.accent, label))
+            let printsLines = !namesOnly && !counting && !binary
+            let hits = scan.run(&lines, matches: { text in
+                (regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil) != invert
+            }, emit: { event in
+                guard printsLines else { return }
+                guard case .line(let number, let text, let isHit) = event else {
+                    out.line(GitStyle.fg(GitStyle.cyan, "--"))
+                    return
+                }
+                let separator = GitStyle.fg(GitStyle.cyan, isHit ? ":" : "-")
+                var line = showNames ? GitStyle.fg(GitStyle.accent, label) + separator : ""
+                if showNumbers { line += GitStyle.fg(GitStyle.success, "\(number)") + separator }
+                if onlyMatching, isHit, !invert {
+                    for range in ranges(in: text) {
+                        out.line(line + GitStyle.boldFg(GitStyle.error, String(text[range])))
+                    }
+                } else if isHit, !invert {
+                    // Highlight what matched, as git does on a terminal.
+                    var painted = ""
+                    var cursor = text.startIndex
+                    for range in ranges(in: text) where !range.isEmpty {
+                        painted += text[cursor..<range.lowerBound] + GitStyle.boldFg(GitStyle.error, String(text[range]))
+                        cursor = range.upperBound
+                    }
+                    out.line(line + painted + text[cursor...])
+                } else {
+                    out.line(line + text)
+                }
+                out.flushIfLarge()
+            })
+            if listMissing {
+                // A file that could not be read is not known to lack a match.
+                if hits == 0, !lines.failed {
+                    if !quiet { out.line(GitStyle.fg(GitStyle.accent, label)) }
                     anyMatch = true
                 }
-                return
+                return !lines.failed
             }
-            guard !hits.isEmpty else { return }
+            guard hits > 0 else { return !lines.failed }
             anyMatch = true
-            if parsed.has("quiet") { return }
-            if parsed.has("files-with-matches") {
+            if quiet { return !lines.failed }
+            if namesOnly {
                 out.raw(GitStyle.fg(GitStyle.accent, label) + (parsed.has("null") ? "\0" : "\r\n"))
-                return
-            }
-            if parsed.has("count") {
-                out.line(GitStyle.fg(GitStyle.accent, label) + GitStyle.fg(GitStyle.cyan, ":") + "\(hits.count)")
-                return
-            }
-            if binary {
-                out.line("Binary file \(label) matches")
-                return
-            }
-            let hitSet = Set(hits)
-            var printed = -1
-            for hit in hits {
-                let start = max(hit - before, printed + 1, 0)
-                let end = hit + min(after, lines.count - 1 - hit)
-                if (before > 0 || after > 0), printed >= 0, start > printed + 1 { out.line(GitStyle.fg(GitStyle.cyan, "--")) }
-                guard start <= end else { continue }
-                for number in start...end {
-                    let isHit = hitSet.contains(number)
-                    let separator = GitStyle.fg(GitStyle.cyan, isHit ? ":" : "-")
-                    var line = showNames ? GitStyle.fg(GitStyle.accent, label) + separator : ""
-                    if parsed.has("line-number") { line += GitStyle.fg(GitStyle.success, "\(number + 1)") + separator }
-                    let text = String(lines[number])
-                    if parsed.has("only-matching"), isHit, !invert {
-                        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-                            guard let range = Range(match.range, in: text) else { continue }
-                            out.line(line + GitStyle.boldFg(GitStyle.error, String(text[range])))
-                        }
-                    } else if isHit, !invert {
-                        // Highlight what matched, as git does on a terminal.
-                        var painted = ""
-                        var cursor = text.startIndex
-                        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-                            guard let range = Range(match.range, in: text), !range.isEmpty else { continue }
-                            painted += text[cursor..<range.lowerBound] + GitStyle.boldFg(GitStyle.error, String(text[range]))
-                            cursor = range.upperBound
-                        }
-                        out.line(line + painted + text[cursor...])
-                    } else {
-                        out.line(line + text)
-                    }
-                    printed = number
+            } else if counting {
+                // Part of a count is a wrong answer.
+                if !lines.failed {
+                    out.line(GitStyle.fg(GitStyle.accent, label) + GitStyle.fg(GitStyle.cyan, ":") + "\(hits)")
                 }
+            } else if binary {
+                out.line("Binary file \(label) matches")
+            } else {
+                out.flush()
             }
-            out.flush()
+            return !lines.failed
+        }
+
+        func searchFile(atPath path: String, label: String) {
+            // Nonblocking, so a FIFO in a tracked file's place cannot hang the open.
+            let descriptor = open(path, O_RDONLY | O_NONBLOCK)
+            guard descriptor >= 0 else { return }
+            defer { close(descriptor) }
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return }
+            var failure: Int32 = 0
+            let source = GitGrepLines.fileSource(size: Int(info.st_size), isStopped: isStopped) { buffer in
+                let count = read(descriptor, buffer.baseAddress, buffer.count)
+                if count < 0 { failure = errno }
+                return count
+            }
+            if !search(label: label, source: source), !isStopped() {
+                readFailed = true
+                out.flush()
+                GitDiagnostics.write(GitStyle.fg(GitStyle.errorColor, "error: ")
+                                     + "failed to read '\(label)': \(String(cString: strerror(failure)))\r\n", fallback: output)
+            }
+        }
+
+        func searchBlob(_ id: UnsafePointer<git_oid>?, label: String) {
+            var blob: OpaquePointer?
+            guard git_blob_lookup(&blob, repo, id) == 0 else { return }
+            defer { git_blob_free(blob) }
+            var rest = UnsafeRawBufferPointer(start: git_blob_rawcontent(blob), count: Int(git_blob_rawsize(blob)))
+            search(label: label) { buffer in
+                if isStopped() { return -1 }
+                let count = min(buffer.count, rest.count)
+                buffer.copyMemory(from: UnsafeRawBufferPointer(rebasing: rest.prefix(count)))
+                rest = UnsafeRawBufferPointer(rebasing: rest.dropFirst(count))
+                return count
+            }
         }
 
         if revisions.isEmpty {
@@ -184,27 +235,24 @@ enum GitGrep: GitWorkingDirectorySubcommand {
                 candidates.sort()
             }
             for path in candidates {
-                if GitDiagnostics.isOutputClosed { break }
-                var data: Data?
+                if isDone() { break }
+                let label = GitPathspec.display(path, prefix: prefix)
                 if parsed.has("cached"), let entry = git_index_get_bypath(index, path, 0) {
-                    var blob: OpaquePointer?
                     var oid = entry.pointee.id
-                    if git_blob_lookup(&blob, repo, &oid) == 0 {
-                        data = Data(bytes: git_blob_rawcontent(blob), count: Int(git_blob_rawsize(blob)))
-                        git_blob_free(blob)
-                    }
+                    searchBlob(&oid, label: label)
                 } else {
-                    data = FileManager.default.contents(atPath: workdir + path)
+                    searchFile(atPath: workdir + path, label: label)
                 }
-                if let data { search(data, label: GitPathspec.display(path, prefix: prefix)) }
             }
         } else {
             for revision in revisions {
+                if isDone() { break }
                 let tree = try GitRevisions.tree(repo: repo, revision)
                 defer { git_tree_free(tree) }
                 func walk(_ tree: OpaquePointer, base: String) {
                     for position in 0..<git_tree_entrycount(tree) {
-                        guard let entry = git_tree_entry_byindex(tree, position), !GitDiagnostics.isOutputClosed else { continue }
+                        if isDone() { return }
+                        guard let entry = git_tree_entry_byindex(tree, position) else { continue }
                         let path = base + String(cString: git_tree_entry_name(entry))
                         if git_tree_entry_type(entry) == GIT_OBJECT_TREE {
                             var subtree: OpaquePointer?
@@ -213,11 +261,8 @@ enum GitGrep: GitWorkingDirectorySubcommand {
                                 git_tree_free(subtree)
                             }
                         } else if git_tree_entry_type(entry) == GIT_OBJECT_BLOB, selected(path) {
-                            var blob: OpaquePointer?
-                            guard git_blob_lookup(&blob, repo, git_tree_entry_id(entry)) == 0 else { continue }
-                            let data = Data(bytes: git_blob_rawcontent(blob), count: Int(git_blob_rawsize(blob)))
-                            git_blob_free(blob)
-                            search(data, label: "\(revision):\(GitPathspec.display(path, prefix: prefix))")
+                            searchBlob(git_tree_entry_id(entry),
+                                       label: "\(revision):\(GitPathspec.display(path, prefix: prefix))")
                         }
                     }
                 }
@@ -225,6 +270,9 @@ enum GitGrep: GitWorkingDirectorySubcommand {
             }
         }
         out.flush()
+        if ios_sessionCancelRequested() { return 130 }
+        // An unread file leaves the answer unknown, unless -q already has it.
+        if readFailed, !(quiet && anyMatch) { return 128 }
         return anyMatch ? 0 : 1
     }
 }
