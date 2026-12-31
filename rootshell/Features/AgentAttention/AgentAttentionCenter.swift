@@ -190,6 +190,8 @@ final class AgentAttentionCenter {
     /// against the RIGHT home rather than this device's.
     @ObservationIgnored private var remoteHomes: [String: String] = [:]
 
+    private let scanner = AgentScreenScanner()
+    @ObservationIgnored private var drainingDeadlines = false
     @ObservationIgnored private var schedulerTask: Task<Void, Never>?
     @ObservationIgnored private var visibilityTask: Task<Void, Never>?
     @ObservationIgnored private var scheduledWakeDeadline: Date?
@@ -386,6 +388,7 @@ final class AgentAttentionCenter {
     private func clearAgentCategory() {
         AgentUsageCenter.shared.setEnabled(false)
         for monitor in monitors.values {
+            monitor.titleMatchTask?.cancel()
             monitor.resetAgentCategory()
         }
         AgentAttentionNotificationRouter.removeAll(category: .agent)
@@ -481,6 +484,7 @@ final class AgentAttentionCenter {
 
     private func applicationDidEnterBackground() {
         foregroundActive = false
+        for monitor in monitors.values { monitor.titleMatchTask?.cancel() }
         schedulerTask?.cancel()
         schedulerTask = nil
         visibilityTask?.cancel()
@@ -1696,6 +1700,7 @@ final class AgentAttentionCenter {
         guard canScheduleWork else { return }
         guard let monitor = monitors[terminal.uuid] else { return }
         guard title != monitor.lastSeenTitle else { return }
+        monitor.titleMatchTask?.cancel()
         monitor.lastSeenTitle = title
 
         // Title identity and title-only rules are agent machinery; task
@@ -1704,38 +1709,47 @@ final class AgentAttentionCenter {
         // herdr names the agent and its state for this pane.
         guard !monitor.externalAuthority else { return }
 
-        let manifest = AgentDetectionManifest.bundled
-        let now = Date()
-        if monitor.agent == nil {
-            if let found = manifest.identifyAgent(fromTitle: title, excluding: monitor.programStatusAgentIDs) {
-                monitor.adoptAgent(found, source: .title, now: now)
-                resetProjectForNewAgent(monitor)
-                requestProjectIfNeeded(for: monitor)
-                scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence)
-                publishRespectingScrollHold(now: now)
-            }
-            return
-        }
-        guard !monitor.inStartupGrace, let agent = monitor.agent else { return }
-        // A visible blocker owns the state: titles keep animating through
-        // approval waits and must not flap blocked away. The scheduled
-        // screen scan decides.
-        guard monitor.stableState != .blocked else { return }
+        // A visible blocker owns the state even while the title animates.
+        guard !monitor.inStartupGrace, monitor.stableState != .blocked else { return }
+        let held = monitor.agent?.id
+        let excluded = monitor.programStatusAgentIDs
         let progress = Self.progressString(terminal)
-        if let classification = manifest.classifyTitleOnly(agent: agent, title: title, progress: progress) {
-            let changed = monitor.applyClassification(classification, now: now, seq: nextSeq)
-            scheduleFollowups(for: monitor, now: now)
-            if changed {
-                publishRespectingScrollHold(now: now)
+        let revision = monitor.commandRevision
+        if held != nil { scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence) }
+
+        monitor.titleMatchTask = Task { [weak monitor, weak terminal, scanner] in
+            guard !Task.isCancelled else { return }
+            let match = await scanner.matchTitle(title, progress: progress, agentID: held, excluded: excluded)
+            guard let match, !Task.isCancelled else { return }
+            if case .identified = match { await AgentDetectionManifest.prepareBundled() }
+            guard !Task.isCancelled, self.canScheduleWork, AgentAttentionSettings.detectionEnabled,
+                  let monitor, let terminal, self.monitors[terminal.uuid] === monitor,
+                  monitor.commandRevision == revision, monitor.lastSeenTitle == title,
+                  monitor.agent?.id == held, !monitor.externalAuthority,
+                  monitor.programStatusAgentIDs == excluded, monitor.stableState != .blocked,
+                  Self.progressString(terminal) == progress else { return }
+            let now = Date()
+            switch match {
+            case .identified(let id):
+                guard let found = AgentDetectionManifest.bundled.agent(withID: id) else { return }
+                monitor.adoptAgent(found, source: .title, now: now)
+                self.resetProjectForNewAgent(monitor)
+                self.requestProjectIfNeeded(for: monitor)
+                self.scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence)
+                self.publishRespectingScrollHold(now: now)
+            case .classified(let classification):
+                let changed = monitor.applyClassification(classification, now: now, seq: self.nextSeq)
+                self.scheduleFollowups(for: monitor, now: now)
+                if changed { self.publishRespectingScrollHold(now: now) }
             }
         }
-        scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence)
     }
 
     /// OSC 133 command finished for a pane (exit code + duration).
     func commandFinished(paneUUID: UUID, exitCode: Int?, duration: TimeInterval) {
         guard wasEnabled else { return }
         guard let monitor = monitors[paneUUID] else { return }
+        monitor.commandRevision &+= 1
         // Tasks-only mode: the shell's exit code still finalizes a held
         // task, but the plain-command inbox (agentless done/failed rows)
         // stays owned by the agent switch.
@@ -1957,7 +1971,9 @@ final class AgentAttentionCenter {
     }
 
     private func rescheduleTimer() {
-        guard canScheduleWork else { return }
+        // While a scan is suspended, events still coalesce into the queues.
+        // The active drain owns the next wake, including any new deadlines.
+        guard canScheduleWork, !drainingDeadlines else { return }
         let now = Date()
         let holdEnd = scrollHoldEnd(now: now)
         let pendingPublishDeadline: Date? = (pendingScrollHoldPublish && !Ghostty.isAppBackgroundedAtomic)
@@ -1991,19 +2007,22 @@ final class AgentAttentionCenter {
         schedulerTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
-            self.schedulerTask = nil
+            self.drainingDeadlines = true
             self.scheduledWakeDeadline = nil
-            self.runDueWork()
+            await self.runDueWork()
+            self.drainingDeadlines = false
+            self.schedulerTask = nil
+            self.rescheduleTimer()
         }
     }
 
-    private func runDueWork() {
-        guard canScheduleWork else { return }
+    private func runDueWork() async {
+        if !scanDeadlines.isEmpty { await AgentDetectionManifest.prepareBundled() }
+        guard !Task.isCancelled, canScheduleWork else { return }
         let now = Date()
 
         if scrollHoldEnd(now: now) != nil {
             if scrollHoldStartedAt == nil { scrollHoldStartedAt = now }
-            rescheduleTimer()
             return
         }
         // Still scrolling past the cap: one scan, then defer again.
@@ -2045,7 +2064,11 @@ final class AgentAttentionCenter {
             }
             taken += 1
             guard let monitor = monitors[paneUUID] else { continue }
-            guard scan(monitor, now: now) else {
+            let outcome = await scan(monitor, now: Date())
+            guard !Task.isCancelled, canScheduleWork else { return }
+            guard monitors[paneUUID] === monitor else { continue }
+            switch outcome {
+            case .busy:
                 // Terminal mutex contended (a heavy parse in flight): no
                 // state moved, so retry shortly instead of treating the
                 // pane as scanned.
@@ -2055,10 +2078,13 @@ final class AgentAttentionCenter {
                 )
                 // It stays the oldest; don't let it hold the scroll slot.
                 if scrolling { taken -= 1 }
+            case .superseded:
                 continue
+            case .finished:
+                let finished = Date()
+                monitor.updateLivenessEdges(now: finished)
+                scheduleFollowups(for: monitor, now: finished)
             }
-            monitor.updateLivenessEdges(now: now)
-            scheduleFollowups(for: monitor, now: now)
         }
         if burstScansRemaining > 0 {
             burstScansRemaining = max(0, burstScansRemaining - taken)
@@ -2071,8 +2097,13 @@ final class AgentAttentionCenter {
         }
 
         seenPass()
-        publish(now: now)
-        rescheduleTimer()
+        let finished = Date()
+        if scrolling {
+            // This wake already waited out the maximum hold.
+            publish(now: finished)
+        } else {
+            publishRespectingScrollHold(now: finished)
+        }
     }
 
     // MARK: - Reconcile
@@ -2120,7 +2151,7 @@ final class AgentAttentionCenter {
         pendingHerdrProjectPaths = pendingHerdrProjectPaths.filter { live.contains($0.key) || monitors[$0.key] == nil }
         for uuid in monitors.keys where !live.contains(uuid) {
             topologyChanged = true
-            monitors.removeValue(forKey: uuid)
+            monitors.removeValue(forKey: uuid)?.titleMatchTask?.cancel()
             scanDeadlines.cancel(uuid)
             livenessDeadlines.cancel(uuid)
             AgentAttentionNotificationRouter.paneRemoved(uuid)
@@ -2165,40 +2196,32 @@ final class AgentAttentionCenter {
 
     // MARK: - Heavy scan (terminal mutex, budgeted)
 
-    /// Returns false only when the terminal mutex was contended and nothing
-    /// was read; the caller reschedules the pane and no monitor state moves.
-    /// Blocking here is not an option: a sustained output flood can hold the
-    /// mutex for long stretches, and a parked main thread is what turned
-    /// into the 0x8BADF00D watchdog kills on build 131.
-    /// An OSC 7501 hold ends with a clear, a prompt mark or the shell back
-    /// in the foreground. A pane with none of those (plain SSH, no shell
-    /// integration) keeps an exited agent's last report forever, and agy
-    /// reports idle as it quits. So an idle hold whose agent's chrome has
-    /// left the primary screen for a few scans is dropped like a prompt
-    /// would drop it. Working and blocked holds are left alone: an agent's
-    /// chrome can be hard to see mid-task, and those it must clear itself.
-    private func releaseProgramStatusLeftBehind(
-        _ monitor: AgentPaneMonitor, terminal: Ghostty.TerminalView, surface: ghostty_surface_t, lines: [String]
-    ) {
-        guard programStatusPanes.contains(monitor.paneUUID), let agent = monitor.agent,
-              !terminal.followsForegroundProgram,
-              terminal.programStatusRecords.summary?.state == .idle else {
-            monitor.noteProgramStatusAgentPresent()
-            return
-        }
-        var altActive = false
-        guard ghostty_surface_try_is_alternate_active(surface, &altActive) else { return }
-        let input = AgentDetectionInput(
-            lines: lines, oscTitle: terminal.sessionProvidedTitle ?? "", altScreenActive: altActive)
-        // A full-screen agent holding the alt screen is still up.
-        if altActive || AgentDetectionManifest.bundled.agentStillPresent(agent, in: input) {
-            monitor.noteProgramStatusAgentPresent()
-        } else if monitor.noteProgramStatusAgentAbsent() {
-            terminal.dropProgramStatusLeftBehind("\(agent.id) gone from the screen")
-        }
+    private enum ScanOutcome { case busy, superseded, finished }
+
+    private func scanContext(_ monitor: AgentPaneMonitor, terminal: Ghostty.TerminalView) -> AgentScanContext {
+        AgentScanContext(
+            revision: monitor.commandRevision,
+            agentID: monitor.agent?.id,
+            taskID: monitor.taskTracker.taskID,
+            excluded: monitor.programStatusAgentIDs,
+            external: monitor.externalAuthority,
+            checkIdleProgram: programStatusPanes.contains(monitor.paneUUID)
+                && !terminal.followsForegroundProgram && terminal.programStatusRecords.summary?.state == .idle,
+            detectAgents: AgentAttentionSettings.detectionEnabled,
+            taskFamilies: TaskDetectionSettings.enabled ? TaskDetectionSettings.enabledFamilies : [],
+            includePrompt: AgentAttentionSettings.notificationPromptEnabled,
+            blocked: monitor.stableState == .blocked,
+            inStartupGrace: monitor.inStartupGrace,
+            rebuilding: monitor.isRebuilding,
+            settling: monitor.isSettling,
+            title: terminal.sessionProvidedTitle ?? "",
+            progress: Self.progressString(terminal)
+        )
     }
 
-    private func scan(_ monitor: AgentPaneMonitor, now: Date) -> Bool {
+    /// Never wait for the terminal mutex. Only the nonblocking snapshot and
+    /// state application touch the live pane. Matching suspends this drain.
+    private func scan(_ monitor: AgentPaneMonitor, now: Date) async -> ScanOutcome {
         // herdr owns identity and state, but not claude's background-agent
         // list: the screen read below only feeds the fleet.
         let herdrOwned = monitor.externalAuthority && monitor.agent != nil
@@ -2208,10 +2231,10 @@ final class AgentAttentionCenter {
         }
         guard let terminal = monitor.terminal, let surface = terminal.surface,
               let size = terminal.surfaceSize
-        else { return true }
+        else { return .finished }
         let gridRows = Int(size.rows)
         let cols = Int(size.columns)
-        guard gridRows > 1, cols > 1 else { return true }
+        guard gridRows > 1, cols > 1 else { return .finished }
 
         let manifest = AgentDetectionManifest.bundled
         var readBusy = false
@@ -2223,112 +2246,82 @@ final class AgentAttentionCenter {
             busy: &readBusy
         )
         // A contended read costs a herdr pane one fleet sample, not a retry.
-        if readBusy { return herdrOwned }
-        if herdrOwned {
-            let input = AgentDetectionInput(lines: (text ?? "").components(separatedBy: "\n"))
-            noteFleet(monitor, input: input, now: now)
-            releaseProgramStatusLeftBehind(monitor, terminal: terminal, surface: surface, lines: input.lines)
-            if let agent = monitor.agent { terminal.noteAgentRows(input.lines, agentID: agent.id) }
-            return true
-        }
-
-        // Fresh alt-screen state at read time; weak-signature presence
-        // hinges on it.
+        if readBusy { return herdrOwned ? .finished : .busy }
+        let context = scanContext(monitor, terminal: terminal)
         var altActive = false
-        guard ghostty_surface_try_is_alternate_active(surface, &altActive) else {
-            return false
+        let needsAlt = !herdrOwned || context.checkIdleProgram
+        let haveAlt = !needsAlt || ghostty_surface_try_is_alternate_active(surface, &altActive)
+        guard haveAlt || herdrOwned else { return .busy }
+
+        // Consume this sample before yielding. A content event can observe
+        // a new attach while matching, making a primary-screen sample stale.
+        if !herdrOwned {
+            updateRawMultiplexerDetach(terminal, altActive: altActive)
         }
 
+        // Content edges during matching schedule the next sample at the usual
+        // cadence. Invalidating on every byte would starve a streaming pane.
         monitor.lastScanAt = now
+        let result = await scanner.scan(
+            text: text ?? "", columns: cols, alternate: altActive, context: context)
+        guard !Task.isCancelled, canScheduleWork, monitors[monitor.paneUUID] === monitor,
+              monitor.terminal === terminal, monitor.commandRevision == context.revision
+        else { return .superseded }
+        guard terminal.surface == surface, terminal.surfaceSize?.rows == size.rows,
+              terminal.surfaceSize?.columns == size.columns,
+              context == scanContext(monitor, terminal: terminal) else {
+            // A newer title, report, resize, rebuild or settings change wins.
+            scanDeadlines.schedule(monitor.paneUUID, at: Date().addingTimeInterval(Tuning.contentQuiescence))
+            return .superseded
+        }
 
-        // Retry any raw-multiplexer detach that a contended content-event
-        // check deferred to us, using the sample this scan already took.
-        updateRawMultiplexerDetach(terminal, altActive: altActive)
-
-        var lines = (text ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        while let last = lines.last, last.allSatisfy(\.isWhitespace) {
-            lines.removeLast()
+        // A full screen classification includes the title and supersedes a
+        // title-only match that has yet to be committed.
+        monitor.titleMatchTask?.cancel()
+        let lines = result.lines
+        if herdrOwned {
+            monitor.noteFleet(rows: result.fleet, waitingCount: result.waitingCount, now: now)
+            // Release an idle OSC 7501 hold only after repeated absence.
+            // A contended alternate-screen read provides no such evidence.
+            if haveAlt {
+                if result.present {
+                    monitor.noteProgramStatusAgentPresent()
+                } else if monitor.noteProgramStatusAgentAbsent(), let agent = monitor.agent {
+                    terminal.dropProgramStatusLeftBehind("\(agent.id) gone from the screen")
+                }
+            }
+            if let agent = monitor.agent { terminal.noteAgentRows(lines, agentID: agent.id) }
+            return .finished
         }
 
         monitor.noteAltScreen(altActive)
-        monitor.lastSeenTitle = terminal.sessionProvidedTitle ?? ""
-
+        monitor.lastSeenTitle = context.title
         refreshProject(for: monitor, now: now)
+        monitor.noteMultiplexerChrome(result.hadMultiplexerChrome)
 
-        let input = AgentDetectionInput(
-            lines: lines,
-            oscTitle: terminal.sessionProvidedTitle ?? "",
-            oscProgress: Self.progressString(terminal),
-            altScreenActive: altActive
-        )
-        // Peeled chrome declares a multiplexer nothing configured.
-        monitor.noteMultiplexerChrome(input.hadMultiplexerChrome)
-
-        if monitor.agent == nil {
-            if AgentAttentionSettings.detectionEnabled, !monitor.externalAuthority,
-               let found = manifest.identifyAgent(from: input, excluding: monitor.programStatusAgentIDs) {
-                monitor.adoptAgent(found, source: .screen, now: now)
-                resetProjectForNewAgent(monitor)
-                requestProjectIfNeeded(for: monitor)
-                // Fall through: identity came from this very snapshot, so
-                // classify it in the same pass (no first-pass grace).
-            } else {
-                // No agent on screen: the task pass rides the same
-                // snapshot and cache-friendly input, at zero extra reads.
-                if TaskDetectionSettings.enabled {
-                    scanTask(monitor, input: input, manifest: manifest, now: now)
-                }
-                // The frames we most need when authoring: something is on
-                // screen and no agent matched it. Task state rides along.
-                AgentDetectionCapture.shared.record(
-                    paneUUID: monitor.paneUUID,
-                    lines: lines,
-                    cols: cols,
-                    gridRows: gridRows,
-                    altScreenActive: altActive,
-                    oscTitle: input.oscTitle,
-                    oscProgress: input.oscProgress,
-                    agentID: monitor.taskTracker.taskID,
-                    state: monitor.taskTracker.taskID == nil
-                        ? nil : monitor.taskTracker.stableState.rawValue,
-                    matchedRuleID: nil
-                )
-                return true
-            }
-        } else if let held = monitor.agent,
-                  let taking = manifest.supersedingAgent(
-                      held, in: input, excluding: monitor.programStatusAgentIDs) {
-            // Another agent is plainly on screen and this one is not. Hand
-            // the pane over now rather than waiting out a no-signal streak
-            // the held agent's own rules keep resetting.
-            monitor.adoptAgent(taking, source: .screen, now: now)
+        if let id = result.agentID, id != monitor.agent?.id, let found = manifest.agent(withID: id) {
+            monitor.adoptAgent(found, source: .screen, now: now)
             resetProjectForNewAgent(monitor)
             requestProjectIfNeeded(for: monitor)
         }
-        if let agent = monitor.agent {
-            terminal.noteAgentRows(lines, agentID: agent.id)
+        guard let agent = monitor.agent else {
+            applyTask(result.task, to: monitor, now: now)
+            AgentDetectionCapture.shared.record(
+                paneUUID: monitor.paneUUID,
+                lines: lines,
+                cols: cols,
+                gridRows: gridRows,
+                altScreenActive: altActive,
+                oscTitle: context.title,
+                oscProgress: context.progress,
+                agentID: monitor.taskTracker.taskID,
+                state: monitor.taskTracker.taskID == nil ? nil : monitor.taskTracker.stableState.rawValue,
+                matchedRuleID: nil
+            )
+            return .finished
         }
-        guard let agent = monitor.agent, !monitor.inStartupGrace else { return true }
-
-        // A blocker in a LIVE region outranks any OSC title. Claude keeps
-        // its braille title spinning while it waits for approval, and
-        // osc_title_working (1100) sits above every screen blocker — so a
-        // pane could never ENTER blocked from a title-animating agent, only
-        // stay there. Screen-only first; the title decides whenever the
-        // screen shows no live blocker.
-        //
-        // The live-region test is load-bearing: 20 of the manifest's 23
-        // whole_recent blocked rules carry visibleBlocker, and those match
-        // an answered prompt anywhere in the 40-row snapshot. Letting one
-        // of those beat a working title would turn stale transcript text
-        // into "Needs input". transcript_viewer (1000, skipStateUpdate)
-        // also still outranks the blockers inside this pass.
-        let (screenOnly, full) = manifest.classifyScreenAndFull(agent: agent, input: input)
-        let liveBlocker = screenOnly.visibleBlocker
-            && AgentDetectionRegions.isLiveAnchored(screenOnly.matchedRuleRegion)
-        let classification = liveBlocker || monitor.stableState == .blocked
-            ? screenOnly
-            : full
+        terminal.noteAgentRows(lines, agentID: agent.id)
+        guard let classification = result.classification else { return .finished }
 
         // Which rule claims this screen, on rule-id change only. This is
         // the single most informative line when a pane reads the wrong
@@ -2348,20 +2341,6 @@ final class AgentAttentionCenter {
                 """)
         }
 
-        // Identity liveness. Only a SCREEN-region rule carrying a
-        // visible*/skip flag proves the agent's chrome is actually on
-        // screen. OSC-region matches never count: titles outlive
-        // processes (codex's osc_title_idle matches ANY nonempty title,
-        // flag or not — an exited codex must not stay pinned by the
-        // shell's title). Everything else defers to the strict presence
-        // check (title patterns, strong chrome, weak chrome only with
-        // the alt screen).
-        let matchedOSCRegion = classification.matchedRuleRegion == "osc_title"
-            || classification.matchedRuleRegion == "osc_progress"
-        let definitivePresence = classification.matchedRuleID != nil
-            && !matchedOSCRegion
-            && (classification.visibleIdle || classification.visibleBlocker
-                || classification.visibleWorking || classification.skipStateUpdate)
         // A full-screen agent that still owns the alt screen it took at
         // identification is still running, whatever its banner text has
         // scrolled to. This is the whole liveness signal for TUI agents
@@ -2373,7 +2352,7 @@ final class AgentAttentionCenter {
         // is exactly what lets a card follow the visible window.
         let altHeld = monitor.altOwnedSinceIdentity && monitor.lastAltActive
             && !monitor.isInsideRawMultiplexer
-        if definitivePresence || altHeld || manifest.agentStillPresent(agent, in: input) {
+        if altHeld || result.present {
             monitor.resetNoSignalStreak()
         } else if monitor.isSettling || monitor.isRebuilding {
             // Repaint in flight (initialization, resize, or a recapture
@@ -2381,7 +2360,7 @@ final class AgentAttentionCenter {
             // evidence the agent exited. Hold the streak rather than
             // advancing OR resetting it.
         } else if monitor.noteNoSignalScan() {
-            return true
+            return .finished
         }
 
         // Signature-authoring capture (opt-in). Records the verbatim rows
@@ -2393,8 +2372,8 @@ final class AgentAttentionCenter {
             cols: cols,
             gridRows: gridRows,
             altScreenActive: altActive,
-            oscTitle: input.oscTitle,
-            oscProgress: input.oscProgress,
+            oscTitle: context.title,
+            oscProgress: context.progress,
             agentID: agent.id,
             state: classification.state.rawValue,
             matchedRuleID: classification.matchedRuleID
@@ -2412,7 +2391,7 @@ final class AgentAttentionCenter {
             // not just stop adding to it.
             monitor.notePromptSummary(
                 AgentAttentionSettings.notificationPromptEnabled
-                    ? AgentPromptSummary.summarize(lines: input.lines, cols: cols)
+                    ? result.prompt
                     : nil)
         } else if monitor.stableState != .blocked {
             monitor.notePromptSummary(nil)
@@ -2421,131 +2400,38 @@ final class AgentAttentionCenter {
         // Background agents: claude keeps its idle-looking input box on
         // screen while its fleet runs, so the only live evidence is the
         // fleet rows' own timers advancing between scans.
-        noteFleet(monitor, input: input, now: now)
+        monitor.noteFleet(rows: result.fleet, waitingCount: result.waitingCount, now: now)
 
         // Agents print their own task timer ("(2m 49s · …") — sync our
         // elapsed clock to it so the card matches the TUI.
         if classification.state != .blocked,
-           let screenElapsed = Self.screenElapsed(in: lines) ?? fleetElapsed(monitor) {
+           let screenElapsed = result.elapsed ?? fleetElapsed(monitor) {
             monitor.syncWorkingClock(screenElapsed: screenElapsed, now: now)
         }
-        return true
+        return .finished
     }
 
-    /// Task-detection pass for an agentless pane, riding the same
-    /// snapshot the agent pass just built. Ordering: the prompt overlay
-    /// first (a blocked prompt outranks, and a sudo prompt under a held
-    /// build must still block the pane), then the held task's own rules
-    /// (no match feeds decay), then adoption from the enabled families.
-    private func scanTask(
-        _ monitor: AgentPaneMonitor,
-        input: AgentDetectionInput,
-        manifest: AgentDetectionManifest,
-        now: Date
-    ) {
-        // A rebuild/restore replay walks the pane through historical
-        // frames: a long-answered prompt or an old summary line is on
-        // screen again for a moment, and observing it would mint a fresh
-        // task event (the router's first-event blocked exception would
-        // then notify about a stale prompt). Agent rebaselining doesn't
-        // cover agentless panes, so the task pass sits the whole window
-        // out — holding, not advancing, any decay streak — and resumes
-        // against the settled screen. Same hold for settle windows
-        // (fresh-pane banner spew, resize repaints).
-        guard !monitor.isRebuilding, !monitor.isSettling else { return }
-
-        // A full-screen TUI owns this pane (vim, less, htop); its text is
-        // not command output. Inside a raw multiplexer the alt screen
-        // belongs to the multiplexer, and panes stay eligible.
-        guard !input.altScreenIsAgentOwned else {
+    private func applyTask(_ match: AgentScanResult.TaskMatch, to monitor: AgentPaneMonitor, now: Date) {
+        switch match {
+        case .skip:
+            return
+        case .noMatch:
             if monitor.isTaskActive { _ = monitor.noteTaskNoMatch() }
-            return
-        }
-
-        var cache = AgentDetectionManifest.RegionCache(input: input)
-        let families = TaskDetectionSettings.enabledFamilies
-
-        let entry: AgentDetectionManifest.Agent
-        let classification: AgentClassification
-        if families.contains(.prompts),
-           let overlay = manifest.promptOverlay(input: input, cache: &cache) {
-            if !monitor.isTaskActive {
-                monitor.adoptTask(overlay.task, now: now)
-            }
-            // A held task keeps its identity through a prompt: "Cargo
-            // needs input" names the build, not the prompt entry.
-            guard let held = heldTaskEntry(monitor, manifest: manifest) else { return }
-            entry = held
-            classification = overlay.classification
-        } else if let held = heldTaskEntry(monitor, manifest: manifest) {
-            guard let c = manifest.classifyTask(held, input: input, cache: &cache) else {
-                _ = monitor.noteTaskNoMatch()
-                return
-            }
-            entry = held
-            classification = c
-        } else if monitor.isTaskActive {
-            // Held entry vanished from the manifest (override reload edge).
+        case .reset:
             monitor.resetTaskTracker()
-            return
-        } else if let hit = manifest.identifyTask(from: input, families: families, cache: &cache) {
-            monitor.adoptTask(hit.task, now: now)
-            entry = hit.task
-            classification = hit.classification
-        } else {
-            return
+        case let .observed(id, classification, promptLine, progress):
+            if !monitor.isTaskActive {
+                guard let task = AgentDetectionManifest.bundled.tasks.first(where: { $0.id == id }) else { return }
+                monitor.adoptTask(task, now: now)
+            }
+            _ = monitor.applyTaskObservation(
+                classification, promptLine: promptLine, progress: progress, now: now, seq: nextSeq)
+            if classification.state == .blocked || monitor.taskTracker.stableState == .blocked {
+                monitor.notePromptSummary(AgentAttentionSettings.notificationPromptEnabled ? promptLine : nil)
+            } else {
+                monitor.notePromptSummary(nil)
+            }
         }
-
-        let promptLine = input.lines
-            .last(where: { !$0.allSatisfy(\.isWhitespace) })?
-            .trimmingCharacters(in: .whitespaces)
-        let progress = classification.state == .working
-            ? manifest.taskProgress(for: entry, input: input, cache: &cache)
-            : nil
-        _ = monitor.applyTaskObservation(
-            classification,
-            promptLine: promptLine,
-            progress: progress,
-            now: now,
-            seq: nextSeq
-        )
-
-        // The matched prompt line IS the question for the prompts path —
-        // AgentPromptSummary requires a "?" line and would miss
-        // "password:". Same privacy gate as the agent side.
-        if classification.state == .blocked || monitor.taskTracker.stableState == .blocked {
-            monitor.notePromptSummary(
-                AgentAttentionSettings.notificationPromptEnabled ? promptLine : nil)
-        } else {
-            monitor.notePromptSummary(nil)
-        }
-    }
-
-    private func heldTaskEntry(
-        _ monitor: AgentPaneMonitor,
-        manifest: AgentDetectionManifest
-    ) -> AgentDetectionManifest.Agent? {
-        guard let id = monitor.taskTracker.taskID else { return nil }
-        return manifest.tasks.first(where: { $0.id == id })
-    }
-
-    /// Parse the agent's on-screen elapsed time from status lines like
-    /// "✻ Waddling… (2m 49s · ↓ 5.1k tokens)" or "• Working (1m 3s · esc
-    /// to interrupt)". Bottom-up: the live status line sits lowest.
-    // Separator varies by agent: claude "(2m 49s · …", codex "(6s • …".
-    // A closing paren counts too: claude drops the token counter while a
-    // plan's todo checklist is attached and prints a bare "(9m 3s)".
-    private static let screenElapsedRegex = #/\((?:(\d+)h )?(?:(\d+)m )?(\d+)s(?: [·•]|\))/#
-    private static func screenElapsed(in lines: [String]) -> TimeInterval? {
-        for line in lines.reversed() {
-            guard line.utf8.contains(UInt8(ascii: "(")),
-                  let match = line.firstMatch(of: screenElapsedRegex),
-                  let elapsed = AgentElapsedFormat.screenTimer(
-                      hours: match.output.1, minutes: match.output.2, seconds: match.output.3)
-            else { continue }
-            return elapsed
-        }
-        return nil
     }
 
     /// Fallback clock while only background agents are running: the main
@@ -2555,16 +2441,6 @@ final class AgentAttentionCenter {
     private func fleetElapsed(_ monitor: AgentPaneMonitor) -> TimeInterval? {
         guard monitor.isFleetWorking() else { return nil }
         return monitor.fleetMaxElapsed
-    }
-
-    private func noteFleet(
-        _ monitor: AgentPaneMonitor, input: AgentDetectionInput, now: Date
-    ) {
-        monitor.noteFleet(
-            // Border-stripped: a pane frame's closing edge breaks the row anchor.
-            rows: AgentFleetRows.rows(in: input.lines),
-            waitingCount: AgentFleetRows.waitingCount(in: input),
-            now: now)
     }
 
     // MARK: - Seen + publish
@@ -2816,6 +2692,7 @@ final class AgentAttentionCenter {
         burstScansRemaining = 0
         pendingScrollHoldPublish = false
         pendingScrollHoldTransitionsChanged = false
+        for monitor in monitors.values { monitor.titleMatchTask?.cancel() }
         monitors.removeAll()
         AgentAttentionNotificationRouter.removeAll()
         for model in TmuxWindowRegistry.allTabsModels() {

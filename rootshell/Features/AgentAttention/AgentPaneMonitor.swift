@@ -482,7 +482,11 @@ final class AgentPaneMonitor {
 
     var lastAltActive = false
     var lastSeenTitle = ""
+    var titleMatchTask: Task<Void, Never>?
     var lastScanAt = Date.distantPast
+    /// A command boundary invalidates a pending scan even for a plain pane
+    /// where neither the agent nor the task ID changes.
+    var commandRevision: UInt64 = 0
     /// Last semantic event the center published (transition edges and
     /// same-status new completions).
     var lastPublishedEvent: AgentAttentionEvent?

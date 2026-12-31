@@ -17,9 +17,8 @@
 //  invalid regex, unknown state, or unknown region is dropped with a log,
 //  never a crash. Matching is strictly read-only over hostile text.
 //
-//  Not Sendable (compiled Regex payloads are used from one actor only):
-//  `bundled` is MainActor-isolated and the attention center only touches
-//  it there.
+//  Compiled Regex payloads stay on their owning actor. Both actors compile
+//  from the same immutable rule files, including any Documents overrides.
 //
 
 import Foundation
@@ -719,9 +718,32 @@ nonisolated struct AgentDetectionManifest {
     /// `AgentDetectionRules.json`, else embedded) and the task side
     /// (`TaskDetectionRules.json`, else embedded). Either side failing
     /// degrades to the other, never to nothing.
-    @MainActor static let bundled: AgentDetectionManifest = load()
+    @MainActor private static var cached: AgentDetectionManifest?
 
-    private static func load() -> AgentDetectionManifest {
+    @MainActor static var bundled: AgentDetectionManifest {
+        if let cached { return cached }
+        let manifest = makeBundled()
+        cached = manifest
+        return manifest
+    }
+
+    /// The first scheduled scan needs the UI actor's own copy for adoption
+    /// and synchronous lookups. Transfer a fresh copy without sharing regexes.
+    @MainActor static func prepareBundled() async {
+        guard cached == nil else { return }
+        let prepared = await compileForUI()
+        if cached == nil { cached = prepared }
+    }
+
+    @concurrent private static func compileForUI() async -> sending AgentDetectionManifest {
+        makeBundled()
+    }
+
+    static func makeBundled() -> AgentDetectionManifest {
+        compile(agentSide: sources.agents, taskSide: sources.tasks)
+    }
+
+    private static let sources: (agents: ManifestFile?, tasks: ManifestFile?) = {
         let agentSide = loadSide(
             overrideName: "AgentDetectionRules.json",
             embedded: AgentDetectionManifestData.json,
@@ -730,8 +752,8 @@ nonisolated struct AgentDetectionManifest {
             overrideName: "TaskDetectionRules.json",
             embedded: AgentTaskManifestData.json,
             label: "task")
-        return compile(agentSide: agentSide, taskSide: taskSide)
-    }
+        return (agentSide, taskSide)
+    }()
 
     private static func loadSide(overrideName: String, embedded: String, label: String) -> ManifestFile? {
         if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
@@ -1006,13 +1028,13 @@ nonisolated struct AgentDetectionManifest {
 
     // MARK: - Raw Codable shapes (forward-tolerant: everything optional)
 
-    private struct ManifestFile: Codable {
+    private struct ManifestFile: Codable, Sendable {
         var version: Int?
         var snapshotRows: Int?
         var agents: [AgentFile]
     }
 
-    private struct AgentFile: Codable {
+    private struct AgentFile: Codable, Sendable {
         var id: String
         var displayName: String?
         /// "agent" (default) or "task". Older app versions ignore this
@@ -1025,19 +1047,19 @@ nonisolated struct AgentDetectionManifest {
         var rules: [RuleFile]?
     }
 
-    private struct ProgressFile: Codable {
+    private struct ProgressFile: Codable, Sendable {
         var regex: String?
         var region: String?
     }
 
-    private struct IdentityFile: Codable {
+    private struct IdentityFile: Codable, Sendable {
         var titlePatterns: [String]?
         var screenSignatures: [SignatureFile]?
         var commands: [String]?
         var programStatusApps: [String]?
     }
 
-    private struct SignatureFile: Codable {
+    private struct SignatureFile: Codable, Sendable {
         var altScreenOnly: Bool?
         var altScreenRequired: Bool?
         var region: String?
@@ -1054,7 +1076,7 @@ nonisolated struct AgentDetectionManifest {
         }
     }
 
-    private struct GateFile: Codable {
+    private struct GateFile: Codable, Sendable {
         var contains: [String]?
         var regex: [String]?
         var lineRegex: [String]?
@@ -1063,7 +1085,7 @@ nonisolated struct AgentDetectionManifest {
         var not: [GateFile]?
     }
 
-    private struct RuleFile: Codable {
+    private struct RuleFile: Codable, Sendable {
         var id: String?
         var state: String?
         var priority: Int?
