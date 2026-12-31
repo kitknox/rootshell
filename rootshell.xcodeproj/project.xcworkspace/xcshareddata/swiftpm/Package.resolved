@@ -167,8 +167,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/rootshell-vnc.git",
       "state" : {
-        "revision" : "8981959903cf2cef2083861752bc4745fca507ac",
-        "version" : "0.1.66"
+        "revision" : "c7fc1bb4428fcafca56286eb12d5815a1bc9dbf0",
+        "version" : "0.1.67"
       }
     },
     {
