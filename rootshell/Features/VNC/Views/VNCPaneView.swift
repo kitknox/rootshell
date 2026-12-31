@@ -136,11 +136,12 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     let keyboardCapture: VNCKeyboardCapture
     /// The last screen seen, shown until the session draws its own.
     let snapshots: RemoteScreenSnapshotRecorder
-    /// Standard mode only: High Performance has no pause.
+    /// The session refuses a pause while something else needs the stream, such
+    /// as the Mac's sound.
     private lazy var hiddenPicturePause = VNCHiddenPicturePause(
         canPause: { [session] in
-            !session.isHighPerformanceMode && session.connectionState.isConnected
-                && session.isPresentingPicture && !session.isPictureInPictureActive
+            session.connectionState.isConnected && session.isPresentingPicture
+                && !session.isPictureInPictureActive
         },
         pause: { [session, snapshots] in
             guard await session.setPictureUpdatesPaused(true) else { return false }
@@ -152,7 +153,8 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
             let isResumed = await session.setPictureUpdatesPaused(false)
             // A pre-disconnect action holds the closing frame for itself.
             if let self, self.preDisconnectPhase == nil { self.snapshots.resumeCaptures() }
-            // The Mac does not send again what changed during the pause.
+            // In Standard mode the Mac does not send again what changed during
+            // the pause. High Performance starts with a whole picture.
             if isResumed { _ = await session.refreshedImage(timeout: .seconds(10)) }
         })
     /// Last seen in this pane only, keyed by the Mac's display ID.
