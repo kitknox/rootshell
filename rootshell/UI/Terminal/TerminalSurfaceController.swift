@@ -20,6 +20,7 @@ protocol TerminalSurfaceHost: AnyObject {
     var surfaceContainingTabID: UUID? { get }
     var surfaceTerminalDebugID: String { get }
     var surfaceConnectionConfig: ConnectionConfig { get }
+    var surfaceAllowsImageFiles: Bool { get }
     var surfaceTmuxPaneBinding: Ghostty.TerminalView.TmuxPaneBinding? { get }
     var surfaceIsTmuxPane: Bool { get }
     var surfaceRequiresHerdrFirstFrameGeometry: Bool { get }
@@ -403,6 +404,7 @@ final class TerminalSurfaceController: NSObject {
         Ghostty.logger.info("Platform check: isMacCatalyst=\(PlatformDetection.isMacCatalyst), hasSSH=\(hasSSH)")
 
         surfaceCfg.use_external_io = true
+        surfaceCfg.allow_image_files = host.surfaceAllowsImageFiles
         logSurfaceConfiguration()
 
         let scaleFactor = host.surfaceView.contentScaleFactor
@@ -1034,6 +1036,7 @@ extension Ghostty.TerminalView: TerminalSurfaceHost {
     var surfaceContainingTabID: UUID? { containingTabID }
     var surfaceTerminalDebugID: String { String(uuid.uuidString.prefix(8)) }
     var surfaceConnectionConfig: ConnectionConfig { connectionConfig }
+    var surfaceAllowsImageFiles: Bool { allowsImageFiles }
     var surfaceTmuxPaneBinding: TmuxPaneBinding? { tmuxPaneBinding }
     var surfaceIsTmuxPane: Bool { isTmuxPane }
     var surfaceRequiresHerdrFirstFrameGeometry: Bool { isHerdrPane && !usesHerdrFallbackScrolling }
@@ -1086,6 +1089,8 @@ extension Ghostty.TerminalView: TerminalSurfaceHost {
         self.typingPredictionSurface = nil
         self.typingPredictionCutoff = nil
         self.typingPredictionUnderline = nil
+        self.appliedImageFileAccess = nil
+        refreshImageFileAccess()
         if let surface {
             // New surfaces start capturing; carry the pane's override over.
             if mouseCaptureOverrideActive {

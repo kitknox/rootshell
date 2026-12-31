@@ -176,6 +176,7 @@ extension Ghostty.TerminalView: TerminalSessionControllerHost {
         self.foregroundSessionDidBecomeReady()
 
         self.refreshTypingPrediction()
+        self.refreshImageFileAccess()
 
         // A multiplexer that lost its connection with the old session can use
         // this one now, rather than when its backoff runs out.
@@ -308,6 +309,7 @@ extension Ghostty.TerminalView {
 
     func terminalNotifyConnectionConfigChanged() {
         refreshTypingPrediction()
+        refreshImageFileAccess()
         NotificationCenter.default.post(name: .terminalConnectionConfigChanged, object: self)
     }
 
@@ -406,6 +408,16 @@ extension Ghostty.TerminalView {
 
     func terminalPerformResetAction() {
         _ = performAction("reset")
+    }
+
+    func terminalRemoteHostingChanged(_ isHosting: Bool) {
+        hostsRemoteSession = isHosting
+        refreshImageFileAccess()
+    }
+
+    func terminalWillShowRemoteOutput() {
+        hasShownRemoteOutput = true
+        refreshImageFileAccess()
     }
 
     func terminalSetLocalTaskActive(_ isActive: Bool) {

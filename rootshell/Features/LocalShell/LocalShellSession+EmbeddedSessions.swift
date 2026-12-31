@@ -235,6 +235,7 @@ extension LocalShellSession {
             if case .ssh = kind, Thread.isMainThread {
                 MainActor.assumeIsolated {
                     guard let self, self.isCurrentEmbeddedSession(sessionID, kind: kind) else { return }
+                    self.noteRemoteOutput()
                     outputDataCallback?(data)
                 }
                 return
@@ -243,6 +244,7 @@ extension LocalShellSession {
             Task { @MainActor [weak self] in
                 let chunks = relay.takeAll()
                 guard let self, self.isCurrentEmbeddedSession(sessionID, kind: kind) else { return }
+                self.noteRemoteOutput()
                 for chunk in chunks {
                     let delivery = chunk.isRemote ? remoteSession.map { TerminalRemoteOutputMarker.RemoteDelivery.session($0) } : nil
                     TerminalRemoteOutputMarker.$remoteDelivery.withValue(delivery) {
@@ -873,7 +875,8 @@ extension LocalShellSession {
             message = "Authenticating..."
         case .enumerating:
             message = "Listing files..."
-        case .transferring(let file):
+        case .transferring(let name):
+            let file = SSHBanner.terminalSafe(name) // the host names it
             let pct = Int(progress.percentComplete)
             let throughput = formatThroughput(progress.throughput)
             if progress.totalFiles > 1 {
@@ -894,7 +897,7 @@ extension LocalShellSession {
     private func updateSFTPProgress(_ progress: SFTPTransferProgress) {
         switch progress.state {
         case .transferring(let file):
-            let displayFile = file.isEmpty ? progress.currentFile : file
+            let displayFile = SSHBanner.terminalSafe(file.isEmpty ? progress.currentFile : file)
             let throughput = formatThroughput(progress.throughput)
             let detail: String
             if progress.totalBytes > 0 {

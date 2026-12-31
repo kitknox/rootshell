@@ -86,6 +86,8 @@ protocol TerminalSessionControllerHost: TerminalSessionHost, TerminalResponsePip
     func terminalSetError(_ error: Error)
     func terminalNotifySessionDidChange()
     func terminalNotifyConnectionConfigChanged()
+    func terminalRemoteHostingChanged(_ isHosting: Bool)
+    func terminalWillShowRemoteOutput()
     func terminalHandleSessionError(_ error: Error, prefix: String?)
     func terminalClearProgressAndSpinner()
     func terminalShowSSHFailure(_ failure: SSHConnectionFailure)

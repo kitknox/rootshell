@@ -127,16 +127,23 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     }
 
     var embeddedSSHSession: TerminalSession? {
-        didSet { updateAuthBannerCardForwarding() }
+        didSet {
+            updateAuthBannerCardForwarding()
+            updateRemoteHosting()
+        }
     }
     var embeddedSCPTransfer: SCPTransfer?
     var embeddedSFTPSession: SFTPSession?
     var embeddedMoshSession: MoshSession? {
-        didSet { updateAuthBannerCardForwarding() }
+        didSet {
+            updateAuthBannerCardForwarding()
+            updateRemoteHosting()
+        }
     }
     var embeddedTrzszSession: TrzszSession? {
         didSet {
             updateAuthBannerCardForwarding()
+            updateRemoteHosting()
             // The local prompt returns: a save gathered while the tssh
             // session ran must not write it as that session's remote screen.
             // Not when the local shell itself is stopping: nothing is printed
@@ -391,6 +398,28 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     /// will emit shortly via `onOutput` actually reaches Ghostty instead of
     /// being buffered indefinitely.
     var onEmbeddedTrzszFailedBeforeRunning: (@MainActor () -> Void)?
+
+    /// Called when an embedded ssh, mosh or tssh session takes this pane,
+    /// before it connects, and when it lets go. Not for sftp and scp: they
+    /// print only text this app wrote or sanitized.
+    var onRemoteHostingChanged: ((Bool) -> Void)?
+    /// Called once, before the first bytes from a remote host are written.
+    var onFirstRemoteOutput: (() -> Void)?
+    private var isHostingRemote = false
+    private var hasRemoteOutput = false
+
+    private func updateRemoteHosting() {
+        let hosting = embeddedSSHSession != nil || embeddedMoshSession != nil || embeddedTrzszSession != nil
+        guard hosting != isHostingRemote else { return }
+        isHostingRemote = hosting
+        onRemoteHostingChanged?(hosting)
+    }
+
+    func noteRemoteOutput() {
+        guard !hasRemoteOutput else { return }
+        hasRemoteOutput = true
+        onFirstRemoteOutput?()
+    }
 
     /// Called when the local shell's long-running task state changes (helix, sftp, scp, ping, interactive commands).
     /// Used by TerminalView to signal SessionTracker/LocationDiaryManager for background execution.

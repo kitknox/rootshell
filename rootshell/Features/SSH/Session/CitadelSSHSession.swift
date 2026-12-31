@@ -315,8 +315,9 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     private func wireEscapeFilter() {
         let sink = outputSink
         directInput.configureHandlers(
+            // As text: the data callback means bytes from the host.
             onEcho: { text in
-                sink.emit(Data(text.utf8))
+                sink.emitString(text)
             },
             onDisconnect: { [weak self] in
                 Task { @MainActor [weak self] in

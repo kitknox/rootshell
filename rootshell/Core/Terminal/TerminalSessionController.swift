@@ -450,6 +450,12 @@ final class TerminalSessionController {
             }
             host.terminalNotifyConnectionConfigChanged()
         }
+        localSession.onRemoteHostingChanged = { [weak self] isHosting in
+            self?.host?.terminalRemoteHostingChanged(isHosting)
+        }
+        localSession.onFirstRemoteOutput = { [weak self] in
+            self?.host?.terminalWillShowRemoteOutput()
+        }
         localSession.onLocalTaskActiveChanged = { [weak self] isActive in
             self?.host?.terminalSetLocalTaskActive(isActive)
         }

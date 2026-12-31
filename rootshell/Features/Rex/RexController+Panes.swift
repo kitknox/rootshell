@@ -160,6 +160,7 @@ extension RexController {
             if session.isStreamLive { paneViews[blockID]?.resetTypingPrediction() }
             session.isStreamLive = true
             paneViews[blockID]?.refreshTypingPrediction()
+            paneViews[blockID]?.refreshImageFileAccess()
             if let binding = paneViews[blockID]?.rexPaneBinding {
                 Task { [weak self] in _ = await self?.refreshWorkingDirectory(for: binding) }
                 readProgramStatus(for: binding)

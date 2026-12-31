@@ -49,6 +49,7 @@ struct SettingsTerminalSection: View {
             agentsSection
             shellSection
             programLinksSection
+            imageFilesSection
         }
         .themedList()
         .navigationTitle("Terminal")
@@ -662,6 +663,31 @@ struct SettingsTerminalSection: View {
                       comment: "Local shell setting: use the login shell from the passwd database")
     }
     #endif
+
+    // MARK: - Images from Files
+
+    private var imageFilesSection: some View {
+        Section {
+            SettingToggle(Settings.Terminal.imageFilesLocal,
+                          title: "Local Panes", icon: "photo")
+                .themedRow()
+            SettingToggle(Settings.Terminal.imageFilesRemote,
+                          title: "Remote Panes", icon: "network")
+                .themedRow()
+            imageFilesCaption
+                .settingsCaption()
+        } header: {
+            Text("Load Images from Files")
+        }
+    }
+
+    private var imageFilesCaption: Text {
+        #if targetEnvironment(macCatalyst)
+        Text("Let programs show an image by naming a file or shared memory on this Mac instead of sending it. Any program or host in an allowed pane can then check which files exist here, and delete temporary image files and shared memory. That includes a host you reach by typing ssh in a local shell. Most programs send the image when this is off.")
+        #else
+        Text("Let programs show an image by naming a file or shared memory on this device instead of sending it. Any program or host in an allowed pane can then check which files exist here, and delete temporary image files and shared memory. Most programs send the image when this is off.")
+        #endif
+    }
 
     // MARK: - Program Links
 
