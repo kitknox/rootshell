@@ -118,6 +118,9 @@ extension Ghostty {
             }
             if isLiveScrolling != oldValue {
                 TerminalScrollActivity.setScrolling(isLiveScrolling, ObjectIdentifier(self))
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                holdFullRefreshRate(isLiveScrolling)
+                #endif
                 // Selection handles stay away until the scroll settles.
                 if !isLiveScrolling { terminalView.scheduleSelectionHandleSync(afterGhosttyAppTick: true) }
                 // A final row can still be partly under the glass during a
@@ -128,6 +131,28 @@ extension Ghostty {
             }
         }
     }
+
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    private var fullRateLink: UIUpdateLink?
+
+    /// iPhone slows a coast to 80, 60 and then 30 Hz as it settles, which
+    /// reads as stutter in text. The range is exactly 120: a running link
+    /// that allows less slows the coast further.
+    private func holdFullRefreshRate(_ hold: Bool) {
+        guard hold, traitCollection.userInterfaceIdiom == .phone, PowerManager.shared.tier == .full else {
+            fullRateLink?.isEnabled = false
+            return
+        }
+        if fullRateLink == nil {
+            // UIKit traps a link that asks for continuous updates without an action.
+            let link = UIUpdateLink(view: self) { _, _ in }
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+            link.requiresContinuousUpdates = true
+            fullRateLink = link
+        }
+        fullRateLink?.isEnabled = true
+    }
+    #endif
 
     /// Track whether the current drag started from touch (two-finger) vs trackpad
     private var isTouchScrolling: Bool = false
