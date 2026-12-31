@@ -21,55 +21,52 @@ nonisolated enum ShellGlob {
     /// Match an entire string against a shell glob pattern.
     static func match(_ string: some StringProtocol, pattern: String) -> Bool {
         if pattern == "*" { return true }
-        return matchHelper(Array(string), 0, Array(pattern), 0)
+        return matches(Array(string), Array(pattern))
     }
 
-    private static func matchHelper(_ s: [Character], _ si: Int,
-                                    _ p: [Character], _ pi: Int) -> Bool {
-        var si = si, pi = pi
+    /// Iterative, so pattern length never costs stack. Every element but `*`
+    /// consumes exactly one character, so only the latest `*` needs retrying.
+    private static func matches(_ s: [Character], _ p: [Character]) -> Bool {
+        var si = 0, pi = 0
+        var retry: (si: Int, pi: Int)?
 
-        while pi < p.count {
-            if p[pi] == "*" {
+        while true {
+            if pi < p.count, p[pi] == "*" {
                 pi += 1
-                // Try matching * with 0..n characters
-                for i in si...s.count {
-                    if matchHelper(s, i, p, pi) { return true }
-                }
-                return false
-            }
-
-            if p[pi] == "\\", pi + 1 < p.count {
-                // Escaped pattern character matches literally
-                guard si < s.count, s[si] == p[pi + 1] else { return false }
-                si += 1
-                pi += 2
+                if pi == p.count { return true }
+                retry = (si, pi)
                 continue
             }
 
-            if si >= s.count { return false }
+            if si == s.count { return pi == p.count }
 
-            if p[pi] == "?" {
+            if pi < p.count, let next = matchElement(s[si], p, pi) {
                 si += 1
-                pi += 1
-            } else if p[pi] == "[" {
-                guard let (matched, nextPi) = matchClass(s[si], p, pi + 1) else {
-                    // Unterminated class: treat '[' literally
-                    if s[si] != "[" { return false }
-                    si += 1
-                    pi += 1
-                    continue
-                }
-                if !matched { return false }
-                si += 1
-                pi = nextPi
-            } else {
-                if s[si] != p[pi] { return false }
-                si += 1
-                pi += 1
+                pi = next
+                continue
             }
-        }
 
-        return si == s.count
+            // Mismatch: let the latest `*` absorb one more character
+            guard let last = retry else { return false }
+            si = last.si + 1
+            pi = last.pi
+            retry = (si, pi)
+        }
+    }
+
+    /// Match one character against the non-`*` pattern element at `pi`.
+    /// Returns the index past that element, or nil on a mismatch.
+    private static func matchElement(_ c: Character, _ p: [Character], _ pi: Int) -> Int? {
+        if p[pi] == "\\", pi + 1 < p.count {
+            // Escaped pattern character matches literally
+            return c == p[pi + 1] ? pi + 2 : nil
+        }
+        if p[pi] == "?" { return pi + 1 }
+        if p[pi] == "[", let (matched, next) = matchClass(c, p, pi + 1) {
+            return matched ? next : nil
+        }
+        // Includes an unterminated class, whose `[` is literal
+        return c == p[pi] ? pi + 1 : nil
     }
 
     /// Match one character against a `[...]` class starting just past the `[`.
