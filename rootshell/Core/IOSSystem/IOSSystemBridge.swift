@@ -3,6 +3,7 @@
 import Darwin
 import Foundation
 import OSLog
+import os
 
 /// Shared plumbing for `@_cdecl` ios_system entry points. ios_system calls them on
 /// its own background thread with `thread_stdout`/`thread_stderr` already redirected.
@@ -54,6 +55,10 @@ nonisolated enum IOSSystemBridge {
         return args
     }
 
+    /// Set while `.rootshellrc` or `source` runs on the main thread, which then
+    /// can't also serve a command that needs the main actor.
+    static let isMainThreadSourcing = OSAllocatedUnfairLock(initialState: false)
+
     /// Runs an async command whose output must land on the calling ios_system thread.
     ///
     /// `start` runs first and must not block: it launches the command and hands it the
@@ -61,7 +66,12 @@ nonisolated enum IOSSystemBridge {
     /// `PipeWriter.finish` closes the write-end, and returns the exit status set there.
     /// Producers on MainActor use the default queued writes; `blockingWrites` makes each
     /// write wait for the pipe, which gives detached producers backpressure.
-    static func pump(name: String, blockingWrites: Bool = false, start: (PipeWriter) -> Void) -> Int32 {
+    /// `usesMainActor` is false for commands that never wait on it.
+    static func pump(name: String, blockingWrites: Bool = false, usesMainActor: Bool = true, start: (PipeWriter) -> Void) -> Int32 {
+        if usesMainActor, isMainThreadSourcing.withLock({ $0 }) {
+            writeError("\(name): not available from .rootshellrc or source\n")
+            return 1
+        }
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else {
             write("\(name): failed to create pipe\n")

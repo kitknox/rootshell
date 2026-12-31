@@ -169,6 +169,11 @@ extension LocalShellSession {
             Self.logger.warning("Failed to read file: \(path)")
             return false
         }
+        let wasSourcing = IOSSystemBridge.isMainThreadSourcing.withLock { sourcing in
+            defer { sourcing = true }
+            return sourcing
+        }
+        defer { IOSSystemBridge.isMainThreadSourcing.withLock { $0 = wasSourcing } }
 
         // Try interpreter-based execution for full shell syntax support
         let tokenizer = ShellTokenizer(source: content)

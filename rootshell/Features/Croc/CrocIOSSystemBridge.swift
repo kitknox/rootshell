@@ -48,7 +48,7 @@ func croc_main(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<
     }
 
     // Blocking writes: the producer is off MainActor, so let the pipe apply backpressure.
-    return IOSSystemBridge.pump(name: "croc", blockingWrites: true) { writer in
+    return IOSSystemBridge.pump(name: "croc", blockingWrites: true, usesMainActor: false) { writer in
         let pipeOutput: @Sendable (String) -> Void = { text in
             writer.write(text.replacingOccurrences(of: "\r\n", with: "\n"))
         }

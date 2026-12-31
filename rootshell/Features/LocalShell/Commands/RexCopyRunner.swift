@@ -168,8 +168,8 @@ func rex_main(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<C
         guard !ios_sessionCancelRequested() else { return 130 }
         // Interrupting the command, or closing its pane, cancels the copy.
         let cancelFD = ios_sessionCancelFD()
-        let cancelSource = cancelFD >= 0 ? DispatchSource.makeReadSource(fileDescriptor: cancelFD, queue: .global()) : nil
         return IOSSystemBridge.pump(name: "rex", blockingWrites: true) { writer in
+            let cancelSource = cancelFD >= 0 ? DispatchSource.makeReadSource(fileDescriptor: cancelFD, queue: .global()) : nil
             let copying = Task { @MainActor in
                 let status = await RexCopyRunner.run(copy, directory: directory, inline: false) { writer.write($0) }
                 cancelSource?.cancel()
