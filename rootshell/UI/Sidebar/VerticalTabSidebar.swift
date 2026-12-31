@@ -127,6 +127,12 @@ struct SidebarMetrics: Equatable {
 
     let rowHeight: CGFloat
     let rowSpacing: CGFloat
+    /// Leading space per nesting level.
+    let indentStep: CGFloat
+    /// Between a tab row's dots, logo and title.
+    let rowItemSpacing: CGFloat
+    /// A status dot takes the place of the plain dot instead of following it.
+    let mergesRowDots: Bool
     let titleSize: CGFloat
     let subtitleSize: CGFloat
     let hintSize: CGFloat
@@ -167,13 +173,18 @@ struct SidebarMetrics: Equatable {
         case .comfortable:
             height = scaled(44, 56, 0...80)
             rowSpacing = scaled(2, 4, 1...6)
+            indentStep = 20
         case .compact:
             height = scaled(36, 46, 0...80)
             rowSpacing = scaled(1, 2, 1...4)
+            indentStep = 14
         case .dense:
             height = scaled(28, 36, 0...80)
             rowSpacing = 1
+            indentStep = 8
         }
+        rowItemSpacing = density == .dense ? 6 : 10
+        mergesRowDots = density == .dense
         rowHeight = max(height, titleLine + 6)
         rowButtonTarget = min(scaled(24, 40, 20...40), rowHeight)
     }
@@ -2081,7 +2092,7 @@ struct VerticalTabSidebar: View {
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
         }
         // A Rex session's header sits under its server's.
-        .padding(.leading, 10 + CGFloat(row.indentLevel) * 20)
+        .padding(.leading, 10 + CGFloat(row.indentLevel) * metrics.indentStep)
         .padding(.trailing, 8)
         .frame(height: metrics.sectionHeaderHeight(inset: 10))
         .contentShape(Rectangle())
@@ -2328,7 +2339,7 @@ struct VerticalTabSidebar: View {
             Spacer()
         }
         .padding(.horizontal, 8)
-        .padding(.leading, CGFloat(row.visualIndentLevel) * 20)
+        .padding(.leading, CGFloat(row.visualIndentLevel) * metrics.indentStep)
         .frame(height: metrics.sectionHeaderHeight(inset: 12))
         .contentShape(Rectangle())
         .background(
@@ -2373,7 +2384,7 @@ struct VerticalTabSidebar: View {
             }
             .opacity(0.75)
             .padding(.horizontal, 8)
-            .padding(.leading, CGFloat(row.visualIndentLevel) * 20)
+            .padding(.leading, CGFloat(row.visualIndentLevel) * metrics.indentStep)
             .frame(minHeight: metrics.sectionHeaderHeight(inset: 12))
             .contentShape(Rectangle())
             .background(
@@ -2420,7 +2431,7 @@ struct VerticalTabSidebar: View {
             Spacer()
         }
         .padding(.horizontal, 8)
-        .padding(.leading, CGFloat(indentLevel) * 20)
+        .padding(.leading, CGFloat(indentLevel) * metrics.indentStep)
         .frame(height: metrics.sectionHeaderHeight(inset: 12))
         .contentShape(Rectangle())
         .background(
@@ -4227,7 +4238,7 @@ private struct SidebarGatewayHeaderItem: View, Equatable {
         }
         .opacity(isHidden ? 0.55 : 1)
         .padding(.horizontal, 8)
-        .padding(.leading, CGFloat(indentLevel) * 20)
+        .padding(.leading, CGFloat(indentLevel) * metrics.indentStep)
         .frame(height: detail.isEmpty ? metrics.tabRowHeight : metrics.gatewayRowHeight)
         .contentShape(Rectangle())
         .background(
@@ -4350,7 +4361,7 @@ struct SidebarTabRow: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 8)
-        .padding(.leading, CGFloat(indentLevel) * 20)
+        .padding(.leading, CGFloat(indentLevel) * metrics.indentStep)
         .environment(\.themeLabels, labels)
         .frame(height: rowHeight)
         .contentShape(Rectangle())
@@ -4462,20 +4473,21 @@ struct SidebarTabRow: View {
     }
 
     private func mainLine(_ labels: ThemeContrast.Labels?) -> some View {
-        HStack(spacing: 10) {
+        let status = showsInlineAgentMarks ? agentRow?.status ?? attentionBadge : nil
+        return HStack(spacing: metrics.rowItemSpacing) {
             if splitPaneCount != nil {
                 Image(systemName: "square.split.2x1")
                     .font(.system(size: metrics.rowIconSize - 1))
                     .foregroundColor(labels?.detail ?? .secondary)
                     .accessibilityHidden(true)
-            } else {
+            } else if status == nil || !metrics.mergesRowDots {
                 Circle()
                     .fill(isSelected ? accentTint : Color.primary.opacity(0.25))
                     .frame(width: 6, height: 6)
                     .opacity(recedingOpacity)
             }
 
-            if showsInlineAgentMarks, let status = agentRow?.status ?? attentionBadge {
+            if let status {
                 AttentionStatusDotView(status: status, size: 7)
                     .opacity(recedingOpacity)
             }
@@ -4517,7 +4529,10 @@ struct SidebarTabRow: View {
                 }
             }
 
-            Spacer()
+            // Without a shortcut or close button, the title runs to the row's edge.
+            if shortcutHint != nil || showsCloseButton {
+                Spacer(minLength: 0)
+            }
 
             if let hint = shortcutHint {
                 SidebarShortcutHint(text: hint, metrics: metrics)
@@ -4533,17 +4548,9 @@ struct SidebarTabRow: View {
                 )
                 .opacity(recedingOpacity)
                 .frame(width: metrics.trailingAccessoryWidth, alignment: .center)
-            } else {
-                trailingAccessoryPlaceholder
             }
         }
-    }
-
-    /// Holds the accessory rail's width on rows without a close button.
-    private var trailingAccessoryPlaceholder: some View {
-        Color.clear
-            .frame(width: metrics.trailingAccessoryWidth, height: 1)
-            .accessibilityHidden(true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Unread work reads bolder even when unselected (t3code).
