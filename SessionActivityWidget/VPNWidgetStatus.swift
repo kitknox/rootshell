@@ -123,8 +123,8 @@ nonisolated extension VPNWidgetStatus {
         case .tailscale:
             let mode = inputs.tailnetMode.effectiveMode
             status.kind = .tailscale(mode)
+            status.usesExitNode = inputs.tailnetMode.exitNode(for: mode).isOn
             guard mode == .wholeDevice else {
-                status.usesExitNode = inputs.tailnetMode.exitNodeID != nil
                 status.phase = inAppPhase(inputs)
                 return status
             }

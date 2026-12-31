@@ -99,6 +99,12 @@ nonisolated enum TailnetGo {
         return try? JSONDecoder().decode(TailnetStatus.self, from: Data(json.utf8))
     }
 
+    /// Answers a `TailnetQuery` with its reply's JSON.
+    static func query(_ query: TailnetQuery) async -> Data {
+        let json = query.json
+        return Data(((try? await run { IosbridgeTailnetQuery(json) }) ?? "").utf8)
+    }
+
     static func setPrefs(json: String) async throws {
         try await run {
             var error: NSError?

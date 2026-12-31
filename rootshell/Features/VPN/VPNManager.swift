@@ -130,12 +130,17 @@ final class VPNManager {
     /// Stops a running Tailscale VPN and waits for it to go down, so the
     /// in-app engine can take over the node key.
     func stopTailnetVPNAndWait() async {
-        guard isVPNActive(for: VPNTailnetProfile.id) || (activeProfileID == VPNTailnetProfile.id && status == .disconnecting) else { return }
+        guard !isTailnetVPNStopped else { return }
         try? await stopVPN()
         let deadline = ContinuousClock.now + .seconds(8)
-        while ContinuousClock.now < deadline, status != .disconnected, status != .invalid {
+        while ContinuousClock.now < deadline, !isTailnetVPNStopped {
             try? await Task.sleep(for: .milliseconds(200))
         }
+    }
+
+    /// False while disconnecting too.
+    var isTailnetVPNStopped: Bool {
+        activeProfileID != VPNTailnetProfile.id || status == .disconnected || status == .invalid
     }
 
     /// Start the Tailscale VPN; `restart` reconnects so changed settings apply.

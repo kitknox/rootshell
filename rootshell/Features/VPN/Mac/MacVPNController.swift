@@ -245,6 +245,7 @@ final class MacVPNController {
         } else {
             tailnet.importState = TailnetStateHandoff.stateForVPN()
             tailnet.authKey = TailnetAuthKey.read()
+            tailnet.exitNode = TailnetModeSettings.load().deviceExitNode
         }
         var usesAgentSigning = false
         if !exportOnly, settings.sshEgressProfileID != nil {
@@ -374,10 +375,12 @@ final class MacVPNController {
         }
     }
 
-    /// Relays a provider message (HTTP capture) to the sysext. nil when the
-    /// tunnel isn't up or doesn't answer.
-    func providerMessage(_ message: Data, timeoutSeconds: Int = 10) async -> Data? {
-        guard let response = try? await send(VPNControlRequest(command: .providerMessage, payload: message), timeoutSeconds: timeoutSeconds),
+    /// Relays a provider message (HTTP capture, Tailscale) to the sysext. nil
+    /// when the tunnel isn't up or doesn't answer in time. The host gives up
+    /// first, so its answer still arrives.
+    func providerMessage(_ message: Data, timeoutSeconds: Int = 8) async -> Data? {
+        let request = VPNControlRequest(command: .providerMessage, payload: message, timeoutSeconds: timeoutSeconds)
+        guard let response = try? await send(request, timeoutSeconds: timeoutSeconds + 2),
               response.success else { return nil }
         return response.payload ?? Data()
     }

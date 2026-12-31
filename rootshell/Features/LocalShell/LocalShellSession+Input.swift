@@ -1608,6 +1608,16 @@ extension LocalShellSession {
                 #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
                 if WasmToolRunner.names.contains(name) || name == "which" || name == "command" { return true }
                 #endif
+                #if !CHINA_BUILD
+                // It changes the proxy variables, which only the interpreter
+                // refreshes for the commands after it. `nc` doesn't, and reads
+                // typed lines, which the interpreter wouldn't echo.
+                if name == "tailscale" {
+                    guard case .word("nc") = tokenizer.next() else { return true }
+                    commandPosition = false
+                    continue
+                }
+                #endif
                 if ShellBuiltins.isInterpreterOnly(name) || sharedShellEnvironment.getFunction(name) != nil {
                     return true
                 }

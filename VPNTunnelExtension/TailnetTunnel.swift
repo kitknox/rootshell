@@ -27,15 +27,16 @@ nonisolated struct TailnetNetworkSettings: Decodable, Equatable, Sendable {
     var ipv4Excluded: [String]?
     var ipv6Addresses: [String]?
     var ipv6Routes: [String]?
+    var ipv6Excluded: [String]?
     var dnsServers: [String]?
     var matchDomains: [String]?
     var searchDomains: [String]?
     var fullTunnel: Bool
     var mtu: Int
 
-    static func decode(_ json: String) -> TailnetNetworkSettings? {
-        guard let data = json.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+    /// What Go wants now; nil once it has stopped.
+    static func current() -> TailnetNetworkSettings? {
+        try? JSONDecoder().decode(Self.self, from: Data(VpntunnelTailscaleNetworkSettings().utf8))
     }
 
     func makeSettings(excludingIPv4 extraExcluded: [String]) -> NEPacketTunnelNetworkSettings {
@@ -52,6 +53,9 @@ nonisolated struct TailnetNetworkSettings: Decodable, Equatable, Sendable {
         if let addresses = ipv6Addresses, !addresses.isEmpty {
             let ipv6 = NEIPv6Settings(addresses: addresses, networkPrefixLengths: addresses.map { _ in 128 })
             ipv6.includedRoutes = (ipv6Routes ?? []).compactMap(Self.ipv6Route)
+            if let ipv6Excluded, !ipv6Excluded.isEmpty {
+                ipv6.excludedRoutes = ipv6Excluded.compactMap(Self.ipv6Route)
+            }
             settings.ipv6Settings = ipv6
         }
 
@@ -176,16 +180,22 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
 
     private let lock = NSLock()
     private var backendState = ""
-    private var latest: TailnetNetworkSettings?
+    /// Nil when the last attempt failed, so the next one is never skipped.
     private var lastApplied: Applied?
+    private var applyError: String?
+    /// Called with nil, or an error, once settings read after they were added are in.
+    private var applyWaiters: [@Sendable (String?) -> Void] = []
     private var applying = true // held until the initial settings are in
     private var pending = false
     private var egressTask: Task<Void, Never>?
     private var egressStatus = "idle"
     private var egressError: String?
+    /// The exit node in use; touched only on `messageQueue` once started.
+    private var exitNode: TailnetExitNodeChoice
 
-    init(provider: SSHVPNTunnelProvider, egress: VPNTunnelConfig?, egressHopIP: String?, egressWaitsForTailnet: Bool) {
+    init(provider: SSHVPNTunnelProvider, exitNode: TailnetExitNodeChoice, egress: VPNTunnelConfig?, egressHopIP: String?, egressWaitsForTailnet: Bool) {
         self.provider = provider
+        self.exitNode = exitNode
         self.egress = egress
         self.egressHopIP = egressHopIP
         self.egressWaitsForTailnet = egressWaitsForTailnet
@@ -207,7 +217,6 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
         struct Message: Decodable {
             var state: String
             var registered: Bool?
-            var settings: TailnetNetworkSettings?
         }
         guard let message = try? JSONDecoder().decode(Message.self, from: data) else { return }
         Self.logger.info("Tailscale state \(message.state, privacy: .public)")
@@ -223,10 +232,7 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
             #endif
         }
         #endif
-        lock.withLock {
-            backendState = message.state
-            if let settings = message.settings { latest = settings }
-        }
+        lock.withLock { backendState = message.state }
         scheduleApply()
     }
 
@@ -261,22 +267,36 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
 
     private func applyLoop() async {
         while true {
-            let excluded = extraExcluded // calls into Go: outside our lock
-            let target = lock.withLock { () -> Applied? in
+            // Before reading the settings, so these waiters get what they changed.
+            let waiters = lock.withLock {
                 pending = false
-                guard let latest else { return nil }
-                let target = Applied(settings: latest, excluded: excluded)
-                return target != lastApplied ? target : nil
+                defer { applyWaiters = [] }
+                return applyWaiters
             }
-            if let target, let provider {
+            let target = wanted
+            var failure: String?
+            if target == nil || provider == nil {
+                failure = "Tailscale stopped"
+            } else if let target, let provider, lock.withLock({ target != lastApplied }) {
                 do {
                     try await provider.setTunnelNetworkSettings(target.settings.makeSettings(excludingIPv4: target.excluded))
-                    lock.withLock { lastApplied = target }
+                    lock.withLock {
+                        lastApplied = target
+                        applyError = nil
+                    }
                     Self.logger.info("Tailscale network settings applied (routes=\(target.settings.ipv4Routes?.count ?? 0), full=\(target.settings.fullTunnel), excluded=\(target.excluded.count))")
                 } catch {
-                    Self.logger.error("Tailscale network settings failed: \(error.localizedDescription, privacy: .public)")
+                    let message = error.localizedDescription
+                    Self.logger.error("Tailscale network settings failed: \(message, privacy: .public)")
+                    VPNConnectionDebugLogger.shared.log("tailscale", "network settings failed: \(message)")
+                    lock.withLock {
+                        lastApplied = nil
+                        applyError = message
+                    }
+                    failure = message
                 }
             }
+            for waiter in waiters { waiter(failure) }
             let again = lock.withLock { () -> Bool in
                 if pending { return true }
                 applying = false
@@ -284,6 +304,43 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
             }
             if !again { return }
         }
+    }
+
+    /// Go's settings plus the egress exclusion. Calls into Go: not under `lock`.
+    private var wanted: Applied? {
+        TailnetNetworkSettings.current().map { Applied(settings: $0, excluded: extraExcluded) }
+    }
+
+    /// Blocks until the system has Go's current settings; returns an error
+    /// message on failure. Only for `messageQueue`.
+    private func applyAndWait() -> String? {
+        let done = DispatchSemaphore(value: 0)
+        let failure = OSAllocatedUnfairLock<String?>(initialState: nil)
+        lock.withLock {
+            applyWaiters.append { error in
+                failure.withLock { $0 = error }
+                done.signal()
+            }
+        }
+        scheduleApply()
+        guard done.wait(timeout: .now() + 10) == .success else { return "The system didn't apply the new routes" }
+        return failure.withLock { $0 }
+    }
+
+    /// Returns once traffic follows `choice`, or an error message with the
+    /// previous exit node back in place.
+    private func changeExitNode(to choice: TailnetExitNodeChoice) -> String? {
+        var error: NSError?
+        guard VpntunnelTailscaleSetExitNode(choice.id ?? "", choice.allowLAN, &error) else {
+            return error?.localizedDescription ?? "Could not change the exit node"
+        }
+        if let failure = applyAndWait() {
+            VpntunnelTailscaleSetExitNode(exitNode.id ?? "", exitNode.allowLAN, nil)
+            scheduleApply()
+            return failure
+        }
+        exitNode = choice
+        return nil
     }
 
     // MARK: SSH egress
@@ -309,10 +366,8 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
     private func waitForSettledSettings() async {
         for _ in 0..<50 {
             guard !Task.isCancelled else { return }
-            let excluded = extraExcluded
-            let settled = lock.withLock {
-                !applying && latest.map { Applied(settings: $0, excluded: excluded) } == lastApplied
-            }
+            let wanted = wanted
+            let settled = lock.withLock { !applying && wanted == lastApplied }
             if settled { return }
             scheduleApply()
             try? await Task.sleep(for: .milliseconds(100))
@@ -379,10 +434,27 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
 
     // MARK: App messages
 
-    /// Handles `tailscale.status`, `tailscale.login` and `tailscale.logout`.
+    /// Followed by a query's JSON, which Go answers.
+    static let queryPrefix = "tailscale.query:"
+
+    /// Followed by a JSON `TailnetExitNodeChoice`.
+    static let exitNodePrefix = "tailscale.setExitNode:"
+
+    /// Handles `tailscale.status`, `tailscale.login`, `tailscale.logout` and `exitNodePrefix`.
     static func handleMessage(_ message: String) -> Data? {
         var reply: [String: Any] = [:]
         switch message {
+        case _ where message.hasPrefix(exitNodePrefix):
+            let body = Data(message.dropFirst(exitNodePrefix.count).utf8)
+            if let choice = try? JSONDecoder().decode(TailnetExitNodeChoice.self, from: body) {
+                if let session = currentLock.withLock({ current }) {
+                    if let error = session.changeExitNode(to: choice) { reply["error"] = error }
+                } else {
+                    reply["error"] = "Tailscale isn't running"
+                }
+            } else {
+                reply["error"] = "invalid exit node"
+            }
         case "tailscale.status":
             let status = VpntunnelTailscaleStatus()
             if let data = status.data(using: .utf8),
@@ -390,7 +462,8 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
                 reply = object
             }
             if let session = currentLock.withLock({ current }) {
-                let (state, error) = session.lock.withLock { (session.egressStatus, session.egressError) }
+                let (state, error, applyError) = session.lock.withLock { (session.egressStatus, session.egressError, session.applyError) }
+                if let applyError { reply["settingsError"] = applyError }
                 var egress: [String: Any] = ["state": state]
                 if let host = session.egress?.sshHost { egress["host"] = host }
                 if let error { egress["error"] = error }
@@ -403,7 +476,9 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
             }
         case "tailscale.logout":
             var error: NSError?
-            if !VpntunnelTailscaleLogout(&error) {
+            if VpntunnelTailscaleLogout(&error) {
+                currentLock.withLock { current }?.exitNode = TailnetExitNodeChoice()
+            } else {
                 reply["error"] = error?.localizedDescription ?? "Logout failed"
             }
         default:
@@ -416,10 +491,10 @@ nonisolated final class TailnetSession: NSObject, VpntunnelTailscaleCallbackProt
 extension SSHVPNTunnelProvider {
     /// Starts Tailscale mode. Tailscale owns the tunnel; SSH egress, when
     /// configured, connects afterwards so a tailnet egress host is reachable.
-    /// Tailscale settings, SSH egress and the auth key: from the app group and
-    /// keychain on iOS; on macOS from the host-resolved config, since the root
-    /// sysext can't read either.
-    static func tailnetInputs(resolved: VPNResolvedTailnet?) throws -> (VPNTailnetSettings, VPNTunnelConfig?, String?) {
+    /// Tailscale settings, exit node, SSH egress and the auth key: from the app
+    /// group and keychain on iOS; on macOS from the host-resolved config, since
+    /// the root sysext can't read either.
+    static func tailnetInputs(resolved: VPNResolvedTailnet?) throws -> (VPNTailnetSettings, TailnetExitNodeChoice, VPNTunnelConfig?, String?) {
         #if os(macOS)
         guard let resolved else { throw VPNError.configNotFound }
         var egress: VPNTunnelConfig?
@@ -430,7 +505,7 @@ extension SSHVPNTunnelProvider {
             egressConfig.extraJumpResolvedCredentials = resolved.egressExtraJumpCredentials
             egress = egressConfig
         }
-        return (resolved.settings, egress, resolved.authKey)
+        return (resolved.settings, resolved.exitNode ?? TailnetExitNodeChoice(), egress, resolved.authKey)
         #else
         let settings = VPNTailnetProfile.settings()
         var egress: VPNTunnelConfig?
@@ -439,11 +514,11 @@ extension SSHVPNTunnelProvider {
             egressConfig.compactChannelWindows = true
             egress = egressConfig
         }
-        return (settings, egress, TailnetAuthKey.read())
+        return (settings, TailnetModeSettings.load().deviceExitNode, egress, TailnetAuthKey.read())
         #endif
     }
 
-    func startTailnetTunnel(config: VPNTunnelConfig, settings: VPNTailnetSettings, egress: VPNTunnelConfig?, authKey: String?, options: [String: NSObject]?) async throws {
+    func startTailnetTunnel(config: VPNTunnelConfig, settings: VPNTailnetSettings, exitNode: TailnetExitNodeChoice, egress: VPNTunnelConfig?, authKey: String?, options: [String: NSObject]?) async throws {
         let debugLog = VPNConnectionDebugLogger.shared
         guard VpntunnelTailscaleSupported() else {
             throw VPNError.unsupportedTransport(config.transportType.rawValue)
@@ -498,14 +573,14 @@ extension SSHVPNTunnelProvider {
             }
         }
 
-        let session = TailnetSession(provider: self, egress: egress, egressHopIP: egressHopIP, egressWaitsForTailnet: egressWaitsForTailnet)
+        let session = TailnetSession(provider: self, exitNode: exitNode, egress: egress, egressHopIP: egressHopIP, egressWaitsForTailnet: egressWaitsForTailnet)
         runningStateLock.withLock { tailnetSession = session }
 
         debugLog.beginPhase("goTailscale", "Starting Tailscale...")
         // A capture that was recording resumes; Go reroutes only while it records.
         let json = CaptureBridge.attach(
             CaptureBridge.initialConfig(options: options),
-            to: try Self.tailnetGoConfigJSON(settings: settings, authKey: authKey, rules: rules, socksAddress: socksAddress,
+            to: try Self.tailnetGoConfigJSON(settings: settings, exitNode: exitNode, authKey: authKey, rules: rules, socksAddress: socksAddress,
                                              tsshEgress: egress?.transportType == .tssh)
         )
         var startError: NSError?
@@ -535,7 +610,7 @@ extension SSHVPNTunnelProvider {
         #endif
 
         // Placeholder until logged in; updates arrive through the session.
-        guard let initial = TailnetNetworkSettings.decode(VpntunnelTailscaleNetworkSettings()) else {
+        guard let initial = TailnetNetworkSettings.current() else {
             throw VPNError.netstackFailed("Tailscale returned no network settings")
         }
         debugLog.beginPhase("tunnelSettings", "Applying Tailscale network settings...")
@@ -598,7 +673,7 @@ extension SSHVPNTunnelProvider {
         }
     }
 
-    private static func tailnetGoConfigJSON(settings: VPNTailnetSettings, authKey: String?, rules: [VPNRoutingRule], socksAddress: String?, tsshEgress: Bool) throws -> String {
+    private static func tailnetGoConfigJSON(settings: VPNTailnetSettings, exitNode: TailnetExitNodeChoice, authKey: String?, rules: [VPNRoutingRule], socksAddress: String?, tsshEgress: Bool) throws -> String {
         struct Rule: Encodable {
             let pattern: String
             let action: String
@@ -614,6 +689,10 @@ extension SSHVPNTunnelProvider {
             let authKey: String?
             let stateDir: String
             let egress: String?
+            let exitNodeID: String?
+            let exitNodeAllowLAN: Bool
+            let disableDNS: Bool
+            let shieldsUp: Bool
         }
         struct GoConfig: Encodable {
             let transportType = "tailscale"
@@ -634,7 +713,11 @@ extension SSHVPNTunnelProvider {
                 controlURL: controlURL.isEmpty ? nil : controlURL,
                 authKey: authKey,
                 stateDir: caches.appendingPathComponent("tailscale").path,
-                egress: tsshEgress ? "tssh" : nil
+                egress: tsshEgress ? "tssh" : nil,
+                exitNodeID: exitNode.id,
+                exitNodeAllowLAN: exitNode.allowLAN,
+                disableDNS: !settings.acceptDNS,
+                shieldsUp: settings.shieldsUp
             ),
             routing: Routing(
                 sendAllViaSSH: settings.sendAllViaSSH,

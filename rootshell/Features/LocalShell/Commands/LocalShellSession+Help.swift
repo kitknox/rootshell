@@ -68,7 +68,7 @@ extension LocalShellSession {
         #if CHINA_BUILD
         let vpnEntry = ""
         #else
-        let vpnEntry = ", vpn"
+        let vpnEntry = ", vpn, tailscale"
         #endif
 
         let helpText = """

@@ -277,6 +277,8 @@ final class TailnetInAppEngine {
         let config: [String: Any] = [
             "hostname": settings.hostname.isEmpty ? Self.defaultHostname : settings.hostname,
             "acceptRoutes": settings.acceptRoutes,
+            "disableDNS": !settings.acceptDNS,
+            "shieldsUp": settings.shieldsUp,
             "exitNodeID": mode.exitNodeID ?? "",
             "exitNodeAllowLAN": mode.exitNodeAllowLAN,
             "controlURL": controlURL,
@@ -451,26 +453,33 @@ final class TailnetInAppEngine {
         apply(await TailnetGo.status())
     }
 
-    /// Pushes changed device and exit-node settings into the running engine.
-    func applyPrefs() async {
+    /// Pushes changed device and exit-node settings into the running engine;
+    /// returns an error message on failure.
+    @discardableResult
+    func applyPrefs() async -> String? {
         syncRouting()
         TailnetRouting.shared.update { $0.routedHosts = [] }
-        guard isStarted else { return }
+        guard isStarted else { return nil }
         let settings = VPNTailnetProfile.settings()
         let mode = TailnetModeSettings.load()
         let prefs: [String: Any] = [
             "hostname": settings.hostname.isEmpty ? Self.defaultHostname : settings.hostname,
             "acceptRoutes": settings.acceptRoutes,
+            "disableDNS": !settings.acceptDNS,
+            "shieldsUp": settings.shieldsUp,
             "exitNodeID": mode.exitNodeID ?? "",
             "exitNodeAllowLAN": mode.exitNodeAllowLAN,
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: prefs) else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: prefs) else { return nil }
+        var failure: String?
         do {
             try await TailnetGo.setPrefs(json: String(decoding: data, as: UTF8.self))
         } catch {
-            lastError = error.localizedDescription
+            failure = error.localizedDescription
+            lastError = failure
         }
         await refreshStatus()
+        return failure
     }
 
     // MARK: - State

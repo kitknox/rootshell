@@ -222,13 +222,18 @@ class CompletionProvider {
         }
 
         var choices: [String]?
-        #if os(iOS) && !targetEnvironment(macCatalyst)
+        #if !targetEnvironment(macCatalyst)
         let words = prefix[..<start].split(whereSeparator: \.isWhitespace).map(String.init)
+        #endif
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         if words.first == "nvim", rawArg.hasPrefix("--"), !words.contains("--"),
            !words.contains("-l"), NeovimCommand.available {
             choices = ["--api-info", "--clean", "--cmd", "--embed", "--headless", "--help",
                        "--listen", "--noplugin", "--remote", "--server", "--startuptime", "--version"]
         }
+        #endif
+        #if !CHINA_BUILD && !targetEnvironment(macCatalyst)
+        if words.first == "tailscale" { choices = tailscaleChoices(after: words.dropFirst()) }
         #endif
         #if ENABLE_DEVTOOLS && os(iOS) && !targetEnvironment(macCatalyst)
         if words == ["toolchain"] {
@@ -259,6 +264,25 @@ class CompletionProvider {
             unquotedTilde: rawArg.hasPrefix("~")
         )
     }
+
+    #if !CHINA_BUILD && !targetEnvironment(macCatalyst)
+    private func tailscaleChoices(after words: ArraySlice<String>) -> [String] {
+        guard var command = words.first else { return TailscaleCommand.subcommands }
+        var rest = words.dropFirst()
+        let nested = TailscaleCommand.nested(in: command)
+        if !nested.isEmpty {
+            guard let next = rest.popFirst() else { return nested }
+            command += " " + next
+        }
+        if rest.last == "--exit-node" { return TailnetController.exitNodeNames }
+        let flags = (TailscaleCommand.flags[command] ?? [:]).keys.map { ($0.count == 1 ? "-" : "--") + $0 }.sorted()
+        switch command {
+        case "ping", "whois", "ip", "nc": return TailnetController.deviceNames + flags
+        case "get": return TailscaleCommand.settingNames + flags
+        default: return flags
+        }
+    }
+    #endif
 
     // MARK: - Command Completion
 

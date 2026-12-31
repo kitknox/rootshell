@@ -302,8 +302,8 @@ class SSHVPNTunnelProvider: NEPacketTunnelProvider {
                 }
             }
             #endif
-            let (settings, egress, authKey) = try Self.tailnetInputs(resolved: tailnetResolved)
-            try await startTailnetTunnel(config: config, settings: settings, egress: egress, authKey: authKey, options: options)
+            let (settings, exitNode, egress, authKey) = try Self.tailnetInputs(resolved: tailnetResolved)
+            try await startTailnetTunnel(config: config, settings: settings, exitNode: exitNode, egress: egress, authKey: authKey, options: options)
             return
         }
 
@@ -615,6 +615,15 @@ class SSHVPNTunnelProvider: NEPacketTunnelProvider {
             return
         }
         #endif
+
+        // Beside the queue below: a ping can wait seconds for its answer.
+        if message.hasPrefix(TailnetSession.queryPrefix) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let reply = VpntunnelTailscaleQuery(String(message.dropFirst(TailnetSession.queryPrefix.count)))
+                completionHandler?(Data(reply.utf8))
+            }
+            return
+        }
 
         // Off the delivery thread: logout can take seconds.
         if message.hasPrefix(TailnetSession.messagePrefix) {

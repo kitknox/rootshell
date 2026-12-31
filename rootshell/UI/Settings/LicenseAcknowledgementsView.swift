@@ -1056,3 +1056,13 @@ struct LicenseAcknowledgementsView: View {
         LicenseAcknowledgementsView()
     }
 }
+
+extension LicenseAcknowledgementsView {
+    /// The licenses of what Tailscale is made of, for `tailscale licenses`.
+    static var tailscaleText: String {
+        let names = ["Tailscale", "wireguard-go", "gVisor"]
+        return Self().sshLicenses.filter { names.contains($0.name) }.map { entry in
+            "\(entry.name) (\(entry.licenseType))\n\(entry.copyright)\n\(entry.repositoryURL ?? "")\n\n\(entry.licenseText)\n"
+        }.joined(separator: "\n") + "\nAll of rootshell's licenses are in Settings > Acknowledgements.\n"
+    }
+}

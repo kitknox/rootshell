@@ -37,9 +37,9 @@ struct TailnetSettingsView: View {
     private var isWholeDevice: Bool { mode == .wholeDevice }
 
     private var isVPNActive: Bool { vpnManager.isVPNActive(for: VPNTailnetProfile.id) }
-    /// Turned on. In-app with Connect Automatically, that may be before the engine
-    /// starts. Observed on the engine, since widgets turn it on and off too.
+    /// Observed on the engine, since widgets turn it on and off too.
     private var isActive: Bool { isWholeDevice ? isVPNActive : engine.routingEnabled || engine.isStarted }
+    private var exitNode: TailnetExitNodeChoice { modeSettings.exitNode(for: mode) }
     private var isConnected: Bool { isWholeDevice ? isVPNActive && vpnManager.isTunnelUp : engine.isStarted }
     private var needsRestart: Bool {
         guard isWholeDevice, isConnected, let appliedSettings else { return false }
@@ -50,6 +50,7 @@ struct TailnetSettingsView: View {
         List {
             modeSection
             statusSection
+            exitNodeSection
             if !isWholeDevice {
                 inAppSection
             }
@@ -57,8 +58,8 @@ struct TailnetSettingsView: View {
             if isWholeDevice {
                 egressSection
             }
-            if let peers = status?.peers, !peers.isEmpty {
-                peersSection(peers)
+            if let devices = status?.devices, !devices.isEmpty {
+                peersSection(devices)
             }
             serverSection
             accountSection
@@ -79,26 +80,34 @@ struct TailnetSettingsView: View {
                 profileManager.refreshVPNSharedProfiles()
             }
             if old.sendAllViaSSH != new.sendAllViaSSH { VPNStartController.reloadWidgetTimelines() }
-            if !isWholeDevice, old.acceptRoutes != new.acceptRoutes {
+            if old.serverID != new.serverID {
+                modeSettings = TailnetModeSettings.load() // exit nodes belong to a server
+                engine.syncRouting()
+                VPNStartController.reloadWidgetTimelines()
+            }
+            if !isWholeDevice, (old.acceptRoutes, old.acceptDNS, old.shieldsUp) != (new.acceptRoutes, new.acceptDNS, new.shieldsUp) {
                 Task { await engine.applyPrefs() }
             }
         }
         .onChange(of: modeSettings) { old, new in
             // Only the fields edited here. The mode and on/off are written by
             // switchMode and the engine; a stale copy must never undo them.
+            guard old.connectOnDemand != new.connectOnDemand || old.useInLocalShell != new.useInLocalShell else { return }
             var stored = TailnetModeSettings.load()
             stored.connectOnDemand = new.connectOnDemand
             stored.useInLocalShell = new.useInLocalShell
-            stored.exitNodeID = new.exitNodeID
-            stored.exitNodeAllowLAN = new.exitNodeAllowLAN
             TailnetModeSettings.store(stored)
             engine.syncRouting()
             if old.useInLocalShell != new.useInLocalShell {
                 Task { await engine.updateShellProxy() }
             }
-            if old.exitNodeID != new.exitNodeID || old.exitNodeAllowLAN != new.exitNodeAllowLAN {
-                Task { await engine.applyPrefs() }
-                VPNStartController.reloadWidgetTimelines()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: TailnetController.settingsDidChange)) { _ in
+            Task {
+                // Together, or the new exit node looks unavailable until the next poll.
+                if isConnected, let fresh = await TailnetController.status() { status = fresh }
+                modeSettings = TailnetModeSettings.load()
+                settings = VPNTailnetProfile.settings()
             }
         }
         .onChange(of: authKey) { _, new in TailnetAuthKey.store(new) }
@@ -286,17 +295,6 @@ struct TailnetSettingsView: View {
                 .themedRow()
             Toggle(String(localized: "Use in Local Shell", comment: "Tailscale in-app: local shell proxy"), isOn: $modeSettings.useInLocalShell)
                 .themedRow()
-            Picker(String(localized: "Exit Node", comment: "Tailscale in-app exit node picker"), selection: $modeSettings.exitNodeID) {
-                Text(String(localized: "None", comment: "Tailscale exit node: none")).tag(String?.none)
-                ForEach(exitNodeChoices) { peer in
-                    Text(peer.displayName).tag(String?.some(peer.nodeID ?? ""))
-                }
-            }
-            .themedRow()
-            if modeSettings.exitNodeID != nil {
-                Toggle(String(localized: "Allow Local Network Access", comment: "Tailscale exit node LAN access toggle"), isOn: $modeSettings.exitNodeAllowLAN)
-                    .themedRow()
-            }
         } header: {
             Text("rootshell Only")
         } footer: {
@@ -313,17 +311,81 @@ struct TailnetSettingsView: View {
         #else
         parts.append(String(localized: "Use in Local Shell lets curl and git in the local shell reach your tailnet.", comment: "Tailscale in-app footer: local shell"))
         #endif
-        parts.append(String(localized: "An exit node sends all of rootshell's connections through that device. Other apps aren't affected.", comment: "Tailscale in-app footer: exit node"))
         return parts.joined(separator: " ")
     }
 
-    /// Exit-capable peers, plus the saved choice so the picker keeps a tag for it.
-    private var exitNodeChoices: [TailnetStatus.Peer] {
-        let peers = (status?.peers ?? []).filter { $0.exitNodeOption == true && $0.nodeID != nil }
-        if let id = modeSettings.exitNodeID, !peers.contains(where: { $0.nodeID == id }) {
-            return peers + [TailnetStatus.Peer(name: id, dnsName: nil, os: nil, ips: nil, online: false, nodeID: id, exitNodeOption: true)]
+    // MARK: Exit node
+
+    /// Send Other Traffic Through SSH already takes what an exit node would.
+    private var exitNodeBlocked: Bool { isWholeDevice && settings.sendsAllViaSSH && !exitNode.isOn }
+
+    private var exitNodeSection: some View {
+        Section {
+            NavigationLink {
+                TailnetExitNodePicker()
+                    .settingsCloseItem()
+            } label: {
+                LabeledContent(String(localized: "Exit Node", comment: "Tailscale in-app exit node picker")) {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(exitNodeName ?? String(localized: "None", comment: "Tailscale exit node: none"))
+                            .foregroundStyle(.secondary)
+                        if let problem = exitNodeProblem {
+                            Text(problem).font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+            .disabled(exitNodeBlocked)
+            .themedRow()
+            if exitNode.isOn {
+                Toggle(String(localized: "Allow Local Network Access", comment: "Tailscale exit node LAN access toggle"), isOn: allowLAN)
+                    .disabled(isWorking)
+                    .themedRow()
+            }
+        } footer: {
+            Text(exitNodeFooter)
         }
-        return peers
+    }
+
+    private var exitNodeName: String? {
+        guard let id = exitNode.id else { return nil }
+        return status?.peers?.first { $0.nodeID == id }?.displayName ?? exitNode.displayName
+    }
+
+    private var exitNodeProblem: String? {
+        switch status?.exitNodeProblem(for: exitNode.id) {
+        case nil: nil
+        case .notApplied: String(localized: "Not in use, disconnect and connect again", comment: "Tailscale exit node state: the system refused the VPN's routes")
+        case .missing: String(localized: "Unavailable, traffic is stopped", comment: "Tailscale exit node state: it left the tailnet")
+        case .offline: String(localized: "Offline, traffic is stopped", comment: "Tailscale exit node state")
+        case .notOffered: String(localized: "No longer an exit node, traffic is stopped", comment: "Tailscale exit node state: the device stopped offering to be one")
+        }
+    }
+
+    private var exitNodeFooter: String {
+        if exitNodeBlocked {
+            return String(localized: "Turn off Send Other Traffic Through SSH to use an exit node.", comment: "Tailscale exit node footer: conflicts with SSH egress")
+        }
+        return isWholeDevice
+            ? String(localized: "An exit node carries all of this device's internet traffic. If it goes offline, traffic stops until you choose another one or None.", comment: "Tailscale exit node footer, Whole Device mode")
+            : String(localized: "An exit node sends all of rootshell's connections through that device. Other apps aren't affected.", comment: "Tailscale in-app footer: exit node")
+    }
+
+    private var allowLAN: Binding<Bool> {
+        Binding(get: { exitNode.allowLAN }, set: { allow in
+            var choice = exitNode
+            choice.allowLAN = allow
+            let mode = mode
+            modeSettings.setExitNode(choice, for: mode)
+            isWorking = true
+            Task {
+                defer { isWorking = false }
+                if let error = await TailnetController.setExitNode(choice, for: mode) {
+                    errorMessage = error
+                    modeSettings = TailnetModeSettings.load()
+                }
+            }
+        })
     }
 
     private var deviceSection: some View {
@@ -340,10 +402,20 @@ struct TailnetSettingsView: View {
             .themedRow()
             Toggle(String(localized: "Use Subnet Routes", comment: "Tailscale accept-routes toggle"), isOn: $settings.acceptRoutes)
                 .themedRow()
+            Toggle(String(localized: "Use Tailnet DNS", comment: "Tailscale accept-dns toggle"), isOn: $settings.acceptDNS)
+                .themedRow()
+            Toggle(String(localized: "Block Incoming Connections", comment: "Tailscale shields-up toggle"), isOn: $settings.shieldsUp)
+                .themedRow()
         } header: {
             Text("Device")
         } footer: {
-            Text("Subnet routes let this device reach networks that other tailnet machines advertise.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Subnet routes let this device reach networks that other tailnet machines advertise.")
+                Text(isWholeDevice
+                     ? String(localized: "Tailnet DNS uses the servers and domains set up for your tailnet. Without it, reach devices by address.", comment: "Tailscale DNS toggle footer, Whole Device mode")
+                     : String(localized: "Tailnet DNS uses the servers and domains set up for your tailnet. Device names work either way.", comment: "Tailscale DNS toggle footer, rootshell Only mode"))
+                Text("Block Incoming Connections stops other tailnet devices from connecting to this one.")
+            }
         }
     }
 
@@ -357,8 +429,9 @@ struct TailnetSettingsView: View {
             }
             .themedRow()
 
-            Toggle(String(localized: "Send Other Traffic Through SSH", comment: "Tailscale: full tunnel through the SSH host"), isOn: $settings.sendAllViaSSH)
-                .disabled(settings.sshEgressProfileID == nil)
+            Toggle(String(localized: "Send Other Traffic Through SSH", comment: "Tailscale: full tunnel through the SSH host"),
+                   isOn: exitNode.isOn ? .constant(false) : $settings.sendAllViaSSH)
+                .disabled(settings.sshEgressProfileID == nil || exitNode.isOn)
                 .themedRow()
 
             NavigationLink {
@@ -387,7 +460,12 @@ struct TailnetSettingsView: View {
         } header: {
             Text("SSH Egress")
         } footer: {
-            Text("Routing rules send matching domains or networks out through the SSH host, which can itself be on your tailnet. Names with an SSH rule are resolved on that host. Turn on Send Other Traffic Through SSH to route everything except the tailnet that way. The host's key must already be trusted from a terminal session.")
+            VStack(alignment: .leading, spacing: 8) {
+                if exitNode.isOn {
+                    Text("The exit node carries other traffic. Set Exit Node to None to send it through SSH instead.")
+                }
+                Text("Routing rules send matching domains or networks out through the SSH host, which can itself be on your tailnet. Names with an SSH rule are resolved on that host. Turn on Send Other Traffic Through SSH to route everything except the tailnet that way. The host's key must already be trusted from a terminal session.")
+            }
         }
     }
 
@@ -404,7 +482,7 @@ struct TailnetSettingsView: View {
                 .themedRow()
             }
         } header: {
-            if let total = status?.peersTotal, total > peers.count {
+            if let total = status?.devicesTotal, total > peers.count {
                 Text("Devices (\(peers.count) of \(total))")
             } else {
                 Text("Devices")
@@ -634,13 +712,8 @@ struct TailnetSettingsView: View {
         Task {
             defer { isWorking = false }
             do {
-                if isWholeDevice {
-                    try await vpnManager.startTailnetVPN(restart: restart)
-                    login.watch()
-                } else {
-                    try await engine.turnOn()
-                    modeSettings = TailnetModeSettings.load()
-                }
+                try await TailnetController.connect(restart: restart)
+                modeSettings = TailnetModeSettings.load()
             } catch {
                 errorMessage = error.localizedDescription
             }

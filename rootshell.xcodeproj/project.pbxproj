@@ -184,6 +184,11 @@
 		47AC7E57000000000000FAA1 /* rootshell/Core/Foundation/BoundedJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000FAB1 /* rootshell/Core/Foundation/BoundedJSON.swift */; };
 		47AC7E57000000000000FAA2 /* rootshell/Core/Foundation/BoundedJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000FAB1 /* rootshell/Core/Foundation/BoundedJSON.swift */; };
 		47AC7E57000000000000FAA3 /* rootshell/Core/Backup/KeybindOverrideMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000FAB2 /* rootshell/Core/Backup/KeybindOverrideMerge.swift */; };
+		47AC7E570000000000C926A1 /* rootshell/Features/VPN/Tailnet/TailnetStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E570000000000C926B1 /* rootshell/Features/VPN/Tailnet/TailnetStatus.swift */; };
+		47AC7E570000000000C927A1 /* rootshell/Features/VPN/Tailnet/TailnetExitNodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E570000000000C927B1 /* rootshell/Features/VPN/Tailnet/TailnetExitNodes.swift */; };
+		47AC7E570000000000C928A1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E570000000000C928B1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand.swift */; };
+		47AC7E570000000000C929A1 /* rootshell/Features/VPN/Tailnet/TailnetQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E570000000000C929B1 /* rootshell/Features/VPN/Tailnet/TailnetQuery.swift */; };
+		47AC7E570000000000C92AA1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand+Output.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E570000000000C92AB1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand+Output.swift */; };
 		47AD1A6E00000000000000B1 /* rootshell/Features/ImagePreviews/AgentImageLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AD1A6E00000000000000A1 /* rootshell/Features/ImagePreviews/AgentImageLog.swift */; };
 		47AE22000000000000000003 /* Merry in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47AE22000000000000000002 /* Merry */; };
 		47AE8FBE2F4BBBAA0032A651 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 47AE8FBD2F4BBBAA0032A651 /* Localizable.xcstrings */; };
@@ -863,6 +868,11 @@
 		47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000FAB1 /* rootshell/Core/Foundation/BoundedJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Foundation/BoundedJSON.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000FAB2 /* rootshell/Core/Backup/KeybindOverrideMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Backup/KeybindOverrideMerge.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E570000000000C926B1 /* rootshell/Features/VPN/Tailnet/TailnetStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VPN/Tailnet/TailnetStatus.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E570000000000C927B1 /* rootshell/Features/VPN/Tailnet/TailnetExitNodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VPN/Tailnet/TailnetExitNodes.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E570000000000C928B1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VPN/Tailnet/TailscaleCommand.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E570000000000C929B1 /* rootshell/Features/VPN/Tailnet/TailnetQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VPN/Tailnet/TailnetQuery.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E570000000000C92AB1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand+Output.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Features/VPN/Tailnet/TailscaleCommand+Output.swift"; sourceTree = SOURCE_ROOT; };
 		47AD1A6E00000000000000A1 /* rootshell/Features/ImagePreviews/AgentImageLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ImagePreviews/AgentImageLog.swift; sourceTree = SOURCE_ROOT; };
 		47AE8FBD2F4BBBAA0032A651 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		47AEC0010000000000000010 /* rootshell/Core/Persistence/LocalMultiplexerAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Persistence/LocalMultiplexerAttachment.swift; sourceTree = SOURCE_ROOT; };
@@ -1060,6 +1070,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Resources/tailscaleCommandDictionary.plist,
 			);
 			target = 47CD00000100000000000000 /* rootshell-china */;
 		};
@@ -1684,6 +1695,11 @@
 				47AC7E5700000000000000B7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift */,
 				47AC7E5700000000000000B8 /* rootshell/Core/Terminal/TerminalGridReports.swift */,
 				47AC7E5700000000000000B9 /* rootshell/Core/Foundation/ByteSearch.swift */,
+				47AC7E570000000000C926B1 /* rootshell/Features/VPN/Tailnet/TailnetStatus.swift */,
+				47AC7E570000000000C927B1 /* rootshell/Features/VPN/Tailnet/TailnetExitNodes.swift */,
+				47AC7E570000000000C928B1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand.swift */,
+				47AC7E570000000000C929B1 /* rootshell/Features/VPN/Tailnet/TailnetQuery.swift */,
+				47AC7E570000000000C92AB1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand+Output.swift */,
 				47AC7E57000000000000FAB1 /* rootshell/Core/Foundation/BoundedJSON.swift */,
 				47AC7E57000000000000FAB2 /* rootshell/Core/Backup/KeybindOverrideMerge.swift */,
 				47AC7E5700000000000000FB /* rootshell/Core/Foundation/Dictionary+FirstWins.swift */,
@@ -2932,6 +2948,11 @@
 				47AC7E5700000000000000A7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift in Sources */,
 				47AC7E5700000000000000A8 /* rootshell/Core/Terminal/TerminalGridReports.swift in Sources */,
 				47AC7E5700000000000000A9 /* rootshell/Core/Foundation/ByteSearch.swift in Sources */,
+				47AC7E570000000000C926A1 /* rootshell/Features/VPN/Tailnet/TailnetStatus.swift in Sources */,
+				47AC7E570000000000C927A1 /* rootshell/Features/VPN/Tailnet/TailnetExitNodes.swift in Sources */,
+				47AC7E570000000000C928A1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand.swift in Sources */,
+				47AC7E570000000000C929A1 /* rootshell/Features/VPN/Tailnet/TailnetQuery.swift in Sources */,
+				47AC7E570000000000C92AA1 /* rootshell/Features/VPN/Tailnet/TailscaleCommand+Output.swift in Sources */,
 				47AC7E57000000000000FAA1 /* rootshell/Core/Foundation/BoundedJSON.swift in Sources */,
 				47AC7E57000000000000FAA3 /* rootshell/Core/Backup/KeybindOverrideMerge.swift in Sources */,
 				47AC7E5700000000000000FA /* rootshell/Core/Foundation/Dictionary+FirstWins.swift in Sources */,
@@ -7887,7 +7908,7 @@
 			repositoryURL = "https://github.com/kitknox/trzsz-ssh-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.39;
+				version = 0.2.40;
 			};
 		};
 		47XZPKG02FF00000AABB0000 /* XCRemoteSwiftPackageReference "xz_ios-rootshell" */ = {

@@ -265,11 +265,11 @@ struct VPNStatusRow: View {
     #if !CHINA_BUILD
     private func tailnetPeerSubtitle(for status: TailnetStatus?) -> String? {
         guard let status, let tailnet = status.tailnet, !tailnet.isEmpty else { return nil }
-        let peers = status.peers ?? []
-        let totalCount = status.peersTotal ?? peers.count
-        guard totalCount > 0 else { return tailnet }
+        let peers = status.devices
+        let total = status.devicesTotal
+        guard total > 0 else { return tailnet }
         // Only show an exact online count when the returned peer list isn't truncated.
-        if let total = status.peersTotal, total > peers.count {
+        if total > peers.count {
             return String(localized: "\(tailnet) · \(total) devices", comment: "Tailscale subtitle when peer list is truncated")
         }
         let onlineCount = peers.filter(\.online).count

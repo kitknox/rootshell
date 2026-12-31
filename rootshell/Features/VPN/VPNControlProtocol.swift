@@ -46,10 +46,13 @@ enum VPNControlCommand: String, Codable, Sendable {
 nonisolated struct VPNControlRequest: Codable, Sendable {
     let command: VPNControlCommand
     let payload: Data?
+    /// `providerMessage`: how long the host waits for the tunnel's answer.
+    let timeoutSeconds: Int?
 
-    init(command: VPNControlCommand, payload: Data? = nil) {
+    init(command: VPNControlCommand, payload: Data? = nil, timeoutSeconds: Int? = nil) {
         self.command = command
         self.payload = payload
+        self.timeoutSeconds = timeoutSeconds
     }
 }
 

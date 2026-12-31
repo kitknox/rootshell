@@ -500,6 +500,15 @@ extension Ghostty {
             }
             #endif
             registerCommandFunction("rex") { argc, argv in rex_main(argc, argv) }
+            #if !CHINA_BUILD
+            if let path = Bundle.main.path(forResource: "tailscaleCommandDictionary", ofType: "plist") {
+                if let error = addCommandList(path) {
+                    logger.error("Failed to load tailscaleCommandDictionary: \(error.localizedDescription)")
+                } else {
+                    registerCommandFunction("tailscale") { argc, argv in tailscale_main(argc, argv) }
+                }
+            }
+            #endif
 
             // Setup joe text editor (debug builds only - GPL licensed, excluded from distribution)
             #if DEBUG

@@ -49,6 +49,8 @@ nonisolated struct VPNResolvedTailnet: Codable, Sendable {
     var exportOnly: Bool? = nil
     /// `TailnetAuthKey`, which the sysext can't read either.
     var authKey: String? = nil
+    /// `TailnetModeSettings.deviceExitNode`, for the same reason.
+    var exitNode: TailnetExitNodeChoice? = nil
 }
 
 /// Runtime VPN tunnel config resolved inside the extension from the shared profile mirror.

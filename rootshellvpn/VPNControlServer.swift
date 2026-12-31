@@ -229,7 +229,7 @@ final class VPNControlServer: @unchecked Sendable {
             guard let message = request.payload else {
                 return VPNControlResponse(success: false, error: "providerMessage requires a payload")
             }
-            guard let reply = await VPNTunnelController.shared.sendProviderMessage(message, timeoutSeconds: 8) else {
+            guard let reply = await VPNTunnelController.shared.sendProviderMessage(message, timeoutSeconds: request.timeoutSeconds ?? 8) else {
                 return VPNControlResponse(success: false, error: "The VPN tunnel did not answer.")
             }
             return VPNControlResponse(success: true, payload: reply)

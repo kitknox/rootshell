@@ -252,8 +252,8 @@ struct VPNTunnelDetailsDisclosure: View {
                 detailRow(String(localized: "Device IP", comment: "VPN Tailscale detail row"), ip, monospaced: true)
                     .hostAddressCopyMenu(name: selfNode.displayName, hostname: selfNode.dnsName, ipAddress: ip)
             }
-            let peers = tailnetStatus?.peers ?? []
-            if let total = tailnetStatus?.peersTotal, total > peers.count {
+            let peers = tailnetStatus?.devices ?? []
+            if let total = tailnetStatus?.devicesTotal, total > peers.count {
                 detailRow(
                     String(localized: "Devices", comment: "VPN Tailscale detail row when peer list is truncated"),
                     "\(total)"

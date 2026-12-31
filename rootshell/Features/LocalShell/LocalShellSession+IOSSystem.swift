@@ -118,6 +118,8 @@ extension LocalShellSession {
              "base64", "md5", "sha1sum", "sha256sum",
              "fold", "nl", "rev", "jq", "column", "expand", "unexpand", "pr":
             return positionalCount == 0
+        case "tailscale":
+            return tokens.dropFirst().first == "nc"
         default:
             return false
         }

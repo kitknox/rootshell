@@ -266,6 +266,10 @@ nonisolated struct VPNRoutingRule: Codable, Sendable, Hashable, Identifiable {
 nonisolated struct VPNTailnetSettings: Codable, Sendable, Hashable {
     var hostname: String = ""
     var acceptRoutes: Bool = true
+    /// Use the tailnet's DNS settings, like split DNS.
+    var acceptDNS: Bool = true
+    /// Refuse connections from other tailnet devices.
+    var shieldsUp: Bool = false
     /// SSH profile whose host carries rule-matched traffic; nil = Tailscale only.
     var sshEgressProfileID: UUID?
     /// Everything outside the tailnet goes through SSH, not just rule matches.
@@ -282,12 +286,17 @@ nonisolated struct VPNTailnetSettings: Codable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hostname = try c.decodeIfPresent(String.self, forKey: .hostname) ?? ""
         acceptRoutes = try c.decodeIfPresent(Bool.self, forKey: .acceptRoutes) ?? true
+        acceptDNS = try c.decodeIfPresent(Bool.self, forKey: .acceptDNS) ?? true
+        shieldsUp = try c.decodeIfPresent(Bool.self, forKey: .shieldsUp) ?? false
         sshEgressProfileID = try c.decodeIfPresent(UUID.self, forKey: .sshEgressProfileID)
         sendAllViaSSH = try c.decodeIfPresent(Bool.self, forKey: .sendAllViaSSH) ?? false
         rules = try c.decodeIfPresent([VPNRoutingRule].self, forKey: .rules) ?? []
         dnsServers = try c.decodeIfPresent([String].self, forKey: .dnsServers) ?? []
         controlURL = try c.decodeIfPresent(String.self, forKey: .controlURL) ?? ""
     }
+
+    /// The SSH host takes everything off the tailnet, unless an exit node does.
+    var sendsAllViaSSH: Bool { sshEgressProfileID != nil && sendAllViaSSH }
 
     /// `controlURL` as the engine takes it: "" for Tailscale's server, nil when
     /// it isn't an https URL. Plain http would let an on-path attacker swap the
@@ -303,6 +312,12 @@ nonisolated struct VPNTailnetSettings: Codable, Sendable, Hashable {
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
         return parts.string
     }
+
+    /// Tells one server from another; the engine signs in anew when it changes.
+    var serverID: String {
+        let url = normalizedControlURL ?? controlURL
+        return ["https://login.tailscale.com", "https://controlplane.tailscale.com"].contains(url) ? "" : url
+    }
 }
 
 /// How Tailscale connects: as the device VPN, or inside rootshell only.
@@ -311,8 +326,20 @@ nonisolated enum TailnetMode: String, Codable, Sendable, Hashable {
     case rootshellOnly
 }
 
-/// The Tailscale mode and the in-app engine's settings. Kept apart from
-/// `VPNTailnetSettings` so edits here never mark the VPN as needing a restart.
+/// The device that carries everything off the tailnet, if one is chosen.
+nonisolated struct TailnetExitNodeChoice: Codable, Sendable, Hashable {
+    /// Stable node ID; nil for none.
+    var id: String?
+    /// Shown while the engine isn't running to look it up.
+    var name: String?
+    var allowLAN = false
+
+    var isOn: Bool { id != nil }
+    var displayName: String? { id == nil ? nil : name ?? id }
+}
+
+/// The Tailscale mode and the settings that apply to a running engine. Kept apart
+/// from `VPNTailnetSettings` so edits here never mark the VPN as needing a restart.
 nonisolated struct TailnetModeSettings: Codable, Sendable, Hashable {
     var mode: TailnetMode = TailnetPlatform.supportsWholeDevice ? .wholeDevice : .rootshellOnly
     /// The user turned rootshell Only on (Connect) and hasn't turned it off.
@@ -320,10 +347,35 @@ nonisolated struct TailnetModeSettings: Codable, Sendable, Hashable {
     var connectOnDemand = true
     var useInLocalShell = true
     var exitNodeID: String?
+    var exitNodeName: String?
     var exitNodeAllowLAN = false
+    /// Whole Device's own choice: one made for rootshell's connections must
+    /// never start carrying the whole device's traffic.
+    var deviceExitNode = TailnetExitNodeChoice()
+    /// The server (`serverID`) whose tailnet has these exit nodes; nil if saved
+    /// before this was recorded.
+    private var exitNodeServer: String?
 
     /// The mode in force: platforms without the VPN always run in-app.
     var effectiveMode: TailnetMode { TailnetPlatform.supportsWholeDevice ? mode : .rootshellOnly }
+
+    func exitNode(for mode: TailnetMode) -> TailnetExitNodeChoice {
+        switch mode {
+        case .wholeDevice: deviceExitNode
+        case .rootshellOnly: TailnetExitNodeChoice(id: exitNodeID, name: exitNodeName, allowLAN: exitNodeAllowLAN)
+        }
+    }
+
+    mutating func setExitNode(_ choice: TailnetExitNodeChoice, for mode: TailnetMode) {
+        switch mode {
+        case .wholeDevice:
+            deviceExitNode = choice
+        case .rootshellOnly:
+            exitNodeID = choice.id
+            exitNodeName = choice.name
+            exitNodeAllowLAN = choice.allowLAN
+        }
+    }
 
     init() {}
 
@@ -335,7 +387,10 @@ nonisolated struct TailnetModeSettings: Codable, Sendable, Hashable {
         connectOnDemand = try c.decodeIfPresent(Bool.self, forKey: .connectOnDemand) ?? true
         useInLocalShell = try c.decodeIfPresent(Bool.self, forKey: .useInLocalShell) ?? true
         exitNodeID = try c.decodeIfPresent(String.self, forKey: .exitNodeID)
+        exitNodeName = try c.decodeIfPresent(String.self, forKey: .exitNodeName)
         exitNodeAllowLAN = try c.decodeIfPresent(Bool.self, forKey: .exitNodeAllowLAN) ?? false
+        deviceExitNode = try c.decodeIfPresent(TailnetExitNodeChoice.self, forKey: .deviceExitNode) ?? TailnetExitNodeChoice()
+        exitNodeServer = try c.decodeIfPresent(String.self, forKey: .exitNodeServer)
     }
 
     static let fileName = "vpn_tailnet_mode.json"
@@ -345,7 +400,18 @@ nonisolated struct TailnetModeSettings: Codable, Sendable, Hashable {
             .appendingPathComponent(fileName)
     }
 
+    /// Without exit nodes from another server: they don't exist on this one,
+    /// and a missing exit node stops all traffic.
     static func load() -> TailnetModeSettings {
+        var settings = saved()
+        if let server = settings.exitNodeServer, server != VPNTailnetProfile.settings().serverID {
+            settings.setExitNode(TailnetExitNodeChoice(), for: .wholeDevice)
+            settings.setExitNode(TailnetExitNodeChoice(), for: .rootshellOnly)
+        }
+        return settings
+    }
+
+    private static func saved() -> TailnetModeSettings {
         guard let fileURL, let data = try? Data(contentsOf: fileURL),
               let settings = try? JSONDecoder().decode(TailnetModeSettings.self, from: data) else {
             return TailnetModeSettings()
@@ -355,7 +421,14 @@ nonisolated struct TailnetModeSettings: Codable, Sendable, Hashable {
 
     static func store(_ settings: TailnetModeSettings) {
         guard let fileURL else { return }
+        var settings = settings
+        settings.exitNodeServer = VPNTailnetProfile.settings().serverID
         try? JSONEncoder().encode(settings).write(to: fileURL, options: .atomic)
+    }
+
+    /// Call before the server changes: ties exit nodes saved without one to it.
+    static func recordExitNodeServer() {
+        if saved().exitNodeServer == nil { store(load()) }
     }
 }
 
@@ -482,6 +555,7 @@ nonisolated enum VPNTailnetProfile {
 
     static func store(_ settings: VPNTailnetSettings) {
         guard let fileURL else { return }
+        if settings.serverID != self.settings().serverID { TailnetModeSettings.recordExitNodeServer() }
         try? JSONEncoder().encode(settings).write(to: fileURL, options: .atomic)
     }
 
@@ -535,6 +609,9 @@ nonisolated enum VPNTailnetProfile {
     /// What Tailscale routes, naming the SSH egress profile if one is set.
     static func summary() -> String {
         let settings = settings()
+        if let exitNode = TailnetModeSettings.load().deviceExitNode.displayName {
+            return String(localized: "Tailnet, everything else via \(exitNode)", comment: "VPN quick connect: Tailscale with full SSH egress")
+        }
         guard let egress = egressSnapshot(settings) else {
             return String(localized: "Tailnet only", comment: "VPN quick connect: Tailscale without SSH egress")
         }
