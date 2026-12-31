@@ -64,6 +64,16 @@ struct Scenario: Sendable {
     /// Write tick 0's output every tick, so the writer costs almost nothing
     /// and the terminal is what limits the rate.
     var repeatsFirstTick = false
+    /// Drive the viewport through history at 120 Hz from the main thread, as
+    /// a coasting scroll view does.
+    var scrolls = false
+    /// Time the queries a fling makes when a program has the mouse, instead of
+    /// moving the viewport.
+    var captured = false
+    /// Scroll in flicks of this many seconds with equal rests between them.
+    var flickSeconds = 0.0
+    /// Wait this long after setup, for the terminal to compress its history.
+    var restSeconds = 0.0
 
     static let esc = "\u{1b}"
     static let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -130,7 +140,60 @@ struct Scenario: Sendable {
         ]
     }
 
+    /// History for the scroll scenarios: agent output, build logs and diffs.
+    static func history(rows: Int, cols: Int) -> String {
+        var out = "\(esc)[0m\(esc)[2J\(at(rows))\(esc)[?25l"
+        for n in 0..<6000 {
+            let line: String
+            switch n % 8 {
+            case 0: line = "\(esc)[1;38;5;141m●\(esc)[0m Read(src/renderer/generic.zig) \(n)"
+            case 1: line = "  \(esc)[38;5;244m⎿  Read \(n) lines\(esc)[0m"
+            case 2, 3: line = "\(esc)[48;5;22m + \(esc)[38;5;81mlet\(esc)[39m value\(n) = \(esc)[38;5;221m\"text \(n)\"\(esc)[39m; return value != nil\(esc)[0m"
+            case 4: line = "\(esc)[48;5;52m - \(esc)[38;5;81mvar\(esc)[39m value\(n) = compute(\(n), using: .default)\(esc)[0m"
+            case 5: line = ""
+            default: line = String("[\(n)] CompileSwift normal arm64 rootshell/UI/Terminal/TerminalView.swift (in target rootshell)".prefix(max(8, cols - 1)))
+            }
+            out += "\r\n" + line
+        }
+        return out
+    }
+
     static let all: [Scenario] = [
+        // Scrolling through history with nothing arriving.
+        Scenario(name: "scroll", interval: 0,
+                 setup: { history(rows: $0, cols: $1) },
+                 tick: { _, _, _ in [] }, scrolls: true),
+        // Flicks through history that has been compressed, with rests long
+        // enough for compression to start again between them.
+        Scenario(name: "scroll-flicks", interval: 0,
+                 setup: { history(rows: $0, cols: $1) },
+                 tick: { _, _, _ in [] }, scrolls: true, flickSeconds: 0.4, restSeconds: 4),
+        // Scrolling while an agent repaints its status block in small writes.
+        Scenario(name: "scroll-agent", interval: 0.016,
+                 setup: { history(rows: $0, cols: $1) },
+                 tick: { n, rows, cols in bottomBlock(n, hz: 60, rows: rows, cols: cols) },
+                 chunkGapMicros: 2000, scrolls: true),
+        // Scrolling while a build log pours in.
+        Scenario(name: "scroll-flood", interval: 0.002,
+                 setup: { history(rows: $0, cols: $1) },
+                 tick: { n, _, cols in
+                     [(0..<6).map { "\r\n[\(n * 6 + $0)] " + String("CompileSwift normal arm64 rootshell/UI/Terminal/TerminalView.swift".prefix(max(8, cols - 12))) }.joined()]
+                 }, scrolls: true),
+        // Scrolling while output arrives as fast as the terminal takes it.
+        Scenario(name: "scroll-throughput", interval: 0.000_001,
+                 setup: { history(rows: $0, cols: $1) },
+                 tick: { n, _, cols in
+                     [(0..<64).map { "\r\n[\(n * 64 + $0)] " + String("CompileSwift normal arm64 rootshell/UI/Terminal/TerminalView.swift".prefix(max(8, cols - 12))) }.joined()]
+                 },
+                 repeatsFirstTick: true, scrolls: true),
+        // A fling in a full-screen program that has the mouse, under the same
+        // unpaced output.
+        Scenario(name: "scroll-captured", interval: 0.000_001,
+                 setup: { rows, cols in "\(esc)[?1049h\(esc)[?1002h\(esc)[?1006h" + agentScreen(rows: rows, cols: cols, cursorVisible: false) },
+                 tick: { n, _, cols in
+                     [(0..<64).map { "\r\n[\(n * 64 + $0)] " + String("CompileSwift normal arm64 rootshell/UI/Terminal/TerminalView.swift".prefix(max(8, cols - 12))) }.joined()]
+                 },
+                 repeatsFirstTick: true, scrolls: true, captured: true),
         // Nothing arrives. Cursor visible and blinking.
         Scenario(name: "idle", interval: 0,
                  setup: { agentScreen(rows: $0, cols: $1, cursorVisible: true) },
@@ -457,6 +520,90 @@ final class BenchSurfaceView: UIView {
     }
 }
 
+/// Moves the viewport every 8.33 ms on the main thread and records what each
+/// step cost it, and whether a new frame reached the layer since the last step.
+@MainActor
+final class ScrollDriver {
+    private let panes: [BenchSurfaceView]
+    private let cellHeight: Double
+    private let flickSteps: Int
+    private let captured: Bool
+    private var tick = 0
+    private var wasResting = false
+    private var timer: DispatchSourceTimer?
+    private var lastContents: [ObjectIdentifier?]
+    private var position = 0.0
+    private var direction = 1.0
+    private(set) var stepMicros: [Double] = []
+    private(set) var stale = 0
+
+    init(panes: [BenchSurfaceView], scenario: Scenario) {
+        self.panes = panes
+        flickSteps = Int(scenario.flickSeconds * 120)
+        captured = scenario.captured
+        lastContents = panes.map { _ in nil }
+        cellHeight = panes.first?.surface.map { Double(ghostty_surface_size($0).cell_height_px) } ?? 30
+    }
+
+    func start() {
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        timer.schedule(deadline: .now(), repeating: .nanoseconds(8_333_333), leeway: .nanoseconds(0))
+        timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.step() } }
+        timer.resume()
+        self.timer = timer
+    }
+
+    func stop() { timer?.cancel(); timer = nil }
+
+    private func readTopRows(_ surface: ghostty_surface_t) {
+        var selection = ghostty_selection_s()
+        selection.top_left = ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: 0)
+        selection.bottom_right = ghostty_point_s(
+            tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT,
+            x: UInt32(ghostty_surface_size(surface).columns) - 1, y: 3)
+        selection.rectangle = false
+        var text = ghostty_text_s()
+        if ghostty_surface_read_text(surface, selection, &text) { ghostty_surface_free_text(surface, &text) }
+    }
+
+    /// Drops the warm-up, so the numbers cover the measured window only.
+    func resetMeasurements() {
+        stepMicros.removeAll(keepingCapacity: true)
+        stale = 0
+    }
+
+    private func step() {
+        tick += 1
+        if flickSteps > 0, (tick / flickSteps) % 2 == 1 { wasResting = true; return }
+        // About 3000 pt/s on a 2x display, bouncing inside the history.
+        position += direction * 50
+        let limit = 5000 * cellHeight
+        if position > limit { direction = -1 }
+        if position < cellHeight * 100 { direction = 1 }
+        let row = Int(position / cellHeight)
+        let offset = position - Double(row) * cellHeight
+        for (i, pane) in panes.enumerated() {
+            let contents = pane.layer.sublayers?.first?.contents.map { ObjectIdentifier($0 as AnyObject) }
+            if !captured, !wasResting, contents == lastContents[i] { stale += 1 }
+            lastContents[i] = contents
+            guard let surface = pane.surface else { continue }
+            let start = DispatchTime.now().uptimeNanoseconds
+            if captured {
+                // What TerminalView.sendNativeScrollEvent asks synchronously.
+                _ = ghostty_surface_mouse_captured(surface)
+                ghostty_surface_mouse_pos(surface, 100, 100 + Double(tick % 2) * 4, GHOSTTY_MODS_NONE)
+                _ = ghostty_surface_is_alternate_active(surface)
+                // The multiplexer scroll indicator reads the top rows at 30 Hz.
+                if tick % 4 == 0 { readTopRows(surface) }
+            } else {
+                ghostty_surface_scroll_to_row_smooth(surface, UInt(row), offset)
+            }
+            stepMicros.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1000)
+        }
+        wasResting = false
+    }
+}
+
 final class StopFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
@@ -555,12 +702,16 @@ final class BenchViewController: UIViewController {
             // alternate screen or images from the one before it.
             pane.write("\u{1b}c" + scenario.setup(rows, cols))
         }
-        await sleep(1.2)
+        await sleep(1.2 + scenario.restSeconds)
+        let scroller = scenario.scrolls ? ScrollDriver(panes: panes, scenario: scenario) : nil
+        scroller?.start()
+        if scroller != nil { await sleep(0.3) }
 
         let stop = StopFlag()
         let fds = panes.map(\.slaveFd)
         let grids = panes.map(\.grid)
 
+        scroller?.resetMeasurements()
         let statsBefore = sumStats()
         let processBefore = ProcessSample.now()
         let started = DispatchTime.now()
@@ -591,6 +742,7 @@ final class BenchViewController: UIViewController {
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1e9
         let statsAfter = sumStats()
         let processAfter = ProcessSample.now()
+        scroller?.stop()
         stop.set()
         let written = await writer?.value ?? (ticks: 0, bytes: 0)
         let ticksWritten = written.ticks
@@ -628,6 +780,17 @@ final class BenchViewController: UIViewController {
         result["verify_mismatches"] = statsSettled["verify_mismatches", default: 0] &- statsBefore["verify_mismatches", default: 0]
         result["tail_link_ticks"] = statsSettled["link_ticks", default: 0] &- statsAfter["link_ticks", default: 0]
         result["tail_frames"] = statsSettled["frames", default: 0] &- statsAfter["frames", default: 0]
+        if let scroller, !scroller.stepMicros.isEmpty {
+            let sorted = scroller.stepMicros.sorted()
+            func percentile(_ p: Double) -> Double { (sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))] * 10).rounded() / 10 }
+            result["scroll_steps"] = sorted.count
+            // Captured steps do not move the viewport, so none owes a frame.
+            if !scenario.captured { result["scroll_stale_steps"] = scroller.stale }
+            result["scroll_us_p50"] = percentile(0.5)
+            result["scroll_us_p99"] = percentile(0.99)
+            result["scroll_us_max"] = percentile(1)
+            result["scroll_over_2ms"] = sorted.filter { $0 > 2000 }.count
+        }
         if let x = statsSettled["verify_bad_x"], let y = statsSettled["verify_bad_y"], let rows = statsSettled["verify_bad_rows"] {
             result["verify_bad"] = "x=\(x) y=\(y) rows=\(rows)"
         }
