@@ -730,7 +730,7 @@ extension MainView {
             self.showQuickSettingsOverlay = false
             self.showOpenInFolderOverlay = false
             guard !self.isSheetPresentedBesidesFloatingTabSidebar else { return }
-            self.ipLookupModel = IPLookupModel(clipboardText: UIPasteboard.general.getOpinionatedStringContents())
+            self.ipLookupModel = IPLookupModel(clipboardText: try? UIPasteboard.general.getOpinionatedStringContents())
             self.showIPLookup = true
         }
 

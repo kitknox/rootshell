@@ -1102,13 +1102,27 @@ extension Ghostty.TerminalView {
     }
 
     override func paste(_ sender: Any?) {
-        guard let target = settledEditTarget() else { return }
-        if target !== self { target.paste(sender); return }
+        guard let target = settledEditTarget() else {
+            pasteIsLate = true
+            return
+        }
+        if target !== self {
+            target.paste(sender)
+            pasteIsLate = target.pasteIsLate
+            return
+        }
+        pasteIsLate = false
         if consumeEditShortcut(sender) { return }
         // Keep the standard responder-chain paste synchronous. iOS recognizes
         // this direct read as part of the user-invoked paste action; asking the
         // pasteboard for item providers here can lose that association.
-        let pasteboard = UIPasteboard.general
+        pasteContents(of: .general)
+    }
+
+    func pasteContents(of pasteboard: UIPasteboard) {
+        func insert(_ text: String) {
+            if !insertPastedText(text) { pasteIsLate = true }
+        }
 
         // SSH paste must inspect providers before choosing a textual URL. A
         // copied PDF commonly advertises both public.pdf and public.file-url;
@@ -1127,30 +1141,32 @@ extension Ghostty.TerminalView {
         #if targetEnvironment(macCatalyst)
         // Catalyst's `.string` bridge may synthesize HTML/RTF bytes for rich-
         // only content. Keep the strict UTI reader used before this refactor.
-        if let text = pasteboard.getOpinionatedStringContents(), !text.isEmpty {
-            _ = insertPastedText(text)
+        do {
+            if let text = try pasteboard.getOpinionatedStringContents(), !text.isEmpty {
+                insert(text)
+                return
+            }
+        } catch {
+            rejectShellInsertion()
             return
         }
-        let itemProviders = pasteboard.itemProviders
-        if !itemProviders.isEmpty {
-            paste(itemProviders: itemProviders)
-        }
-        return
+        paste(itemProviders: pasteboard.itemProviders)
         #else
         // Choose the representation with detection-only properties, then do
         // exactly one content read while the Command-V intent is active. The
         // old opinionated reader queried URLs and then raw items, which could
         // turn the latter access into a separately authorized pasteboard read.
         if pasteboard.hasURLs, let urls = pasteboard.urls, !urls.isEmpty {
-            let text = urls.map { url in
-                url.isFileURL ? Ghostty.Shell.escape(url.path) : url.absoluteString
-            }.joined(separator: " ")
-            _ = insertPastedText(text)
+            do {
+                insert(try Ghostty.Shell.pasteText(for: urls))
+            } catch {
+                rejectShellInsertion()
+            }
             return
         }
 
         if pasteboard.hasStrings, let text = pasteboard.string, !text.isEmpty {
-            _ = insertPastedText(text)
+            insert(text)
             return
         }
 
@@ -1181,10 +1197,12 @@ extension Ghostty.TerminalView {
     }
 
     override func paste(itemProviders: [NSItemProvider]) {
+        // Providers either load asynchronously or cannot be pasted at all.
+        // Neither outcome lets a custom key safely send the next step.
+        pasteIsLate = true
         guard let target = settledEditTarget() else { return }
         if target !== self { target.paste(itemProviders: itemProviders); return }
-        guard canPaste(itemProviders) else { return }
-        pasteIsLate = true
+        guard !itemProviders.isEmpty, canPaste(itemProviders) else { return }
 
         let typeSummary = itemProviders
             .map { $0.registeredTypeIdentifiers.joined(separator: "|") }
@@ -1295,6 +1313,31 @@ extension Ghostty.TerminalView {
         }
     }
 
+    func rejectShellInsertion() {
+        // Cmd-V may be followed by Return in a custom key. Stop that sequence
+        // synchronously, even when there is no presenter for the alert.
+        pasteIsLate = true
+        guard let presenter = window?.rootViewController?.topmostPresented,
+              !(presenter is UIAlertController) else { return }
+        let alert = UIAlertController(
+            title: String(localized: "Can’t Insert Text"),
+            message: Ghostty.Shell.InsertionError().errorDescription,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        presenter.present(alert, animated: true)
+    }
+
+    /// Build all arguments before inserting any, including for multi-file drops.
+    func escapedShellPaths(_ paths: [String], format: PasteInsertFormat = .pathOnly) -> String? {
+        do {
+            return try paths.map { format.format(try Ghostty.Shell.escape($0)) }.joined(separator: " ")
+        } catch {
+            rejectShellInsertion()
+            return nil
+        }
+    }
+
     private func showUnsupportedRemoteAttachmentAlert() {
         Ghostty.logger.warning(
             "Ignoring attachment for unsupported remote session: \(self.connectionConfig.lifecycleDebugKind)"
@@ -1345,9 +1388,7 @@ extension Ghostty.TerminalView {
 
             DispatchQueue.main.async { [weak self] in
                 guard let self, !urls.isEmpty else { return }
-                let text = urls
-                    .map { Ghostty.Shell.escape($0.path) }
-                    .joined(separator: " ")
+                guard let text = self.escapedShellPaths(urls.map(\.path)) else { return }
                 _ = self.insertPastedText(text, recordHistory: false)
             }
         }
@@ -1386,25 +1427,21 @@ extension Ghostty.TerminalView {
     ) {
         let group = DispatchGroup()
         let lock = NSLock()
-        var values = Array<String?>(repeating: nil, count: providers.count)
+        var values = Array<URL?>(repeating: nil, count: providers.count)
 
         for (index, provider) in providers.enumerated() {
             group.enter()
             _ = provider.loadObject(ofClass: URL.self) { url, error in
                 defer { group.leave() }
                 guard error == nil, let url else { return }
-                let value = url.isFileURL
-                    ? Ghostty.Shell.escape(url.path)
-                    : url.absoluteString
                 lock.lock()
-                values[index] = value
+                values[index] = url
                 lock.unlock()
             }
         }
 
-        group.notify(queue: .main) {
-            let text = values.compactMap { $0 }.joined(separator: " ")
-            completion(text.isEmpty ? nil : text)
+        group.notify(queue: .main) { [weak self] in
+            self?.finishPastedURLs(values.compactMap { $0 }, completion: completion)
         }
     }
 
@@ -1415,7 +1452,7 @@ extension Ghostty.TerminalView {
     ) {
         let group = DispatchGroup()
         let lock = NSLock()
-        var values = Array<String?>(repeating: nil, count: providers.count)
+        var values = Array<URL?>(repeating: nil, count: providers.count)
 
         for (index, provider) in providers.enumerated() {
             group.enter()
@@ -1423,16 +1460,26 @@ extension Ghostty.TerminalView {
                 defer { group.leave() }
                 guard let url else { return }
                 lock.lock()
-                // Drops treat every URL as a shell argument. Escape before
-                // joining so multiple URLs remain separate arguments.
-                values[index] = escapingURLs ? Ghostty.Shell.escape(url.absoluteString) : url.absoluteString
+                values[index] = url
                 lock.unlock()
             }
         }
 
-        group.notify(queue: .main) {
-            let text = values.compactMap { $0 }.joined(separator: " ")
+        group.notify(queue: .main) { [weak self] in
+            self?.finishPastedURLs(values.compactMap { $0 }, escapingURLs: escapingURLs, completion: completion)
+        }
+    }
+
+    private func finishPastedURLs(
+        _ urls: [URL], escapingURLs: Bool = false, completion: (String?) -> Void
+    ) {
+        do {
+            let text = try Ghostty.Shell.pasteText(for: urls, escapingURLs: escapingURLs)
             completion(text.isEmpty ? nil : text)
+        } catch {
+            // A nil completion would retry the rejected selection as raw text
+            // or materialize its attachments. Stop this paste here instead.
+            rejectShellInsertion()
         }
     }
 
@@ -2235,10 +2282,7 @@ extension Ghostty.TerminalView {
 
     /// Insert uploaded file paths into the terminal using bracketed paste
     func handleUploadCompletion(paths: [String], format: PasteInsertFormat) {
-        let text = paths
-            .map { format.format(Ghostty.Shell.escape($0)) }
-            .joined(separator: " ")
-
+        guard let text = escapedShellPaths(paths, format: format) else { return }
         _ = insertPastedText(text, recordHistory: false)
     }
 

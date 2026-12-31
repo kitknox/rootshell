@@ -319,7 +319,7 @@ nonisolated enum ClipboardTransformCatalog {
             id: "shell.escape",
             name: String(localized: "Shell Escape", comment: "Clipboard transform"),
             category: .shell, icon: "terminal"
-        ) { text, _ in Ghostty.Shell.escape(text) },
+        ) { text, _ in try Ghostty.Shell.escape(text) },
         ClipboardTransform(
             id: "shell.stripAnsi",
             name: String(localized: "Strip ANSI Codes", comment: "Clipboard transform"),

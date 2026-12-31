@@ -18,8 +18,8 @@ protocol KeyboardButtonDelegate: AnyObject {
     /// Encode a modified combo like the hardware key, honoring the terminal's
     /// keyboard protocol. False means the caller sends `terminalData()` instead.
     func sendKeyCombo(_ combo: SequenceStep.KeyCombo) -> Bool
-    /// The combo just sent pasted something still loading or queued. Later steps
-    /// would arrive first, so the sequence ends there.
+    /// The last combo's paste is pending or was rejected. Later steps such
+    /// as Return must not run without the intended text.
     var pasteIsLate: Bool { get }
     /// Sends text as one paste. False when it could not go out, which ends the sequence.
     func sendPaste(_ text: String) -> Bool

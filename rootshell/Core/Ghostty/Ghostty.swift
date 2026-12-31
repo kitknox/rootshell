@@ -203,25 +203,30 @@ extension UUID {
 }
 */
 
-/// Shell escaping utilities (matches macOS Ghostty.Shell)
 extension Ghostty {
-    // nonisolated: pure string helpers, also called from off-main clipboard transforms.
-    nonisolated struct Shell {
-        /// Characters that need escaping in shell commands
-        static let escapeCharacters = "\\ ()[]{}<>\"'`!#$&;|*?\t"
-
-        /// Escape shell-sensitive characters in a string.
-        /// Used when dropping files/URLs into the terminal to ensure paths with
-        /// spaces and special characters work correctly.
-        static func escape(_ str: String) -> String {
-            var result = str
-            for char in escapeCharacters {
-                result = result.replacingOccurrences(
-                    of: String(char),
-                    with: "\\\(char)"
-                )
+    // Also used by off-main clipboard transforms.
+    nonisolated enum Shell {
+        struct InsertionError: LocalizedError {
+            var errorDescription: String? {
+                String(localized: "The shell can’t insert text containing control characters or reserved shell characters. Remove those characters and try again.")
             }
-            return result
+        }
+
+        /// The line editor processes controls before shell quoting takes effect.
+        /// Never substitute a glob: it can select siblings or become a different
+        /// literal filename in a redirection. Use the same rules as completion.
+        static func escape(_ text: String) throws -> String {
+            guard CompletionQuoting.isInsertable(text) else { throw InsertionError() }
+            return CompletionQuoting.escapeUnquoted(text)
+        }
+
+        /// Validate the entire selection before returning any text. A paste
+        /// preserves web links verbatim, while a drop escapes them as arguments.
+        static func pasteText(for urls: [URL], escapingURLs: Bool = false) throws -> String {
+            try urls.map { url in
+                if url.isFileURL { return try escape(url.path) }
+                return escapingURLs ? try escape(url.absoluteString) : url.absoluteString
+            }.joined(separator: " ")
         }
     }
 }

@@ -222,9 +222,8 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
                     defer { group.leave() }
                     guard error == nil, let url = url else { return }
 
-                    let escapedPath = Ghostty.Shell.escape(url.path)
                     lock.lock()
-                    paths.append(escapedPath)
+                    paths.append(url.path)
                     lock.unlock()
                 }
             } else {
@@ -246,9 +245,8 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
                     }
 
                     if let url = url {
-                        let escapedPath = Ghostty.Shell.escape(url.path)
                         lock.lock()
-                        paths.append(escapedPath)
+                        paths.append(url.path)
                         lock.unlock()
                     }
                 }
@@ -261,8 +259,8 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
                 fallback?()
                 return
             }
-            let content = paths.joined(separator: " ")
-            self?.insertDroppedContent(content)
+            guard let self, let content = self.escapedShellPaths(paths) else { return }
+            self.insertDroppedContent(content)
         }
     }
 
@@ -295,9 +293,8 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
                 }
 
                 if let url = url {
-                    let escapedPath = Ghostty.Shell.escape(url.path)
                     lock.lock()
-                    paths.append(escapedPath)
+                    paths.append(url.path)
                     lock.unlock()
                 }
             }
@@ -309,8 +306,8 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
                 fallback?()
                 return
             }
-            let content = paths.joined(separator: " ")
-            self?.insertDroppedContent(content)
+            guard let self, let content = self.escapedShellPaths(paths) else { return }
+            self.insertDroppedContent(content)
         }
     }
     #endif
@@ -338,9 +335,9 @@ extension Ghostty.TerminalView: UIDropInteractionDelegate {
             }
 
             if let urlString = urlString {
-                let escaped = Ghostty.Shell.escape(urlString)
                 DispatchQueue.main.async {
-                    self?.insertDroppedContent(escaped)
+                    guard let self, let escaped = self.escapedShellPaths([urlString]) else { return }
+                    self.insertDroppedContent(escaped)
                 }
             }
         }
