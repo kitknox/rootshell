@@ -209,8 +209,8 @@ struct ConnectionStatusCard: View {
 
             if let connectedSince {
                 // Formatted by hand: the system timer style lays its digits out unevenly.
-                TimelineView(.periodic(from: connectedSince, by: 1)) { context in
-                    let elapsed = max(0, Int(context.date.timeIntervalSince(connectedSince)))
+                ElapsedTimeline(interval: 1) { date in
+                    let elapsed = max(0, Int(date.timeIntervalSince(connectedSince)))
                     Text(Self.clockString(elapsed))
                         .font(.system(size: compact ? 26 : 44, weight: .light, design: .rounded))
                         .monospacedDigit()

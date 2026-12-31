@@ -230,6 +230,32 @@ struct AttentionStatusDotView: View {
     }
 }
 
+// MARK: - Elapsed Timeline
+
+/// Redraws `content` every `interval`. A tick lays out the whole window's
+/// SwiftUI tree, which costs a scroll frame, so all of them tick together and
+/// none do while a terminal scrolls.
+struct ElapsedTimeline<Content: View>: View {
+    let interval: TimeInterval
+    @ViewBuilder let content: (Date) -> Content
+
+    @State private var date = Date.now
+
+    var body: some View {
+        content(date).task(id: interval) {
+            date = .now
+            while !Task.isCancelled {
+                let now = Date.now.timeIntervalSinceReferenceDate
+                let next = ((now / interval).rounded(.down) + 1) * interval
+                try? await Task.sleep(for: .seconds(next - now), tolerance: .zero)
+                guard !Task.isCancelled else { return }
+                // The exact tick, so a late wake never skips or repeats a second.
+                if !TerminalScrollActivity.isActive { date = Date(timeIntervalSinceReferenceDate: next) }
+            }
+        }
+    }
+}
+
 // MARK: - Status Label (card line 1, right side)
 
 /// The t3code-style status treatment: a colored word for act-now /
@@ -272,8 +298,8 @@ struct AgentStatusLabel: View {
                 Text("Running")
                     .fontWeight(.medium)
                 if let since = row.workingSince {
-                    TimelineView(.periodic(from: .now, by: elapsedRefreshInterval)) { context in
-                        Text(verbatim: Self.elapsedLabel(from: since, to: context.date))
+                    ElapsedTimeline(interval: elapsedRefreshInterval) { date in
+                        Text(verbatim: Self.elapsedLabel(from: since, to: date))
                             .monospacedDigit()
                     }
                 }
@@ -316,8 +342,8 @@ struct AgentStatusLabel: View {
                 // Same format as the agents' own TUIs ("2m 49s"), so
                 // the card visibly agrees with the terminal. Adapt to
                 // the same power tier as terminal rendering.
-                TimelineView(.periodic(from: .now, by: elapsedRefreshInterval)) { context in
-                    Text(verbatim: Self.elapsedLabel(from: since, to: context.date))
+                ElapsedTimeline(interval: elapsedRefreshInterval) { date in
+                    Text(verbatim: Self.elapsedLabel(from: since, to: date))
                         .monospacedDigit()
                 }
             }
@@ -330,8 +356,8 @@ struct AgentStatusLabel: View {
                 Text("· \(progress)")
             }
             if let since = row.workingSince {
-                TimelineView(.periodic(from: .now, by: elapsedRefreshInterval)) { context in
-                    Text(verbatim: Self.elapsedLabel(from: since, to: context.date))
+                ElapsedTimeline(interval: elapsedRefreshInterval) { date in
+                    Text(verbatim: Self.elapsedLabel(from: since, to: date))
                         .monospacedDigit()
                 }
             }
