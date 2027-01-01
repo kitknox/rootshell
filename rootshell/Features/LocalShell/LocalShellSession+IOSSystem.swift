@@ -456,7 +456,7 @@ extension LocalShellSession {
         // it emits cursor controls. These pipes have no terminal driver.
         let gitPager = command.hasSuffix(" | git-pager") || command.hasPrefix("git-pager ")
         let stdoutSource = makePipeReadSource(fd: stdoutReadFd, name: "stdout", group: monitorGroup,
-                                              batcher: batcher, normalizeScreenLines: gitPager)
+                                              batcher: batcher, gitPager: gitPager)
         let stderrSource = makePipeReadSource(fd: stderrReadFd, name: "stderr", group: monitorGroup, batcher: batcher)
 
         // IMPORTANT: Switch session context BEFORE setting streams
@@ -629,7 +629,7 @@ extension LocalShellSession {
         name: String,
         group: DispatchGroup,
         batcher: OutputBatcher,
-        normalizeScreenLines: Bool = false,
+        gitPager: Bool = false,
         rawOutput: (@Sendable (Data) -> Void)? = nil
     ) -> DispatchSourceRead {
         group.enter()
@@ -639,6 +639,7 @@ extension LocalShellSession {
         // Mutable state captured by the event handler closure (single-threaded on readQueue)
         var previousEndedWithCR = false
         var screenControlDetector = ScreenControlDetector()
+        var pager = gitPager ? GitPagerOutput() : nil
         // Set by event handler on EOF/error so it stops processing before cancel handler runs
         var finished = false
 
@@ -653,7 +654,9 @@ extension LocalShellSession {
                 let bytesRead = read(fd, buffer, bufferSize)
 
                 if bytesRead > 0 {
-                    let chunk = Data(bytes: buffer, count: bytesRead)
+                    let data = Data(bytes: buffer, count: bytesRead)
+                    let chunk = pager?.consume(data) ?? data
+                    guard !chunk.isEmpty else { continue }
                     if let rawOutput {
                         rawOutput(chunk)
                         continue
@@ -700,7 +703,7 @@ extension LocalShellSession {
                         }
                     }
 
-                    let outputData = normalizeOutput || normalizeScreenLines
+                    let outputData = normalizeOutput || gitPager
                     ? self.normalizePipeOutput(chunk, previousEndedWithCR: &previousEndedWithCR)
                     : chunk
 
@@ -742,20 +745,25 @@ extension LocalShellSession {
             while true {
                 let n = read(fd, drainBuf, 4096)
                 if n > 0 {
-                    let chunk = Data(bytes: drainBuf, count: n)
+                    let data = Data(bytes: drainBuf, count: n)
+                    let chunk = pager?.consume(data) ?? data
+                    guard !chunk.isEmpty else { continue }
                     if let rawOutput {
                         rawOutput(chunk)
                         continue
                     }
                     guard let self else { continue }
                     let normalizeOutput = self.outputNormalizationLock.withLock { self.shouldNormalizeOutput }
-                    let outputData = normalizeOutput || normalizeScreenLines
+                    let outputData = normalizeOutput || gitPager
                         ? self.normalizePipeOutput(chunk, previousEndedWithCR: &previousEndedWithCR)
                         : chunk
                     batcher.enqueue(outputData)
                 } else {
                     break  // EOF, EAGAIN, or error — nothing left
                 }
+            }
+            if let tail = pager?.consume(Data(), final: true), !tail.isEmpty, let self {
+                batcher.enqueue(self.normalizePipeOutput(tail, previousEndedWithCR: &previousEndedWithCR))
             }
             close(fd)
             group.leave()

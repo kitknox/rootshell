@@ -26,8 +26,9 @@ int git_pager_main(int argc, char **argv) {
         return bat_main(path ? 6 : 5, args);
     }
 
-    // Keep ANSI colors and leave short output visible when less exits.
-    char *args[] = {"less", "-FRX", path, NULL};
+    // Keep colors and scrollback. -~ leaves EOF padding unstyled so
+    // GitPagerOutput can distinguish it from real blank lines.
+    char *args[] = {"less", "-FRX~", path, NULL};
     int status;
     // ios_exit terminates the command thread even on a normal quit.
     pthread_cleanup_push(releasePager, NULL);

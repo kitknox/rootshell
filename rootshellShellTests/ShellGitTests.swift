@@ -141,7 +141,7 @@ final class ShellGitTests: XCTestCase {
     }
 
     func testGitPagerSelection() {
-        for subcommand in ["log", "diff", "blame", "reflog"] {
+        for subcommand in ["show", "log", "diff", "blame", "reflog"] {
             let argv = ["git", subcommand]
             XCTAssertTrue(LocalShellSession.preparedGitCommandForIOSSystem(argv.joined(separator: " ")).hasSuffix(" | git-pager"))
             XCTAssertTrue(LocalShellSession.prepareGitArgvForIOSSystem(argv).hasSuffix(" | git-pager"))
@@ -149,6 +149,42 @@ final class ShellGitTests: XCTestCase {
         for command in ["git --no-pager log", "git log | cat", "git log > history"] {
             XCTAssertFalse(LocalShellSession.preparedGitCommandForIOSSystem(command).contains("git-pager"))
         }
+    }
+
+    func testGitPagerLeavesShortOutputInline() {
+        // Captured framing from the bundled less on an eight-row terminal.
+        let exit = "\r\u{1b}[0J\u{1b}[8;1H"
+        let jump = "\r...skipping...\n"
+        let content = "\u{1b}[33mcommit\u{1b}[m\n\u{1b}[m\n~\u{1b}[m\n...skipping...\u{1b}[m\n"
+        for (input, expected) in [
+            ("\r" + content + exit, content),
+            ("\rfull width\u{1b}[m" + exit, "full width\u{1b}[m\n"),
+            ("\r" + exit, ""),
+            (jump + content + "\n\n\n" + exit, content),
+            (jump + String(repeating: "\n", count: 7) + exit, ""),
+            ("~\n\n", "~\n\n") // bat fallback
+        ] {
+            let bytes = Data(input.utf8)
+            for split in 0...bytes.count {
+                var pager = GitPagerOutput()
+                var output = Data()
+                if split > 0 { output.append(pager.consume(bytes.prefix(split))) }
+                output.append(pager.consume(bytes.dropFirst(split), final: true))
+                XCTAssertEqual(output, Data(expected.utf8), "split at \(split)")
+            }
+        }
+    }
+
+    func testGitPagerForwardsInteractivePromptImmediately() {
+        var pager = GitPagerOutput()
+        let screen = String(repeating: "line\u{1b}[m\n", count: 7) + ":\u{1b}[K"
+        var output = Data()
+        for byte in ("\r...skipping...\n" + screen).utf8 {
+            output.append(pager.consume(Data([byte])))
+        }
+        XCTAssertEqual(output, Data(screen.utf8))
+        let quit = Data("\r\u{1b}[0J\u{1b}[8;1H".utf8)
+        XCTAssertEqual(pager.consume(quit), quit)
     }
 }
 

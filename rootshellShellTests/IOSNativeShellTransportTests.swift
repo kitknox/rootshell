@@ -204,6 +204,30 @@ final class IOSNativeShellTransportTests: XCTestCase {
         }
     }
 
+    func testRepeatedShortGitPagerOutput() async throws {
+        try await withSession { host, root in
+            let content = "commit\n\n~\n"
+            try Data(content.utf8).write(to: root.appending(path: "source"))
+            let output = OSAllocatedUnfairLock(initialState: Data())
+            host.onOutputData = { chunk in output.withLock { $0.append(chunk) } }
+            // Exercise both the streaming and buffered Git paths in one process.
+            for command in ["cat source | git-pager", "git-pager source", "cat source | git-pager"] {
+                try await execute(host, status: 0, command: {
+                    host.runExternalCommand(command)
+                    return 0
+                })
+                await withCheckedContinuation { done in
+                    host.outputBatcher.flush { done.resume() }
+                }
+                let text = output.withLock { bytes in
+                    defer { bytes.removeAll() }
+                    return String(decoding: bytes, as: UTF8.self)
+                }
+                XCTAssertEqual(text.replacingOccurrences(of: "\u{1b}[m", with: ""), "commit\r\n\r\n~\r\n")
+            }
+        }
+    }
+
     func testBinaryInputAndNestedRedirections() async throws {
         for command in [#"cat > "$FIXTURE/inner""#, #"cat 2>&1 > "$FIXTURE/inner""#] {
             try await run("eval '\(command)' > \"$FIXTURE/outer\"", input: payload) { _, root, _ in
