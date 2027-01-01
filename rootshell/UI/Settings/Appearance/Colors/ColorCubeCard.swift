@@ -63,7 +63,7 @@ struct ColorCubeCard: View {
                 let index = scene(size: size, at: now).index(at: point)
                 stage.choose(index == stage.chosen ? nil : index, at: now)
             }
-            .gesture(ColorCubeTurn(isEnabled: !stage.isOpen, isOnCube: { scene(size: size, at: now).isNearCube($0) }, action: turn))
+            .onCubeTurn(isEnabled: !stage.isOpen, isOnCube: { scene(size: size, at: now).isNearCube($0) }, action: turn)
             .overlay(alignment: .topLeading) { if stage.isOpen { chartPad(size: size) } }
             .accessibilityElement()
             .accessibilityLabel(Text("256 Colors"))
@@ -293,12 +293,61 @@ private struct ColorCubeReadout: View {
 
 // MARK: - Turning
 
-/// A drag that starts on the cube turns it any way. Beside the cube only a sideways one does, and
-/// the rest is left to the sheet.
+private extension View {
+    /// A drag that starts on the cube turns it any way. Beside the cube only a sideways one does, and
+    /// the rest is left to the sheet. `action` gets how far the finger has gone, or how fast it left.
+    func onCubeTurn(isEnabled: Bool, isOnCube: @escaping (CGPoint) -> Bool,
+                    action: @escaping (UIGestureRecognizer.State, CGPoint) -> Void) -> some View {
+        #if os(visionOS)
+        modifier(ColorCubeTurn(isEnabled: isEnabled, isOnCube: isOnCube, action: action))
+        #else
+        gesture(ColorCubeTurn(isEnabled: isEnabled, isOnCube: isOnCube, action: action))
+        #endif
+    }
+}
+
+#if os(visionOS)
+// visionOS has no UIGestureRecognizerRepresentable.
+private struct ColorCubeTurn: ViewModifier {
+    let isEnabled: Bool
+    let isOnCube: (CGPoint) -> Bool
+    let action: (UIGestureRecognizer.State, CGPoint) -> Void
+
+    /// Whether the current drag turns the cube; nil between drags.
+    @State private var turns: Bool?
+    /// Resets even when the drag is cancelled, which never reaches `onEnded`.
+    @GestureState private var isDragging = false
+
+    func body(content: Content) -> some View {
+        content
+            .gesture(drag, isEnabled: isEnabled)
+            .onChange(of: isDragging) { _, isDragging in
+                guard !isDragging else { return }
+                if turns == true { action(.cancelled, .zero) }
+                turns = nil
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture()
+            .updating($isDragging) { _, isDragging, _ in isDragging = true }
+            .onChanged { value in
+                let moved = value.translation
+                let isFirst = turns == nil
+                let turnsCube = turns ?? (abs(moved.width) > abs(moved.height) || isOnCube(value.startLocation))
+                turns = turnsCube
+                if turnsCube { action(isFirst ? .began : .changed, CGPoint(x: moved.width, y: moved.height)) }
+            }
+            .onEnded { value in
+                if turns == true { action(.ended, CGPoint(x: value.velocity.width, y: value.velocity.height)) }
+                turns = nil
+            }
+    }
+}
+#else
 private struct ColorCubeTurn: UIGestureRecognizerRepresentable {
     let isEnabled: Bool
     let isOnCube: (CGPoint) -> Bool
-    /// How far the finger has gone, or how fast it left.
     let action: (UIGestureRecognizer.State, CGPoint) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -335,6 +384,7 @@ private struct ColorCubeTurn: UIGestureRecognizerRepresentable {
         action(pan.state, pan.state == .ended ? pan.velocity(in: pan.view) : pan.translation(in: pan.view))
     }
 }
+#endif
 
 // MARK: - Backdrop
 

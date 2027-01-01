@@ -35,7 +35,7 @@ struct ReadableTextSamples: View {
                     .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
             }
             .contentShape(Rectangle())
-            .gesture(HoldGesture(isEnabled: improves && weak > 0) { isComparing = $0 })
+            .onHold(isEnabled: improves && weak > 0) { isComparing = $0 }
             .sensoryFeedback(.impact(weight: .light), trigger: isComparing)
 
             HStack(alignment: .firstTextBaseline) {
@@ -97,7 +97,20 @@ struct ReadableTextSamples: View {
     ]
 }
 
-/// A press and hold that leaves drags to the page; SwiftUI's own sequence kept the list from scrolling.
+private extension View {
+    /// A press and hold that leaves drags to the page.
+    func onHold(isEnabled: Bool, _ onHold: @escaping (Bool) -> Void) -> some View {
+        #if os(visionOS)
+        // visionOS has no UIGestureRecognizerRepresentable.
+        onLongPressGesture(minimumDuration: .infinity, perform: {}, onPressingChanged: { onHold(isEnabled && $0) })
+        #else
+        gesture(HoldGesture(isEnabled: isEnabled, onHold: onHold))
+        #endif
+    }
+}
+
+#if !os(visionOS)
+/// SwiftUI's own sequence kept the list from scrolling.
 private struct HoldGesture: UIGestureRecognizerRepresentable {
     let isEnabled: Bool
     let onHold: (Bool) -> Void
@@ -118,3 +131,4 @@ private struct HoldGesture: UIGestureRecognizerRepresentable {
         }
     }
 }
+#endif
