@@ -285,8 +285,6 @@ private struct ThemeGradientStyleTile: View {
             .colorEffect(
                 ShaderLibrary.themeGradient(
                     .float2(size),
-                    .float4(0, 0, 0, 0),
-                    .float4(0, 0, 0, 0),
                     .color(Self.color(palette.primary)),
                     .color(Self.color(palette.accent)),
                     .color(Self.color(palette.mid)),

@@ -2,93 +2,102 @@
 //  ThemeGradient.metal
 //  rootshell
 //
-//  Theme-colored gradient: a primary base under four soft radial gradients
-//  composited back to front, then softened toward the bottom. Gradient
-//  centers drift slightly on the CPU. The window backdrop draws the same
-//  shading through its own low-rate Metal view.
+//  Theme-colored gradient: a primary base under four soft glows, darkened (or
+//  lightened) toward the bottom. ThemeGradientSurfaceView draws the moving one
+//  and ThemeGradientMotion places its glows; the style tiles draw it still.
 //
 
 #include <metal_stdlib>
 #include <SwiftUI/SwiftUI_Metal.h>
 using namespace metal;
 
-static float4 themeGradientStop(half4 c, float alpha) {
-    return float4(float3(c.rgb) * alpha, alpha);
-}
+/// Matches ThemeGradientUniforms in ThemeGradientSurfaceView.swift
+struct ThemeGradientUniforms {
+    float2 size;        // points the glows are arranged in
+    float pixelScale;   // drawable pixels per point
+    float lightMode;
+    float4 offsetsA;    // uv offsets of glows 0 and 1
+    float4 offsetsB;    // and of 2 and 3
+    float4 radii;
+    float4 warpPhases;
+    float4 primary;
+    float4 accent;
+    float4 mid;
+    float4 look;        // intensity, backdrop, warp amount
+};
 
-/// Premultiplied ramp: c0 at 0, c1 at l1, c2 at l2, clear at 1
-static float4 themeGradientRamp(float t, float4 c0, float l1, float4 c1, float l2, float4 c2) {
+// ThemeGradientPalette.backdropShade mirrors the shading below; keep in sync.
+
+/// A glow's (accent, mid, primary) shares along its radius: w0 at the center, clear at 1
+static float3 themeGradientRamp(float t, float3 w0, float l1, float3 w1, float l2, float3 w2) {
     t = smoothstep(0.0, 1.0, t);
-    if (t < l1) return mix(c0, c1, t / l1);
-    if (t < l2) return mix(c1, c2, (t - l1) / (l2 - l1));
-    return mix(c2, float4(0.0), (t - l2) / (1.0 - l2));
+    if (t < l1) return mix(w0, w1, t / l1);
+    if (t < l2) return mix(w1, w2, (t - l1) / (l2 - l1));
+    return mix(w2, float3(0.0), (t - l2) / (1.0 - l2));
 }
 
-static float4 themeGradientOver(float4 dst, float4 src) {
-    return src + dst * (1.0 - src.a);
+/// `dst` holds the accent and mid shares; the rest is primary.
+static float2 themeGradientOver(float2 dst, float3 glow) {
+    return glow.xy + dst * (1.0 - glow.x - glow.y - glow.z);
 }
 
-// ThemeGradientPalette.backdropShade mirrors the backdrop path; keep in sync.
-static half4 themeGradientShade(
-    float2 position,
-    float2 size,
-    float4 offsetsA,
-    float4 offsetsB,
-    half4 cPrimary,
-    half4 cAccent,
-    half4 cMid,
-    float intensity,
-    float backdrop,
-    float lightMode
-) {
-    float2 uv = position / size;
+static float2 themeGradientWarp(float2 position, thread const ThemeGradientUniforms &u) {
+    float s = min(u.size.x, u.size.y);
+    float2 q = position / s;
+    float2 bend = float2(sin(q.y * 3.1 + u.warpPhases.x) + 0.5 * sin(q.x * 2.3 + q.y * 4.7 + u.warpPhases.y),
+                         sin(q.x * 2.7 + u.warpPhases.z) + 0.5 * sin(q.y * 2.1 - q.x * 4.3 + u.warpPhases.w));
+    return position + bend * (0.085 * u.look.z * s);
+}
+
+static half4 themeGradientShade(float2 position, thread const ThemeGradientUniforms &u) {
+    float2 size = u.size;
     // Width-based radii use the short side so landscape keeps the portrait look
     float s = min(size.x, size.y);
     float h = size.y;
-
-    float4 col = float4(float3(cPrimary.rgb), 1.0);
+    float2 p = themeGradientWarp(position, u);
 
     // Top-left: large and soft
-    float2 c = (float2(0.10, 0.10) + offsetsA.xy) * size;
-    float t = distance(position, c) / (1.05 * s);
-    col = themeGradientOver(col, themeGradientRamp(t,
-        themeGradientStop(cAccent, 0.6), 0.3, themeGradientStop(cAccent, 0.3),
-        0.7, themeGradientStop(cMid, 0.15)));
+    float2 c = (float2(0.10, 0.10) + u.offsetsA.xy) * size;
+    float2 w = themeGradientOver(float2(0.0), themeGradientRamp(distance(p, c) / (1.05 * s * u.radii.x),
+        float3(0.6, 0.0, 0.0), 0.3, float3(0.3, 0.0, 0.0), 0.7, float3(0.0, 0.15, 0.0)));
 
     // Bottom: below the edge, diffuse, starting at 0.2h
-    c = (float2(0.70, 1.10) + offsetsA.zw) * size;
-    t = (distance(position, c) - 0.2 * h) / (0.6 * h);
-    col = themeGradientOver(col, themeGradientRamp(t,
-        themeGradientStop(cPrimary, 0.4), 0.3, themeGradientStop(cPrimary, 0.2),
-        0.6, themeGradientStop(cMid, 0.1)));
+    c = (float2(0.70, 1.10) + u.offsetsA.zw) * size;
+    w = themeGradientOver(w, themeGradientRamp((distance(p, c) - 0.2 * h) / (0.6 * h * u.radii.y),
+        float3(0.0, 0.0, 0.4), 0.3, float3(0.0, 0.0, 0.2), 0.6, float3(0.0, 0.1, 0.0)));
 
     // Mid-right: softens the bottom corner
-    c = (float2(1.00, 0.50) + offsetsB.xy) * size;
-    t = distance(position, c) / (0.65 * s);
-    col = themeGradientOver(col, themeGradientRamp(t,
-        themeGradientStop(cMid, 0.4), 0.5, themeGradientStop(cAccent, 0.1),
-        0.75, themeGradientStop(cAccent, 0.05)));
+    c = (float2(1.00, 0.50) + u.offsetsB.xy) * size;
+    w = themeGradientOver(w, themeGradientRamp(distance(p, c) / (0.65 * s * u.radii.z),
+        float3(0.0, 0.4, 0.0), 0.5, float3(0.1, 0.0, 0.0), 0.75, float3(0.05, 0.0, 0.0)));
 
     // Center: smaller and focused
-    c = (float2(0.35, 0.45) + offsetsB.zw) * size;
-    t = distance(position, c) / (0.35 * s);
-    col = themeGradientOver(col, themeGradientRamp(t,
-        themeGradientStop(cAccent, 0.25), 0.4, themeGradientStop(cMid, 0.15),
-        0.7, themeGradientStop(cMid, 0.075)));
+    c = (float2(0.35, 0.45) + u.offsetsB.zw) * size;
+    w = themeGradientOver(w, themeGradientRamp(distance(p, c) / (0.35 * s * u.radii.w),
+        float3(0.25, 0.0, 0.0), 0.4, float3(0.0, 0.15, 0.0), 0.7, float3(0.0, 0.075, 0.0)));
+
+    // Overlapping glows stop short of the 65% accent the palette keeps text readable on.
+    float glow = w.x + 0.5 * w.y;
+    if (glow > 0.58) {
+        float capped = 0.58 + 0.07 * (1.0 - exp((0.58 - glow) / 0.07));
+        w *= capped / glow;
+        glow = capped;
+    }
+    float3 col = u.primary.rgb + (u.accent.rgb - u.primary.rgb) * w.x + (u.mid.rgb - u.primary.rgb) * w.y;
 
     // Fade toward the theme's pole so light panes don't sit on a gray band.
-    float shade = 0.42 * smoothstep(0.0, 1.0, uv.y);
-    float3 rgb = lightMode > 0.5
-        ? 1.0 - (1.0 - col.rgb) * (0.45 * (1.0 - shade))
-        : col.rgb * (1.0 - shade);
+    // Light themes keep the base pale and print the glows, or their drift wouldn't show.
+    float shade = 0.42 * smoothstep(0.0, 1.0, position.y / size.y);
+    float ink = mix(0.45, 0.75, glow / 0.65);
+    float3 rgb = u.lightMode > 0.5 ? 1.0 - (1.0 - col) * (ink * (1.0 - shade)) : col * (1.0 - shade);
 
-    // Interleaved gradient noise: breaks up 8-bit banding in slow gradients
-    float dither = (fract(52.9829189 * fract(dot(position, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    // Interleaved gradient noise per drawn pixel: breaks up 8-bit banding
+    float2 pixel = floor(position * u.pixelScale);
+    float dither = 1.5 * (fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 
-    if (backdrop > 0.5) {
-        return half4(half3(rgb + dither), 1.0h);
-    }
-    if (lightMode < 0.5) {
+    float intensity = u.look.x;
+    if (u.look.y > 0.5) return half4(half3(rgb + dither), 1.0h);
+    if (u.lightMode < 0.5) {
         // Additive (plusLighter) tint over the terminal
         float a = saturate(intensity);
         return half4(half3(max(rgb * a + dither, 0.0)), half(a));
@@ -97,12 +106,12 @@ static half4 themeGradientShade(
     return half4(half3(mix(float3(1.0), rgb, saturate(intensity * 1.5)) + dither), 1.0h);
 }
 
+// MARK: - Style tiles
+
 [[ stitchable ]] half4 themeGradient(
     float2 position,
     half4 color,
     float2 size,
-    float4 offsetsA,
-    float4 offsetsB,
     half4 cPrimary,
     half4 cAccent,
     half4 cMid,
@@ -110,41 +119,36 @@ static half4 themeGradientShade(
     float backdrop,
     float lightMode
 ) {
-    return themeGradientShade(position, size, offsetsA, offsetsB, cPrimary, cAccent, cMid,
-                              intensity, backdrop, lightMode);
+    ThemeGradientUniforms u = {};
+    u.size = size;
+    u.pixelScale = 1.0;
+    u.lightMode = lightMode;
+    u.radii = float4(1.0);
+    u.primary = float4(cPrimary);
+    u.accent = float4(cAccent);
+    u.mid = float4(cMid);
+    u.look = float4(intensity, backdrop, 0.0, 0.0);
+    return themeGradientShade(position, u);
 }
 
-// MARK: - Window backdrop (ThemeGradientBackdropView)
+// MARK: - Terminal effect and window backdrop
 
-/// Matches ThemeGradientBackdropUniforms in ThemeGradientBackdropView.swift
-struct ThemeGradientBackdropUniforms {
-    float2 size;        // points
-    float pixelScale;   // drawable pixels per point
-    float lightMode;
-    float4 offsetsA;
-    float4 offsetsB;
-    float4 primary;
-    float4 accent;
-    float4 mid;
-};
-
-struct ThemeGradientBackdropVarying {
+struct ThemeGradientVarying {
     float4 position [[position]];
 };
 
-vertex ThemeGradientBackdropVarying themeGradientBackdropVertex(uint vid [[vertex_id]]) {
+vertex ThemeGradientVarying themeGradientVertex(uint vid [[vertex_id]]) {
     // One triangle covering the viewport
     float2 p = float2((vid << 1) & 2, vid & 2);
-    ThemeGradientBackdropVarying out;
+    ThemeGradientVarying out;
     out.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
     return out;
 }
 
-fragment half4 themeGradientBackdropFragment(
-    ThemeGradientBackdropVarying in [[stage_in]],
-    constant ThemeGradientBackdropUniforms &u [[buffer(0)]]
+fragment half4 themeGradientFragment(
+    ThemeGradientVarying in [[stage_in]],
+    constant ThemeGradientUniforms &u [[buffer(0)]]
 ) {
-    return themeGradientShade(in.position.xy / u.pixelScale, u.size, u.offsetsA, u.offsetsB,
-                              half4(u.primary), half4(u.accent), half4(u.mid),
-                              1.0, 1.0, u.lightMode);
+    ThemeGradientUniforms local = u;
+    return themeGradientShade(in.position.xy / u.pixelScale, local);
 }

@@ -301,7 +301,9 @@ nonisolated enum EffectPortrait {
         var layer = g
         layer.blendMode = p.isLight ? .multiply : .plusLighter
         for (color, x, y, phase) in blobs {
-            let c = point(r, x + sin(t * 0.25 + phase) * 0.08, y + cos(t * 0.2 + phase) * 0.08)
+            // Wide swings that still start from the spread-out resting layout.
+            let c = point(r, x + sin(phase) * 0.08 + (sin(t * 0.25 + phase) - sin(phase)) * 0.2,
+                          y + cos(phase) * 0.08 + (cos(t * 0.2 + phase) - cos(phase)) * 0.2)
             layer.fill(Path(r), with: .radialGradient(Gradient(colors: [color.color(0.55), color.color(0)]),
                                                       center: c, startRadius: 0, endRadius: max(r.width, r.height) * 0.6))
         }

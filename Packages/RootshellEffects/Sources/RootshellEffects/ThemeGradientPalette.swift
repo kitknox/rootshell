@@ -194,6 +194,9 @@ public struct ThemeGradientPalette: Equatable {
         return readableStops([primary, accent, mid], background: background, foreground: foreground, light: light)
     }
 
+    /// How strongly a light theme prints a glow at its peak; the shader has the same number.
+    private static let lightGlowInk = 0.75
+
     /// Protect text under the glow before applying explicit user adjustments.
     /// This runs on palette changes, never per pixel or frame.
     private static func readableStops(_ stops: [SIMD3<Double>], background: SIMD3<Double>,
@@ -212,9 +215,9 @@ public struct ThemeGradientPalette: Equatable {
             light ? (c + amount).clamped(lowerBound: .zero, upperBound: .one) : c * (1 - amount)
         }
         func readable(_ amount: Double) -> Bool {
-            // Allow some overlap around the shader's 60% top-left glow.
+            // The shader caps overlapping glows at this much accent.
             let peak = adjusted(stops[0], amount) * 0.35 + adjusted(stops[1], amount) * 0.65
-            let surface = luminance(light ? 1 - (1 - peak) * 0.45 : peak) + 0.05
+            let surface = luminance(light ? 1 - (1 - peak) * lightGlowInk : peak) + 0.05
             return (light ? surface / ink : ink / surface) >= target
         }
         if readable(0) { return stops }
@@ -263,38 +266,45 @@ public struct ThemeGradientPalette: Equatable {
         return sample
     }
 
-    /// CPU copy of themeGradientShade's backdrop path in ThemeGradient.metal; keep in sync.
+    /// CPU copy of themeGradientShade's still backdrop in ThemeGradient.metal; keep in sync.
     private func backdropShade(at position: SIMD2<Double>, size: SIMD2<Double>) -> SIMD3<Double> {
-        func stop(_ c: SIMD3<Double>, _ a: Double) -> SIMD4<Double> { SIMD4(c.x * a, c.y * a, c.z * a, a) }
-        func mix(_ a: SIMD4<Double>, _ b: SIMD4<Double>, _ t: Double) -> SIMD4<Double> { a + (b - a) * t }
-        func ramp(_ t: Double, _ c0: SIMD4<Double>, _ l1: Double, _ c1: SIMD4<Double>, _ l2: Double, _ c2: SIMD4<Double>) -> SIMD4<Double> {
+        typealias Shares = SIMD3<Double>  // accent, mid, primary
+        func ramp(_ t: Double, _ w0: Shares, _ l1: Double, _ w1: Shares, _ l2: Double, _ w2: Shares) -> Shares {
             let u = min(max(t, 0), 1)
             let t = u * u * (3 - 2 * u)
-            if t < l1 { return mix(c0, c1, t / l1) }
-            if t < l2 { return mix(c1, c2, (t - l1) / (l2 - l1)) }
-            return mix(c2, .zero, (t - l2) / (1 - l2))
+            if t < l1 { return w0 + (w1 - w0) * (t / l1) }
+            if t < l2 { return w1 + (w2 - w1) * ((t - l1) / (l2 - l1)) }
+            return w2 * (1 - (t - l2) / (1 - l2))
         }
-        func over(_ dst: SIMD4<Double>, _ src: SIMD4<Double>) -> SIMD4<Double> { src + dst * (1 - src.w) }
+        func over(_ dst: SIMD2<Double>, _ glow: Shares) -> SIMD2<Double> {
+            SIMD2(glow.x, glow.y) + dst * (1 - glow.x - glow.y - glow.z)
+        }
         func distance(to anchor: SIMD2<Double>) -> Double {
             let d = position - anchor * size
             return (d.x * d.x + d.y * d.y).squareRoot()
         }
 
         let s = min(size.x, size.y), h = size.y
-        var col = SIMD4(primary.x, primary.y, primary.z, 1)
-        col = over(col, ramp(distance(to: SIMD2(0.10, 0.10)) / (1.05 * s),
-                             stop(accent, 0.6), 0.3, stop(accent, 0.3), 0.7, stop(mid, 0.15)))
-        col = over(col, ramp((distance(to: SIMD2(0.70, 1.10)) - 0.2 * h) / (0.6 * h),
-                             stop(primary, 0.4), 0.3, stop(primary, 0.2), 0.6, stop(mid, 0.1)))
-        col = over(col, ramp(distance(to: SIMD2(1.00, 0.50)) / (0.65 * s),
-                             stop(mid, 0.4), 0.5, stop(accent, 0.1), 0.75, stop(accent, 0.05)))
-        col = over(col, ramp(distance(to: SIMD2(0.35, 0.45)) / (0.35 * s),
-                             stop(accent, 0.25), 0.4, stop(mid, 0.15), 0.7, stop(mid, 0.075)))
+        var w = over(.zero, ramp(distance(to: SIMD2(0.10, 0.10)) / (1.05 * s),
+                                 Shares(0.6, 0, 0), 0.3, Shares(0.3, 0, 0), 0.7, Shares(0, 0.15, 0)))
+        w = over(w, ramp((distance(to: SIMD2(0.70, 1.10)) - 0.2 * h) / (0.6 * h),
+                         Shares(0, 0, 0.4), 0.3, Shares(0, 0, 0.2), 0.6, Shares(0, 0.1, 0)))
+        w = over(w, ramp(distance(to: SIMD2(1.00, 0.50)) / (0.65 * s),
+                         Shares(0, 0.4, 0), 0.5, Shares(0.1, 0, 0), 0.75, Shares(0.05, 0, 0)))
+        w = over(w, ramp(distance(to: SIMD2(0.35, 0.45)) / (0.35 * s),
+                         Shares(0.25, 0, 0), 0.4, Shares(0, 0.15, 0), 0.7, Shares(0, 0.075, 0)))
+        var glow = w.x + 0.5 * w.y
+        if glow > 0.58 {
+            let capped = 0.58 + 0.07 * (1 - exp((0.58 - glow) / 0.07))
+            w *= capped / glow
+            glow = capped
+        }
 
         let y = position.y / size.y
         let shade = 0.42 * y * y * (3 - 2 * y)
-        let rgb = SIMD3(col.x, col.y, col.z)
-        return isLight ? 1 - (1 - rgb) * (0.45 * (1 - shade)) : rgb * (1 - shade)
+        let rgb = primary + (accent - primary) * w.x + (mid - primary) * w.y
+        let ink = 0.45 + (Self.lightGlowInk - 0.45) * (glow / 0.65)
+        return isLight ? 1 - (1 - rgb) * (ink * (1 - shade)) : rgb * (1 - shade)
     }
 
     // MARK: Color math
