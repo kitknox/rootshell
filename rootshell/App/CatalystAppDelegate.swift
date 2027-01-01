@@ -595,6 +595,8 @@ class CatalystAppDelegate: AppDelegate {
         VisorHotkeyManager.shared.registerIfEnabled()
         #endif
 
+        MouseNavigationButtons.install()
+
         // Mac Catalyst: Use NSWorkspace notification for app activation (Cmd-Tab)
         // scenePhase and UIApplication.didBecomeActiveNotification don't fire reliably
         setupWorkspaceActivationObserver()
