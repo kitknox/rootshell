@@ -8,6 +8,7 @@
 //  private key is generated in and never leaves the enclave).
 //
 
+import LocalAuthentication
 import SwiftUI
 import os.log
 
@@ -49,6 +50,8 @@ struct SSHKeyGenerateView: View {
     @State private var showSecurityOptions = false
     @State private var storageLevel: KeyStorageLevel = .backupOnly
     @State private var authRequirement: KeyAuthRequirement = .none
+    /// Secure Enclave only: a biometric check per signature, no passcode.
+    @State private var biometricsOnly = false
 
     // Result sheet shown after a Secure Enclave key is created (its public
     // key / authorized_keys line is the only exportable artifact).
@@ -95,56 +98,20 @@ struct SSHKeyGenerateView: View {
                     Text(selectionFooter)
                 }
 
-                // Hardware-protection explanation (Secure Enclave only).
+                // Storage is fixed for an enclave key, so authentication is its
+                // only option. Software keys choose both.
                 if selection.isSecureEnclave {
+                    enclaveAuthenticationSection
+                } else {
                     Section {
-                        HStack(alignment: .top, spacing: 12) {
-                            SettingsIcon(systemName: "lock.shield.fill")
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Hardware-protected")
-                                    .font(.subheadline.bold())
-                                Group {
-                                    if selection.secureEnclaveKind == .mldsa87P384 {
-                                        Text("Both halves of the key, ML-DSA-87 and P-384, are generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. The key is post-quantum and stays secure as long as either half holds.")
-                                    } else if selection.secureEnclaveKind == .p384 {
-                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-384 is a classical algorithm rather than post-quantum.")
-                                    } else {
-                                        Text("The private key is generated inside the Secure Enclave and can never be read, exported, backed up, or synced, not even by this app. P-256 is a legacy curve: use P-384 unless a server needs P-256.")
-                                    }
-                                }
-                                .font(.caption)
-                                .themedForeground(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                        .themedRow()
-                    }
-                }
+                        DisclosureGroup("Security Options", isExpanded: $showSecurityOptions) {
+                            // Keep the divider inside one content row instead of a separate Form row.
+                            VStack(alignment: .leading, spacing: 12) {
+                                // Storage level
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Key Storage")
+                                        .font(.subheadline.bold())
 
-                // Security options (collapsible)
-                Section {
-                    DisclosureGroup("Security Options", isExpanded: $showSecurityOptions) {
-                        // Keep the divider inside one content row instead of a separate Form row.
-                        VStack(alignment: .leading, spacing: 12) {
-                            // Storage level
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Key Storage")
-                                    .font(.subheadline.bold())
-
-                                if selection.isSecureEnclave {
-                                    // Secure Enclave keys are device-bound by
-                                    // construction: no backup, no iCloud sync.
-                                    HStack {
-                                        Label("This Device Only", systemImage: "iphone")
-                                        Spacer()
-                                        Image(systemName: "lock.fill")
-                                            .themedForeground(.secondary)
-                                            .font(.caption)
-                                    }
-                                    Text("Secure Enclave keys are bound to this device and cannot be backed up or synced.")
-                                        .font(.caption)
-                                        .themedForeground(.secondary)
-                                } else {
                                     Picker("Key Storage", selection: $storageLevel) {
                                         ForEach(KeyStorageLevel.allCases, id: \.self) { level in
                                             Label(level.displayName, systemImage: level.iconName)
@@ -157,51 +124,51 @@ struct SSHKeyGenerateView: View {
                                         .font(.caption)
                                         .themedForeground(.secondary)
                                 }
-                            }
-                            .padding(.vertical, 4)
+                                .padding(.vertical, 4)
 
-                            Divider()
+                                Divider()
 
-                            // Auth requirement picker
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Require Authentication")
-                                    .font(.subheadline.bold())
+                                // Auth requirement picker
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Require Authentication")
+                                        .font(.subheadline.bold())
 
-                                Picker("Authentication", selection: $authRequirement) {
-                                    ForEach(KeyAuthRequirement.allCases, id: \.self) { req in
-                                        Label(req.displayName, systemImage: req.iconName)
-                                            .tag(req)
+                                    Picker("Authentication", selection: $authRequirement) {
+                                        ForEach(KeyAuthRequirement.allCases, id: \.self) { req in
+                                            Label(req.displayName, systemImage: req.iconName)
+                                                .tag(req)
+                                        }
+                                    }
+                                    .pickerStyle(.menu)
+
+                                    Text(authRequirement.description)
+                                        .font(.caption)
+                                        .themedForeground(.secondary)
+
+                                    if authRequirement != .none {
+                                        HStack {
+                                            Image(systemName: SSHKeyAuthManager.shared.biometricIconName)
+                                                .foregroundStyle(.tint)
+                                            Text("Uses \(SSHKeyAuthManager.shared.biometricTypeName) or device passcode")
+                                                .font(.caption)
+                                                .themedForeground(.secondary)
+                                        }
+
+                                        if storageLevel == .iCloudSync {
+                                            Text(KeyAuthRequirement.iCloudAuthenticationAdvisory)
+                                                .font(.caption)
+                                                .themedForeground(.secondary)
+                                        }
                                     }
                                 }
-                                .pickerStyle(.menu)
-
-                                Text(authRequirement.description)
-                                    .font(.caption)
-                                    .themedForeground(.secondary)
-
-                                if authRequirement != .none {
-                                    HStack {
-                                        Image(systemName: SSHKeyAuthManager.shared.biometricIconName)
-                                            .foregroundStyle(.tint)
-                                        Text("Uses \(SSHKeyAuthManager.shared.biometricTypeName) or device passcode")
-                                            .font(.caption)
-                                            .themedForeground(.secondary)
-                                    }
-
-                                    if storageLevel == .iCloudSync {
-                                        Text(KeyAuthRequirement.iCloudAuthenticationAdvisory)
-                                            .font(.caption)
-                                            .themedForeground(.secondary)
-                                    }
-                                }
+                                .padding(.vertical, 4)
                             }
-                            .padding(.vertical, 4)
                         }
-                    }
-                    .themedRow()
-                } footer: {
-                    if !showSecurityOptions {
-                        Text("Tap to configure storage and authentication options")
+                        .themedRow()
+                    } footer: {
+                        if !showSecurityOptions {
+                            Text("Tap to configure storage and authentication options")
+                        }
                     }
                 }
 
@@ -266,7 +233,10 @@ struct SSHKeyGenerateView: View {
                 // the user has navigated back from this view.
                 generationTask?.cancel()
             }
-            .onChange(of: selection) { _, newValue in
+            .onChange(of: selection) { oldValue, newValue in
+                // Changing only the enclave algorithm keeps the chosen protection.
+                if oldValue.isSecureEnclave, newValue.isSecureEnclave { return }
+                biometricsOnly = false
                 // Secure Enclave keys are device-only; pick the agreed
                 // "Once Per Session" default. Switching back to software
                 // restores the software defaults.
@@ -292,7 +262,82 @@ struct SSHKeyGenerateView: View {
             }
     }
 
+    // MARK: - Secure Enclave Authentication
+
+    private var enclaveAuthenticationSection: some View {
+        let biometrics = SSHKeyAuthManager.shared.biometricTypeName
+        return Section {
+            Picker("Require Authentication", selection: authChoice) {
+                ForEach(KeyAuthRequirement.allCases, id: \.self) { req in
+                    Text(req.displayName).tag(AuthChoice.requirement(req))
+                }
+                if offersBiometricsOnly {
+                    Text("\(biometrics) Only").tag(AuthChoice.biometricsOnly)
+                }
+            }
+            .pickerStyle(.menu)
+            .themedRow()
+
+            if biometricsOnly {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .themedForeground(.orange)
+                    Text(enrollmentWarning)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .themedRow()
+            }
+        } footer: {
+            if biometricsOnly {
+                Text("Every signature needs a new \(biometrics) check. The passcode is never accepted, so nothing is signed if the check is cancelled, fails, or is locked out.")
+            } else if authRequirement == .none {
+                Text(authRequirement.description)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(authRequirement.description)
+                    Text("Uses \(biometrics) or device passcode")
+                }
+            }
+        }
+    }
+
+    private var enrollmentWarning: String {
+        switch SSHKeyAuthManager.shared.biometricType {
+        case .touchID:
+            return String(localized: "Adding or removing a fingerprint, or turning off the passcode, permanently disables this key. Keep another way to sign in.", comment: "Warning before creating a Touch ID only SSH key")
+        case .faceID:
+            return String(localized: "Resetting Face ID, adding an alternate appearance, or turning off the passcode permanently disables this key. Keep another way to sign in.", comment: "Warning before creating a Face ID only SSH key")
+        default:
+            return String(localized: "Changing the enrolled biometrics, or turning off the passcode, permanently disables this key. Keep another way to sign in.", comment: "Warning before creating a biometrics-only SSH key")
+        }
+    }
+
     // MARK: - Computed Properties
+
+    private enum AuthChoice: Hashable {
+        case requirement(KeyAuthRequirement)
+        case biometricsOnly
+    }
+
+    private var authChoice: Binding<AuthChoice> {
+        Binding {
+            biometricsOnly ? .biometricsOnly : .requirement(authRequirement)
+        } set: { choice in
+            switch choice {
+            case .requirement(let requirement):
+                biometricsOnly = false
+                authRequirement = requirement
+            case .biometricsOnly:
+                biometricsOnly = true
+                authRequirement = .perUse
+            }
+        }
+    }
+
+    private var offersBiometricsOnly: Bool {
+        selection.isSecureEnclave && SSHKeyAuthManager.shared.biometricType != .none
+    }
 
     private var canGenerate: Bool {
         !keyName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -339,7 +384,7 @@ struct SSHKeyGenerateView: View {
 
         switch selection {
         case .secureEnclave(let kind):
-            generateSecureEnclaveKey(name: trimmedName, kind: kind, authRequirement: authRequirement)
+            generateSecureEnclaveKey(name: trimmedName, kind: kind, authRequirement: authRequirement, biometricsOnly: biometricsOnly)
         case .software(let keyType):
             generateSoftwareKey(
                 name: trimmedName,
@@ -350,7 +395,7 @@ struct SSHKeyGenerateView: View {
         }
     }
 
-    private func generateSecureEnclaveKey(name: String, kind: SecureEnclaveKeyKind, authRequirement: KeyAuthRequirement) {
+    private func generateSecureEnclaveKey(name: String, kind: SecureEnclaveKeyKind, authRequirement: KeyAuthRequirement, biometricsOnly: Bool) {
         isGenerating = true
         generationTask = Task {
             defer { isGenerating = false }
@@ -358,7 +403,7 @@ struct SSHKeyGenerateView: View {
                 // Enclave key generation does not prompt (the biometric gate
                 // is evaluated only when the key is later used to sign), so
                 // this returns immediately on the MainActor.
-                let key = try sshKeyManager.createSecureEnclaveKey(name: name, kind: kind, authRequirement: authRequirement)
+                let key = try sshKeyManager.createSecureEnclaveKey(name: name, kind: kind, authRequirement: authRequirement, biometricsOnly: biometricsOnly)
                 Self.logger.info("Generated Secure Enclave key: \(key.name)")
                 generatedSecureEnclaveKey = key
             } catch {

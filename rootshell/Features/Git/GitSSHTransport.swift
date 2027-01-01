@@ -192,14 +192,14 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
 
                     var targetSettings = SSHClientSettings(
                         host: host, port: port,
-                        authenticationMethod: { authMethod },
+                        authenticationMethod: { authMethod.method },
                         hostKeyValidator: hostKeyValidator
                     )
                     targetSettings.algorithms = .all
                     targetSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
                     targetSettings.protocolOptions = await SSHConnectionHelper.hostCertificateProtocolOptions(forHost: host)
 
-                    client = try await lastHop.jump(to: targetSettings)
+                    client = try await authMethod.jump(from: lastHop, settings: targetSettings)
                 } else {
                     // Direct connection: pre-resolve CGNAT IPv4 and route
                     // through NWConnection so Tailscale's NAT/DERP path is
@@ -216,7 +216,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                     var settings = SSHClientSettings(
                         host: connectHost,
                         port: port,
-                        authenticationMethod: { authMethod },
+                        authenticationMethod: { authMethod.method },
                         hostKeyValidator: hostKeyValidator
                     )
                     settings.algorithms = .all
@@ -224,7 +224,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                     settings.protocolOptions = await SSHConnectionHelper.hostCertificateProtocolOptions(forHost: host)
 
                     do {
-                        client = try await SSHClient.connect(on: directChannel, settings: settings)
+                        client = try await authMethod.connect(on: directChannel, settings: settings)
                     } catch {
                         try? await directChannel.close()
                         throw error
@@ -425,7 +425,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
     // MARK: - Credential Resolution
 
     @MainActor
-    private static func resolveAuthMethod(username: String, host: String, port: Int, override: GitConnectionOverride?) async throws -> SSHAuthenticationMethod {
+    private static func resolveAuthMethod(username: String, host: String, port: Int, override: GitConnectionOverride?) async throws -> SSHAuthAttempt {
         // 0. Check for explicit CLI override (--ssh-key, --password, --profile)
         if let override {
             switch override {
@@ -434,7 +434,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                 return try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: .key(keyID))
             case .password(let password):
                 Self.logger.info("Using --password override for \(host)")
-                return .passwordBased(username: username, password: password)
+                return SSHAuthAttempt(.passwordBased(username: username, password: password))
             case .profile(let config):
                 // Use the profile's auth method but with the git remote's username.
                 // Git remotes specify their own username (e.g., "git" for GitHub),
@@ -460,7 +460,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
             switch profile.sshConfig.authMethod {
             case .none:
                 Self.logger.info("Profile match for \(host): using 'none' auth")
-                return .custom(NoneAuthDelegate(username: username))
+                return SSHAuthAttempt(.custom(NoneAuthDelegate(username: username)))
             case .key(let keyID):
                 Self.logger.info("Profile match for \(host): using key auth")
                 return try await SSHConnectionHelper.buildAuthMethod(
@@ -471,7 +471,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                 let password = try await SSHPasswordManager.shared.loadPassword(
                     host: host, port: port, username: username
                 )
-                return .passwordBased(username: username, password: password)
+                return SSHAuthAttempt(.passwordBased(username: username, password: password))
             case .password:
                 // Empty/ephemeral password in profile — fall through to history/keys
                 break
@@ -495,7 +495,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
         if let entry = historyEntry {
             switch entry.authType {
             case .none:
-                return .custom(NoneAuthDelegate(username: username))
+                return SSHAuthAttempt(.custom(NoneAuthDelegate(username: username)))
             case .key(_, _):
                 // Use ConnectionKeyResolver for full cross-device resolution
                 // (device overrides, fingerprint fallback, hint strategies)
@@ -515,7 +515,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
                 let password = try await SSHPasswordManager.shared.loadPassword(
                     host: host, port: port, username: username
                 )
-                return .passwordBased(username: username, password: password)
+                return SSHAuthAttempt(.passwordBased(username: username, password: password))
             case .password:
                 // Ephemeral password — can't replay, fall through to default keys
                 break
@@ -536,7 +536,7 @@ nonisolated final class GitSSHSubtransportContext: @unchecked Sendable {
         //    This covers Tailscale/WireGuard hosts that use 'none' auth
         //    but don't yet have a connection history entry or profile.
         Self.logger.info("No SSH keys configured, attempting 'none' auth for \(host)")
-        return .custom(NoneAuthDelegate(username: username))
+        return SSHAuthAttempt(.custom(NoneAuthDelegate(username: username)))
     }
 }
 

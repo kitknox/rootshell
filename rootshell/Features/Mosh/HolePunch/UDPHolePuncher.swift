@@ -788,7 +788,7 @@ final class UDPHolePuncher {
             var jumpSettings = SSHClientSettings(
                 host: jumpConnectHost,
                 port: jumpHost.port,
-                authenticationMethod: { jumpAuth },
+                authenticationMethod: { jumpAuth.method },
                 hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                     for: jumpHost.host,
                     port: jumpHost.port,
@@ -801,7 +801,7 @@ final class UDPHolePuncher {
             jumpSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: jumpHost.host)
             let jumpClient: SSHClient
             do {
-                jumpClient = try await SSHClient.connect(on: jumpChannel, settings: jumpSettings)
+                jumpClient = try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
             } catch {
                 try? await jumpChannel.close()
                 throw error
@@ -813,7 +813,7 @@ final class UDPHolePuncher {
                     sshConfig.extraJumpHosts ?? [], from: jumpClient,
                     auth: { hop in
                         // Key hops go through the shared builder so their fallback keys are tried.
-                        guard case .key = hop.authMethod else { return SSHAuthAttempt(try await self.buildAuthMethod(for: hop)) }
+                        guard case .key = hop.authMethod else { return try await self.buildAuthMethod(for: hop) }
                         return try await SSHConnectionHelper.buildAuthMethod(for: hop)
                     },
                     hostKeyValidator: { hop, hopNumber in
@@ -830,7 +830,7 @@ final class UDPHolePuncher {
             var targetSettings = SSHClientSettings(
                 host: host,
                 port: port,
-                authenticationMethod: { authMethod },
+                authenticationMethod: { authMethod.method },
                 // Keyed by the configured hostname, not the cachedIP dial host.
                 hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                     for: sshConfig.host,
@@ -842,7 +842,7 @@ final class UDPHolePuncher {
             targetSettings.algorithms = .all
             targetSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
             targetSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: sshConfig.host)
-            return try await lastHop.jump(to: targetSettings)
+            return try await authMethod.jump(from: lastHop, settings: targetSettings)
         }
 
         // Direct connection
@@ -853,7 +853,7 @@ final class UDPHolePuncher {
         var settings = SSHClientSettings(
             host: host,
             port: port,
-            authenticationMethod: { authMethod },
+            authenticationMethod: { authMethod.method },
             // Keyed by the configured hostname, not the cachedIP dial host.
             hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                 for: sshConfig.host,
@@ -865,7 +865,7 @@ final class UDPHolePuncher {
         settings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
         settings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: sshConfig.host)
         do {
-            return try await SSHClient.connect(on: directChannel, settings: settings)
+            return try await authMethod.connect(on: directChannel, settings: settings)
         } catch {
             try? await directChannel.close()
             throw error
@@ -873,26 +873,26 @@ final class UDPHolePuncher {
     }
 
     /// Builds authentication method for SSH config
-    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
         switch config.authMethod {
         case .password(let password):
-            return .passwordBased(username: config.username, password: password)
+            return SSHAuthAttempt(.passwordBased(username: config.username, password: password))
 
         case .savedPassword:
             if let password = try? await SSHPasswordManager.shared.loadPassword(
                 host: config.host, port: config.port, username: config.username
             ) {
-                return .passwordBased(username: config.username, password: password)
+                return SSHAuthAttempt(.passwordBased(username: config.username, password: password))
             }
             throw HolePunchError.authenticationFailed("Saved password not found")
 
         case .key(let keyID):
             try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: keyID)
             let keyVariant = try await SSHKeyManager.shared.loadPrivateKey(id: keyID)
-            return try buildKeyAuthMethod(username: config.username, keyID: keyID, keyVariant: keyVariant)
+            return buildKeyAuthMethod(username: config.username, keyID: keyID, keyVariant: keyVariant)
 
         case .none:
-            return .custom(HolePunchNoneAuthDelegate(username: config.username))
+            return SSHAuthAttempt(.custom(HolePunchNoneAuthDelegate(username: config.username)))
 
         case .keyboardInteractive:
             throw HolePunchError.authenticationFailed("Keyboard-interactive authentication is not supported for Mosh hole punching")
@@ -903,26 +903,26 @@ final class UDPHolePuncher {
     }
 
     /// Builds authentication method for jump host config
-    private func buildAuthMethod(for jumpHost: SSHConfig.JumpHostConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for jumpHost: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
         switch jumpHost.authMethod {
         case .password(let password):
-            return .passwordBased(username: jumpHost.username, password: password)
+            return SSHAuthAttempt(.passwordBased(username: jumpHost.username, password: password))
 
         case .savedPassword:
             if let password = try? await SSHPasswordManager.shared.loadPassword(
                 host: jumpHost.host, port: jumpHost.port, username: jumpHost.username
             ) {
-                return .passwordBased(username: jumpHost.username, password: password)
+                return SSHAuthAttempt(.passwordBased(username: jumpHost.username, password: password))
             }
             throw HolePunchError.authenticationFailed("Jump host saved password not found")
 
         case .key(let keyID):
             try await ManagedCertificateIdentities.ensureFreshCertificate(forKeyID: keyID)
             let keyVariant = try await SSHKeyManager.shared.loadPrivateKey(id: keyID)
-            return try buildKeyAuthMethod(username: jumpHost.username, keyID: keyID, keyVariant: keyVariant)
+            return buildKeyAuthMethod(username: jumpHost.username, keyID: keyID, keyVariant: keyVariant)
 
         case .none:
-            return .custom(HolePunchNoneAuthDelegate(username: jumpHost.username))
+            return SSHAuthAttempt(.custom(HolePunchNoneAuthDelegate(username: jumpHost.username)))
 
         case .keyboardInteractive:
             throw HolePunchError.authenticationFailed("Keyboard-interactive authentication is not supported for Mosh hole punching")
@@ -936,20 +936,16 @@ final class UDPHolePuncher {
     /// When the key has a usable user certificate, it is offered before the plain
     /// key (same cert-then-plain fallback as the main SSH path) so cert-only
     /// servers work over Mosh too.
-    private func buildKeyAuthMethod(username: String, keyID: UUID, keyVariant: SSHPrivateKeyVariant) throws -> SSHAuthenticationMethod {
-        let certifiedKey = SSHKeyManager.shared.usableCertifiedKey(forKeyID: keyID, username: username)
+    private func buildKeyAuthMethod(username: String, keyID: UUID, keyVariant: SSHPrivateKeyVariant) -> SSHAuthAttempt {
+        let candidate = SSHConnectionHelper.keyCandidate(keyVariant, keyID: keyID, username: username)
 
-        if certifiedKey == nil, case .rsa(let rsaKey) = keyVariant {
-            return .rsa(username: username, privateKey: rsaKey)
+        if candidate.certifiedKey == nil, case .rsa(let rsaKey) = keyVariant {
+            return SSHAuthAttempt(.rsa(username: username, privateKey: rsaKey))
         }
 
-        let candidate = SSHAuthKeyCandidate(variant: keyVariant, certifiedKey: certifiedKey)
-        return .custom(NIOKeyAuthDelegate(
-            username: username,
-            privateKey: candidate.nioPrivateKey,
-            legacyRSAKey: candidate.legacyRSAAuthenticationKey,
-            certifiedKey: certifiedKey
-        ))
+        let lifetime = FallbackAuthLifetime()
+        let delegate = SSHConnectionHelper.keyDelegate(for: candidate, username: username, lifetime: lifetime)
+        return SSHAuthAttempt(.custom(delegate), lifetime: lifetime)
     }
 
     /// Starts the refresh timer

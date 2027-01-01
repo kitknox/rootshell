@@ -415,7 +415,7 @@ struct SSHKeyDetailView: View {
                             Label("Authentication", systemImage: currentKey.authRequirement.iconName)
                         }
                         Spacer()
-                        Text(currentKey.authRequirement.displayName)
+                        Text(currentKey.authDisplayName)
                             .themedForeground(.secondary)
                     }
                     .themedRow()
@@ -465,6 +465,12 @@ struct SSHKeyDetailView: View {
                         .font(.caption)
                         .themedForeground(.secondary)
                         .themedRow()
+                    if currentKey.requiresBiometricsOnly {
+                        Text("Every signature needs its own biometric check, with no passcode fallback. Changing the biometrics enrolled on this device permanently disables this key.")
+                            .font(.caption)
+                            .themedForeground(.secondary)
+                            .themedRow()
+                    }
                 }
             }
 
@@ -576,6 +582,7 @@ struct SSHKeyDetailView: View {
             Text("Enter a new name for this SSH key.")
         }
         .onAppear {
+            sshKeyManager.restoreEnclavePolicy(forKeyID: key.id)
             loadPublicKey()
         }
         #if targetEnvironment(macCatalyst) && STANDALONE

@@ -2620,10 +2620,36 @@ private final class MainChannelSwap {
 struct SSHAuthKeyCandidate: @unchecked Sendable {
     let variant: SSHPrivateKeyVariant
     let certifiedKey: NIOSSHCertifiedPublicKey?
+    /// Set when signing the certificate offer uses up the key: supplies the key
+    /// for the plain offer, with a new check if the first was spent.
+    let reloadPlainKey: MultiKeyAuthDelegate.FallbackLoader?
 
-    init(variant: SSHPrivateKeyVariant, certifiedKey: NIOSSHCertifiedPublicKey? = nil) {
+    init(
+        variant: SSHPrivateKeyVariant,
+        certifiedKey: NIOSSHCertifiedPublicKey? = nil,
+        reloadPlainKey: MultiKeyAuthDelegate.FallbackLoader? = nil
+    ) {
         self.variant = variant
         self.certifiedKey = certifiedKey
+        self.reloadPlainKey = reloadPlainKey
+    }
+
+    /// A biometrics-only key signs once per check, so its plain offer needs
+    /// `reload` if the certificate offer was signed. A rejected probe leaves
+    /// the check unspent.
+    init(
+        loaded variant: SSHPrivateKeyVariant,
+        certifiedKey: NIOSSHCertifiedPublicKey?,
+        reload: @escaping @MainActor @Sendable () async throws -> SSHPrivateKeyVariant
+    ) {
+        guard certifiedKey != nil, case .secureEnclave(_, let check?) = variant else {
+            self.init(variant: variant, certifiedKey: certifiedKey)
+            return
+        }
+        self.init(variant: variant, certifiedKey: certifiedKey) {
+            if check.isUnspent { return SSHAuthKeyCandidate(variant: variant) }
+            return SSHAuthKeyCandidate(variant: try await reload())
+        }
     }
 
     /// Wrap the variant in the NIOSSHPrivateKey used for offers/signing.
@@ -2637,7 +2663,7 @@ struct SSHAuthKeyCandidate: @unchecked Sendable {
             return NIOSSHPrivateKey(custom: createYubiKeyPrivateKey(reference: reference))
         case .appleFIDO2(let reference):
             return NIOSSHPrivateKey(custom: createAppleFIDO2PrivateKey(reference: reference))
-        case .secureEnclave(let key):
+        case .secureEnclave(let key, _):
             return key
         #if targetEnvironment(macCatalyst) && STANDALONE
         case .externalAgent(let reference):
@@ -2693,7 +2719,7 @@ struct SSHAuthKeyCandidate: @unchecked Sendable {
 /// Used by Citadel for multi-key fallback authentication
 final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
     typealias FallbackLoader = @MainActor @Sendable () async throws -> SSHAuthKeyCandidate?
-    let lifetime = FallbackAuthLifetime()
+    let lifetime: FallbackAuthLifetime
 
     private static let logger = Logger(subsystem: "com.rootshell", category: "MultiKeyAuth")
 
@@ -2711,8 +2737,10 @@ final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
         username: String,
         candidates: [SSHAuthKeyCandidate],
         fallbacks: [FallbackLoader] = [],
-        publicKeyAuthMode: NIOSSHUserAuthenticationOffer.Offer.PrivateKey.AuthenticationMode = .signedRequest
+        publicKeyAuthMode: NIOSSHUserAuthenticationOffer.Offer.PrivateKey.AuthenticationMode = .signedRequest,
+        lifetime: FallbackAuthLifetime = FallbackAuthLifetime()
     ) {
+        self.lifetime = lifetime
         self.username = username
         self.candidates = candidates
         self.fallbacks = fallbacks[...]
@@ -2747,7 +2775,13 @@ final class MultiKeyAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
 
             // Certificate first, plain key on the next call (after USERAUTH_FAILURE).
             if let certifiedKey = candidate.certifiedKey, !triedCertForCurrentKey {
-                triedCertForCurrentKey = true
+                if let reload = candidate.reloadPlainKey {
+                    // Ahead of the other fallbacks, which are different keys.
+                    fallbacks.insert(reload, at: fallbacks.startIndex)
+                    keyIndex += 1
+                } else {
+                    triedCertForCurrentKey = true
+                }
                 Self.logger.info("Trying key \(position): \(candidate.debugLabel) with certificate")
                 nextChallengePromise.succeed(NIOSSHUserAuthenticationOffer(
                     username: username,

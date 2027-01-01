@@ -69,9 +69,11 @@ nonisolated struct SecureEnclaveMLDSA87P384Key: Sendable {
             + Self.reference(p384Key.dataRepresentation)
     }
 
+    var nioSSHPrivateKey: NIOSSHPrivateKey { NIOSSHPrivateKey(custom: signer) }
+
     /// The NIOSSH signer: each half signs inside the enclave.
-    var nioSSHPrivateKey: NIOSSHPrivateKey {
-        NIOSSHPrivateKey(custom: MLDSA87P384SSH.DelegatedPrivateKey(
+    var signer: MLDSA87P384SSH.DelegatedPrivateKey {
+        MLDSA87P384SSH.DelegatedPrivateKey(
             publicKey: publicKey,
             signMLDSA: { [mldsaKey] message, context in
                 try mldsaKey.signature(for: message, context: context)
@@ -79,7 +81,7 @@ nonisolated struct SecureEnclaveMLDSA87P384Key: Sendable {
             signECDSA: { [p384Key] message in
                 try p384Key.signature(for: message)
             }
-        ))
+        )
     }
 
     // MARK: - Stored form: two length-prefixed references

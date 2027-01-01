@@ -451,7 +451,7 @@ enum TrzszSpawnHelper {
             var targetSettings = SSHClientSettings(
                 host: resolvedHost,
                 port: sshConfig.port,
-                authenticationMethod: { authMethod },
+                authenticationMethod: { authMethod.method },
                 hostKeyValidator: targetHostKeyValidator
             )
             targetSettings.algorithms = .all
@@ -474,7 +474,7 @@ enum TrzszSpawnHelper {
                 })
                 jumps = [BootstrapConnection(client: jumpClient, host: jumpConnectHost)]
                     + zip(extraHops, extraClients).map { BootstrapConnection(client: $1, host: $0.host) }
-                targetClient = try await (extraClients.last ?? jumpClient).jump(to: targetSettings)
+                targetClient = try await authMethod.jump(from: extraClients.last ?? jumpClient, settings: targetSettings)
             } catch {
                 try? await jumpClient.close()
                 throw error
@@ -506,7 +506,7 @@ enum TrzszSpawnHelper {
         var settings = SSHClientSettings(
             host: resolvedHost,
             port: sshConfig.port,
-            authenticationMethod: { authMethod },
+            authenticationMethod: { authMethod.method },
             hostKeyValidator: hostKeyValidator
         )
         settings.algorithms = .all
@@ -519,7 +519,7 @@ enum TrzszSpawnHelper {
         }
         let client: SSHClient
         do {
-            client = try await SSHClient.connect(on: directChannel, settings: settings)
+            client = try await authMethod.connect(on: directChannel, settings: settings)
         } catch {
             try? await directChannel.close()
             throw error
@@ -533,7 +533,7 @@ enum TrzszSpawnHelper {
     private static func buildAuthMethod(
         for sshConfig: SSHConfig,
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)?
-    ) async throws -> SSHAuthenticationMethod {
+    ) async throws -> SSHAuthAttempt {
         var authMethod = sshConfig.authMethod
         if case .savedPassword = authMethod {
             guard let password = try? await SSHPasswordManager.shared.loadPassword(

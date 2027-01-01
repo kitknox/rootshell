@@ -302,7 +302,7 @@ struct SSHExecuteTool: MCPTool {
                 error: "Saved password auth requires interactive prompt. Configure key-based authentication for MCP access.")
 
         default:
-            return SSHAuthAttempt(try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: authMethod))
+            return try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: authMethod)
         }
     }
 
@@ -312,6 +312,6 @@ struct SSHExecuteTool: MCPTool {
         guard let defaultKey = SSHKeyManager.shared.savedKeys.first else {
             throw MCPError.authenticationFailed(error)
         }
-        return SSHAuthAttempt(try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: .key(defaultKey.id)))
+        return try await SSHConnectionHelper.buildAuthMethod(username: username, authMethod: .key(defaultKey.id))
     }
 }

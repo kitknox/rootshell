@@ -128,6 +128,7 @@ class SSHKeyAuthManager: ObservableObject {
     ///   context can sign silently within a session.
     func makeSecureEnclaveContext(for key: SSHKey, reason: String) -> LAContext? {
         guard key.authRequirement != .none else { return nil }
+        if key.requiresBiometricsOnly { return .biometricsOnly(reason: reason) }
         let context = LAContext()
         context.localizedReason = reason
         context.touchIDAuthenticationAllowableReuseDuration =

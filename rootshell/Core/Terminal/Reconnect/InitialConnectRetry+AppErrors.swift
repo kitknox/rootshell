@@ -16,7 +16,7 @@ extension InitialConnectRetry {
     /// authenticator, or reopen a system sheet the user just cancelled.
     static func isPermanentCredentialFailure(_ error: Error) -> Bool {
         switch error {
-        case is CancellationError, is SecurityKeyFailure, is AppleFIDO2Error, is YubiKeyError:
+        case is CancellationError, is SecurityKeyFailure, is AppleFIDO2Error, is YubiKeyError, is SecureEnclaveBiometricFailure:
             return true
         // A protected key may fail local authentication before the signer runs.
         case KeychainManager.KeychainError.authenticationCancelled,

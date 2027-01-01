@@ -16,6 +16,10 @@ nonisolated struct SecureEnclaveKeyInfo: Codable, Hashable, Sendable {
     let publicKeyX963: Data
     /// When the enclave key was generated.
     let createdDate: Date
+    /// True when the enclave accepts only the biometrics enrolled at creation,
+    /// with no passcode fallback. `SecureEnclaveStoredReference` is the
+    /// authority; this copy is for display and can be lost by older builds.
+    var biometricsOnly: Bool?
 }
 
 /// Kinds of key the Secure Enclave can generate.
@@ -232,6 +236,16 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
     /// True when this key is backed by a provider-managed platform passkey.
     var isPasskey: Bool {
         return appleFIDO2Info?.backing == .platformPasskey
+    }
+
+    /// True when every signature needs its own biometric check. Kept beside
+    /// `authRequirement` (`.perUse`) so older builds can still decode the key.
+    var requiresBiometricsOnly: Bool { secureEnclaveInfo?.biometricsOnly == true }
+
+    var authDisplayName: String {
+        requiresBiometricsOnly
+            ? String(localized: "Biometrics Only", comment: "Key auth requirement: biometrics for every signature, no passcode")
+            : authRequirement.displayName
     }
 
     /// Returns true if this key requires a hardware device for signing

@@ -1123,7 +1123,7 @@ final class FlexibleAuthDelegate: NIOSSHClientUserAuthenticationDelegate {
                 let appleFIDO2NIO = createAppleFIDO2PrivateKey(reference: reference)
                 key = NIOSSHPrivateKey(custom: appleFIDO2NIO)
                 keyDescription = "apple-fido2"
-            case .secureEnclave(let nioKey):
+            case .secureEnclave(let nioKey, _):
                 // Signing stays in the enclave
                 Self.logger.info("Auth - Trying key \(self.publicKeyIndex)/\(self.privateKeys.count): Secure Enclave")
                 key = nioKey

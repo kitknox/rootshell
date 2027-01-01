@@ -241,7 +241,7 @@ class SSHAgentSigner {
         let dataBytes = Data(buffer: data)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey, _):
             return try signWithNIOSSH(key: nioKey, keyType: keyType, data: dataBytes, flags: flags)
         case .rsa(let rsaKey):
             return try signWithRSA(key: rsaKey, data: dataBytes, flags: flags)
@@ -275,7 +275,7 @@ class SSHAgentSigner {
         let dataBytes = Data(buffer: data)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey, _):
             if keyType == .nativeFIDO2 {
                 #if os(iOS) && (!targetEnvironment(macCatalyst) || STANDALONE)
                 // Resolve the exact public key just approved. Going through the
@@ -427,7 +427,7 @@ class SSHAgentSigner {
         var buffer = ByteBufferAllocator().buffer(capacity: 256)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey, _):
             // Composite keys write their own blob: this preserves the wire
             // type of legacy hybrid keys and the nested ML-DSA-87 + P-384 layout.
             if keyType == .nativeFIDO2 || keyType == .mldsa44Ed25519 || keyType == .mldsa87P384 || keyType == .secureEnclaveMLDSA87P384 {

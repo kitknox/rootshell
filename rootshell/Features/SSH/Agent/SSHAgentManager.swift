@@ -236,6 +236,9 @@ final class SSHAgentManager: ObservableObject {
             default:
                 throw error
             }
+        } catch is SecureEnclaveBiometricFailure {
+            Self.logger.warning("Key authentication failed")
+            return nil
         }
 
         // Step 4: Perform the signing (use async for YubiKey support)
@@ -282,7 +285,7 @@ final class SSHAgentManager: ObservableObject {
         var buffer = ByteBufferAllocator().buffer(capacity: 256)
 
         switch keyVariant {
-        case .nioSSH(let nioKey), .secureEnclave(let nioKey):
+        case .nioSSH(let nioKey), .secureEnclave(let nioKey, _):
             // Use the OpenSSH format to get the public key blob
             let openSSHString = String(openSSHPublicKey: nioKey.publicKey)
             let components = openSSHString.split(separator: " ", maxSplits: 1)

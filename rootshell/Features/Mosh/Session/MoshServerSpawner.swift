@@ -420,7 +420,7 @@ final class MoshServerSpawner {
             var targetSettings = SSHClientSettings(
                 host: resolvedHost,
                 port: port,
-                authenticationMethod: { authMethod },
+                authenticationMethod: { authMethod.method },
                 hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
                     for: config.host,
                     port: port,
@@ -434,7 +434,7 @@ final class MoshServerSpawner {
             targetSettings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer] message, _ in
                 authBannerBuffer.append(message)
             }
-            return try await lastHop.jump(to: targetSettings)
+            return try await authMethod.jump(from: lastHop, settings: targetSettings)
         }
 
         // Direct connection using pre-resolved IP
@@ -445,7 +445,7 @@ final class MoshServerSpawner {
         var settings = SSHClientSettings(
             host: resolvedHost,
             port: port,
-            authenticationMethod: { authMethod },
+            authenticationMethod: { authMethod.method },
             // Keyed by the configured hostname, not the resolved IP — same
             // identity the terminal validates against.
             hostKeyValidator: SSHConnectionHelper.buildHostKeyValidator(
@@ -461,7 +461,7 @@ final class MoshServerSpawner {
             authBannerBuffer.append(message)
         }
         do {
-            return try await SSHClient.connect(on: directChannel, settings: settings)
+            return try await authMethod.connect(on: directChannel, settings: settings)
         } catch {
             try? await directChannel.close()
             throw error
@@ -473,7 +473,7 @@ final class MoshServerSpawner {
     /// Builds authentication method for main config, resolving savedPassword inline from keychain.
     /// Threads the keyboard-interactive callback so a mosh-server bootstrap to a
     /// 2FA/OTP/PAM server can prompt the user.
-    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthenticationMethod {
+    private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
         var authMethod = config.authMethod
         if case .savedPassword = authMethod {
             guard let password = try? await SSHPasswordManager.shared.loadPassword(

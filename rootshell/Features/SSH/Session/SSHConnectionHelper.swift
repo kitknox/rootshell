@@ -95,9 +95,9 @@ enum SSHConnectionHelper {
         authMethod: SSHConfig.AuthMethod,
         sessionName: String = "",
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil,
-        lifetime: FallbackAuthLifetime = FallbackAuthLifetime(),
         batchMode: Bool = false
-    ) async throws -> SSHAuthenticationMethod {
+    ) async throws -> SSHAuthAttempt {
+        let lifetime = FallbackAuthLifetime()
         let configured = try await makeConfiguredAuthMethod(
             batchMode: batchMode, lifetime: lifetime,
             username: username,
@@ -108,9 +108,41 @@ enum SSHConnectionHelper {
 
         // `.none` already opens with the none method; wrapping would offer it twice.
         if case .none = authMethod {
-            return configured
+            return SSHAuthAttempt(configured, lifetime: lifetime)
         }
-        return .custom(NoneProbeAuthDelegate(username: username, inner: configured))
+        return SSHAuthAttempt(.custom(NoneProbeAuthDelegate(username: username, inner: configured)), lifetime: lifetime)
+    }
+
+    /// A loaded key with its certificate.
+    static func keyCandidate(
+        _ variant: SSHPrivateKeyVariant, keyID: UUID, username: String, batchMode: Bool = false
+    ) -> SSHAuthKeyCandidate {
+        SSHAuthKeyCandidate(
+            loaded: variant,
+            certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: keyID, username: username)
+        ) {
+            try await loadIdentity(keyID, batchMode: batchMode)
+        }
+    }
+
+    /// The delegate for a single key. `lifetime` must belong to the attempt, so
+    /// a disconnect also dismisses a prompt for the second load.
+    static func keyDelegate(
+        for candidate: SSHAuthKeyCandidate, username: String, lifetime: FallbackAuthLifetime,
+        publicKeyAuthMode: NIOSSHUserAuthenticationOffer.Offer.PrivateKey.AuthenticationMode = .signedRequest
+    ) -> NIOSSHClientUserAuthenticationDelegate {
+        if candidate.reloadPlainKey != nil {
+            return MultiKeyAuthDelegate(
+                username: username, candidates: [candidate], publicKeyAuthMode: publicKeyAuthMode, lifetime: lifetime
+            )
+        }
+        return NIOKeyAuthDelegate(
+            username: username,
+            privateKey: candidate.nioPrivateKey,
+            legacyRSAKey: candidate.legacyRSAAuthenticationKey,
+            certifiedKey: candidate.certifiedKey,
+            publicKeyAuthMode: publicKeyAuthMode
+        )
     }
 
     private static func loadIdentity(_ keyID: UUID, batchMode: Bool) async throws -> SSHPrivateKeyVariant {
@@ -145,22 +177,17 @@ enum SSHConnectionHelper {
 
         case .key(let keyID):
             let keyVariant = try await loadIdentity(keyID, batchMode: batchMode)
-            let certifiedKey = SSHKeyManager.shared.usableCertifiedKey(forKeyID: keyID, username: username)
+            let candidate = keyCandidate(keyVariant, keyID: keyID, username: username, batchMode: batchMode)
 
             // Citadel's .rsa shortcut cannot carry a certificate; keep it only for
             // the plain non-probe RSA path so existing behavior is unchanged.
-            if onKeyboardInteractiveChallenge == nil, certifiedKey == nil,
+            if onKeyboardInteractiveChallenge == nil, candidate.certifiedKey == nil,
                case .rsa(let rsaKey) = keyVariant, publicKeyAuthMode != .probeThenSign {
                 return .rsa(username: username, privateKey: rsaKey)
             }
 
-            let candidate = SSHAuthKeyCandidate(variant: keyVariant, certifiedKey: certifiedKey)
-            let key = NIOKeyAuthDelegate(
-                username: username,
-                privateKey: candidate.nioPrivateKey,
-                legacyRSAKey: candidate.legacyRSAAuthenticationKey,
-                certifiedKey: certifiedKey,
-                publicKeyAuthMode: publicKeyAuthMode
+            let key = keyDelegate(
+                for: candidate, username: username, lifetime: lifetime, publicKeyAuthMode: publicKeyAuthMode
             )
             return onKeyboardInteractiveChallenge == nil ? .custom(key) : interactive(key)
 
@@ -294,12 +321,10 @@ enum SSHConnectionHelper {
                 sessionName: sessionName, onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
             )
         }
-        let lifetime = FallbackAuthLifetime()
-        let method = try await buildAuthMethod(
+        return try await buildAuthMethod(
             username: username, authMethod: authMethod, sessionName: sessionName,
-            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge, lifetime: lifetime, batchMode: batchMode
+            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge, batchMode: batchMode
         )
-        return SSHAuthAttempt(method, lifetime: lifetime)
     }
 
     /// Build a multi-key auth method that tries primary key then fallbacks in order
@@ -312,10 +337,7 @@ enum SSHConnectionHelper {
         onKeyboardInteractiveChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? = nil
     ) async throws -> SSHAuthAttempt {
         let primaryKey = try await loadIdentity(primaryKeyID, batchMode: batchMode)
-        let primary = SSHAuthKeyCandidate(
-            variant: primaryKey,
-            certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: primaryKeyID, username: username)
-        )
+        let primary = keyCandidate(primaryKey, keyID: primaryKeyID, username: username, batchMode: batchMode)
 
         // Loading can prompt for Touch ID or certificate sign-in. Wait until
         // the server asks for another public key before doing either.
@@ -324,10 +346,7 @@ enum SSHConnectionHelper {
                 try await loadFallback(keyID: fallbackID) {
                     let key = try await loadIdentity(fallbackID, batchMode: batchMode)
                     try Task.checkCancellation()
-                    return SSHAuthKeyCandidate(
-                        variant: key,
-                        certifiedKey: SSHKeyManager.shared.usableCertifiedKey(forKeyID: fallbackID, username: username)
-                    )
+                    return keyCandidate(key, keyID: fallbackID, username: username, batchMode: batchMode)
                 }
             }
         }

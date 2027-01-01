@@ -29,8 +29,8 @@ enum SSHPrivateKeyVariant: @unchecked Sendable {
     /// Secure Enclave key (P-256 or P-384), reconstructed from its
     /// device-bound `dataRepresentation`. Signing happens inside the
     /// enclave, so the key never leaves it. All-platform (the Secure
-    /// Enclave exists on visionOS too).
-    case secureEnclave(NIOSSHPrivateKey)
+    /// Enclave exists on visionOS too). Biometrics-only keys carry their check.
+    case secureEnclave(NIOSSHPrivateKey, SecureEnclaveBiometricCheck? = nil)
     #if targetEnvironment(macCatalyst) && STANDALONE
     /// Key served by an external OpenSSH agent (1Password, Secretive,
     /// ssh-agent). Signing round-trips over the agent's unix socket.
@@ -319,16 +319,24 @@ class SSHKeyManager: ObservableObject {
     ///   - authRequirement: `.none` signs silently while the device is
     ///     unlocked; `.perSession` / `.perUse` require Face ID / Touch ID
     ///     (or passcode) per the enclave key's own access control.
+    ///   - biometricsOnly: Requires a new biometric check for every signature
+    ///     and no passcode, whatever `authRequirement` says.
     /// - Returns: The created `SSHKey` (metadata only; the secret is in the
     ///   enclave).
     func createSecureEnclaveKey(
         name: String,
         kind: SecureEnclaveKeyKind = .p256,
-        authRequirement: KeyAuthRequirement = .perSession
+        authRequirement: KeyAuthRequirement = .perSession,
+        biometricsOnly: Bool = false
     ) throws -> SSHKey {
         guard SecureEnclave.isAvailable, kind.isAvailable else {
             throw SecureEnclaveError.unavailable
         }
+        // Never create a weaker key than the one asked for.
+        if biometricsOnly, !SSHKeyAuthManager.shared.isBiometricAvailable {
+            throw SecureEnclaveError.biometricsUnavailable
+        }
+        let authRequirement = biometricsOnly ? .perUse : authRequirement
 
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
         guard !trimmedName.isEmpty else {
@@ -336,12 +344,12 @@ class SSHKeyManager: ObservableObject {
         }
 
         let keyType = kind.keyType
-        Self.logger.info("Generating \(keyType.rawValue) key '\(trimmedName)' (auth=\(authRequirement.rawValue))")
+        Self.logger.info("Generating \(keyType.rawValue) key '\(trimmedName)' (auth=\(authRequirement.rawValue), biometricsOnly=\(biometricsOnly))")
 
         // Build the enclave key's access control. The biometric/passcode
         // gate (when requested) is enforced here, at the key, rather than on
         // the Keychain item that stores its reference.
-        let access = try Self.secureEnclaveAccessControl(for: authRequirement)
+        let access = try Self.secureEnclaveAccessControl(for: authRequirement, biometricsOnly: biometricsOnly)
 
         let x963: Data
         let dataRep: Data
@@ -392,7 +400,11 @@ class SSHKeyManager: ObservableObject {
             storageLevel: .deviceOnly,
             authRequirement: authRequirement
         )
-        sshKey.secureEnclaveInfo = SecureEnclaveKeyInfo(publicKeyX963: x963, createdDate: sshKey.createdDate)
+        sshKey.secureEnclaveInfo = SecureEnclaveKeyInfo(
+            publicKeyX963: x963,
+            createdDate: sshKey.createdDate,
+            biometricsOnly: biometricsOnly ? true : nil
+        )
 
         // Cache the SSH wire-format public blob so agent forwarding /
         // authorized_keys export never need the Keychain. GPG keygrips stay
@@ -408,7 +420,7 @@ class SSHKeyManager: ObservableObject {
         // double-prompt.
         do {
             try keychainManager.savePrivateKey(
-                dataRep,
+                SecureEnclaveStoredReference.encode(dataRep, biometricsOnly: biometricsOnly),
                 identifier: sshKey.id.uuidString,
                 storageLevel: .deviceOnly,
                 authRequirement: .none
@@ -449,12 +461,17 @@ class SSHKeyManager: ObservableObject {
     /// `.privateKeyUsage` is mandatory for enclave signing keys; when auth
     /// is required we add a biometric-with-passcode-fallback constraint
     /// (mirroring ``KeychainManager``'s software-key access control).
+    /// `biometricsOnly` never depends on what is available right now: a
+    /// lockout must fail, not turn into a passcode prompt.
     nonisolated private static func secureEnclaveAccessControl(
-        for authRequirement: KeyAuthRequirement
+        for authRequirement: KeyAuthRequirement,
+        biometricsOnly: Bool
     ) throws -> SecAccessControl {
         var flags: SecAccessControlCreateFlags = [.privateKeyUsage]
 
-        if authRequirement != .none {
+        if biometricsOnly {
+            flags.insert(.biometryCurrentSet)
+        } else if authRequirement != .none {
             let context = LAContext()
             let biometricsAvailable = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
             if biometricsAvailable {
@@ -825,29 +842,61 @@ class SSHKeyManager: ObservableObject {
     /// authentication (the async ``secureEnclaveVariantAuthenticated(for:)``
     /// path) does that, matching software-key behavior.
     private func secureEnclaveVariant(for savedKey: SSHKey) throws -> SSHPrivateKeyVariant {
-        let dataRep = try keychainManager.loadPrivateKey(identifier: savedKey.id.uuidString)
+        let (savedKey, dataRep) = try enclaveReference(for: savedKey)
         let authManager = SSHKeyAuthManager.shared
         let reason = "Authenticate to use '\(savedKey.name)'"
-        let context = authManager.cachedSecureEnclaveContext(for: savedKey.id)
+        // A biometrics-only key loaded here can only give its public key.
+        let context = savedKey.requiresBiometricsOnly ? nil : authManager.cachedSecureEnclaveContext(for: savedKey.id)
             ?? authManager.makeSecureEnclaveContext(for: savedKey, reason: reason)
+        let check = savedKey.requiresBiometricsOnly ? SecureEnclaveBiometricCheck(context) : nil
         do {
             return try .secureEnclave(Self.secureEnclaveNIOKey(
                 keyType: savedKey.keyType,
                 dataRepresentation: dataRep,
-                authenticationContext: context
-            ))
+                authenticationContext: context,
+                biometricCheck: check
+            ), check)
         } catch {
             Self.logger.error("Failed to reconstruct Secure Enclave key: \(error.localizedDescription)")
             throw LoadError.invalidKeyData
         }
     }
 
+    /// Corrects a key's displayed policy before it is used. Never prompts.
+    func restoreEnclavePolicy(forKeyID id: UUID) {
+        guard let key = findKey(id: id), key.secureEnclaveInfo != nil, !key.requiresBiometricsOnly else { return }
+        _ = try? enclaveReference(for: key)
+    }
+
+    /// The key's enclave reference, and the key with the policy stored beside
+    /// that reference. Restores metadata an older build rewrote without it.
+    private func enclaveReference(for savedKey: SSHKey) throws -> (key: SSHKey, reference: Data) {
+        let stored = SecureEnclaveStoredReference.decode(
+            try keychainManager.loadPrivateKey(identifier: savedKey.id.uuidString)
+        )
+        guard stored.biometricsOnly, !savedKey.requiresBiometricsOnly else { return (savedKey, stored.reference) }
+        var key = savedKey
+        key.secureEnclaveInfo?.biometricsOnly = true
+        key.authRequirement = .perUse
+        if let index = savedKeys.firstIndex(where: { $0.id == key.id }) {
+            savedKeys[index] = key
+            saveMetadata(of: key)
+        }
+        return (key, stored.reference)
+    }
+
     /// Rebuilds an enclave key from its stored reference, as the key's kind.
     nonisolated private static func secureEnclaveNIOKey(
         keyType: SSHKey.KeyType,
         dataRepresentation: Data,
-        authenticationContext: LAContext?
+        authenticationContext: LAContext?,
+        biometricCheck: SecureEnclaveBiometricCheck?
     ) throws -> NIOSSHPrivateKey {
+        if let biometricCheck {
+            return try biometricsOnlyNIOKey(
+                keyType: keyType, dataRepresentation: dataRepresentation, check: biometricCheck
+            )
+        }
         if keyType == .secureEnclaveMLDSA87P384 {
             guard #available(iOS 26, macOS 26, macCatalyst 26, visionOS 26, *) else {
                 throw SecureEnclaveError.unavailable
@@ -871,6 +920,48 @@ class SSHKeyManager: ObservableObject {
         return NIOSSHPrivateKey(secureEnclaveP256Key: key)
     }
 
+    /// Like ``secureEnclaveNIOKey``, but the enclave key is rebuilt for each
+    /// signature and signs once, spending `check`.
+    nonisolated private static func biometricsOnlyNIOKey(
+        keyType: SSHKey.KeyType,
+        dataRepresentation: Data,
+        check: SecureEnclaveBiometricCheck
+    ) throws -> NIOSSHPrivateKey {
+        if keyType == .secureEnclaveMLDSA87P384 {
+            guard #available(iOS 26, macOS 26, macCatalyst 26, visionOS 26, *) else {
+                throw SecureEnclaveError.unavailable
+            }
+            return NIOSSHPrivateKey(custom: SecureEnclaveBiometricKey(
+                publicKey: try SecureEnclaveMLDSA87P384Key(dataRepresentation: dataRepresentation).publicKey,
+                check: check
+            ) { context, data in
+                try SecureEnclaveMLDSA87P384Key(
+                    dataRepresentation: dataRepresentation, authenticationContext: context
+                ).signer.signature(for: data)
+            })
+        }
+        if keyType == .secureEnclaveP384 {
+            return NIOSSHPrivateKey(custom: SecureEnclaveBiometricKey(
+                publicKey: SecureEnclaveP384PublicKey(key: try SecureEnclaveP384Key(dataRepresentation: dataRepresentation).publicKey),
+                check: check
+            ) { context, data in
+                SecureEnclaveP384Signature(signature: try SecureEnclaveP384Key(
+                    dataRepresentation: dataRepresentation, authenticationContext: context
+                ).signature(for: data))
+            })
+        }
+        return NIOSSHPrivateKey(custom: SecureEnclaveBiometricKey(
+            publicKey: SecureEnclaveP256PublicKey(
+                key: try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: dataRepresentation).publicKey
+            ),
+            check: check
+        ) { context, data in
+            SecureEnclaveP256Signature(signature: try SecureEnclave.P256.Signing.PrivateKey(
+                dataRepresentation: dataRepresentation, authenticationContext: context
+            ).signature(for: data))
+        })
+    }
+
     /// Authenticate a Secure Enclave key at LOAD time (off the SSH event
     /// loop) and reconstruct it with the resulting context so the handshake
     /// signature is silent. A `.perSession` session is recorded only AFTER
@@ -879,7 +970,7 @@ class SSHKeyManager: ObservableObject {
     /// software-key path. Within a valid session the cached, authenticated
     /// context is reused without a new prompt.
     private func secureEnclaveVariantAuthenticated(for savedKey: SSHKey) async throws -> SSHPrivateKeyVariant {
-        let dataRep = try keychainManager.loadPrivateKey(identifier: savedKey.id.uuidString)
+        let (savedKey, dataRep) = try enclaveReference(for: savedKey)
         let authManager = SSHKeyAuthManager.shared
         let reason = "Authenticate to use '\(savedKey.name)'"
 
@@ -894,7 +985,10 @@ class SSHKeyManager: ObservableObject {
                 guard let fresh = authManager.makeSecureEnclaveContext(for: savedKey, reason: reason) else {
                     throw LoadError.invalidKeyData
                 }
-                let access = try Self.secureEnclaveAccessControl(for: savedKey.authRequirement)
+                let access = try Self.secureEnclaveAccessControl(
+                    for: savedKey.authRequirement,
+                    biometricsOnly: savedKey.requiresBiometricsOnly
+                )
                 // This context belongs only to the in-flight unlock. Invalidate
                 // it on disconnect without affecting cached or shared contexts.
                 try await withTaskCancellationHandler {
@@ -913,12 +1007,14 @@ class SSHKeyManager: ObservableObject {
             }
         }
 
+        let check = savedKey.requiresBiometricsOnly ? SecureEnclaveBiometricCheck(context) : nil
         do {
             return try .secureEnclave(Self.secureEnclaveNIOKey(
                 keyType: savedKey.keyType,
                 dataRepresentation: dataRep,
-                authenticationContext: context
-            ))
+                authenticationContext: context,
+                biometricCheck: check
+            ), check)
         } catch {
             Self.logger.error("Failed to reconstruct Secure Enclave key: \(error.localizedDescription)")
             throw LoadError.invalidKeyData
@@ -927,8 +1023,10 @@ class SSHKeyManager: ObservableObject {
 
     /// Bridge `LAContext.evaluateAccessControl`'s completion API to async,
     /// mapping user/app/system cancel to `LoadError.authenticationCancelled`,
-    /// a missing device passcode to `LoadError.authenticationUnavailable`, and
-    /// other failures to `LoadError.authenticationFailed`.
+    /// a missing device passcode to `LoadError.authenticationUnavailable`,
+    /// unusable biometrics to `SecureEnclaveBiometricFailure.unavailable` (only possible
+    /// without a passcode fallback), and other failures to
+    /// `LoadError.authenticationFailed`.
     nonisolated private static func evaluateAccessControl(
         _ access: SecAccessControl,
         on context: LAContext,
@@ -943,6 +1041,9 @@ class SSHKeyManager: ObservableObject {
                     continuation.resume(throwing: LoadError.authenticationCancelled)
                 } else if let laError = error as? LAError, laError.code == .passcodeNotSet {
                     continuation.resume(throwing: LoadError.authenticationUnavailable)
+                } else if let laError = error as? LAError,
+                          laError.code == .biometryLockout || laError.code == .biometryNotAvailable || laError.code == .biometryNotEnrolled {
+                    continuation.resume(throwing: SecureEnclaveBiometricFailure.unavailable)
                 } else {
                     continuation.resume(throwing: LoadError.authenticationFailed)
                 }
@@ -2959,6 +3060,7 @@ class SSHKeyManager: ObservableObject {
 
     enum SecureEnclaveError: LocalizedError {
         case unavailable
+        case biometricsUnavailable
         case accessControlFailed(CFError?)
         case creationFailed(Error)
 
@@ -2966,6 +3068,8 @@ class SSHKeyManager: ObservableObject {
             switch self {
             case .unavailable:
                 return "The Secure Enclave is not available on this device."
+            case .biometricsUnavailable:
+                return String(localized: "Biometrics are unavailable or locked, so a biometrics-only key can't be created. Set up or unlock Face ID, Touch ID, or Optic ID and try again.")
             case .accessControlFailed:
                 return "Could not configure Secure Enclave protection. A device passcode is required for biometric or passcode-protected keys."
             case .creationFailed(let error):
