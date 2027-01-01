@@ -19,6 +19,7 @@ public enum PushAgentLogoAttachment {
         "dsh": "DeepSeekLogo",
         "hermes": "HermesLogo",
         "agy": "AntigravityLogo",
+        "grok": "GrokLogo",
     ]
 
     /// Hooks identify agents with whatever their own CLI calls itself, so
@@ -35,6 +36,7 @@ public enum PushAgentLogoAttachment {
         if key.contains("oh-my-pi") || key == "ohmy-pi" || key.contains("omp") { return "OMPLogo" }
         if key.contains("hermes") { return "HermesLogo" }
         if key.contains("antigravity") { return "AntigravityLogo" }
+        if key.contains("grok") { return "GrokLogo" }
         if key.contains("deepseek") || key == "dsh" || key.contains("harness") { return "DeepSeekLogo" }
         if key.contains("claude") { return "ClaudeLogo" }
         if key.contains("codex") || key.contains("openai") { return "CodexLogo" }

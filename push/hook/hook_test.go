@@ -51,6 +51,15 @@ func TestParse(t *testing.T) {
 		{"agy_pretooluse.json", Antigravity, "", "", "", "", true},
 		{"agy_busy.json", Antigravity, "", "", "", "", true},
 		{"agy_failed_new_turn.json", Antigravity, "agy", "failed", "Antigravity · site", "", false},
+		{"grok_stop.json", Grok, "grok", "done", "Grok · site", "Fixed the missing import. The build passes now.", false},
+		{"grok_stop_shutdown.json", Grok, "", "", "", "", true},
+		{"grok_stop_failure.json", Grok, "grok", "failed", "Grok · site", "Rate limited. Try again later.", false},
+		{"grok_subagent.json", Grok, "", "", "", "", true},
+		{"grok_cancelled.json", Grok, "", "", "", "", true},
+		{"grok_question.json", Grok, "grok", "blocked", "Grok · site", "Tea or coffee?", false},
+		{"grok_pretooluse_other.json", Grok, "", "", "", "", true},
+		{"grok_elicitation.json", Grok, "grok", "blocked", "Grok · site", "User question requested", false},
+		{"grok_idle.json", Grok, "", "", "", "", true},
 	}
 	for _, tc := range cases {
 		e, err := Parse(tc.agent, fixture(t, tc.file))

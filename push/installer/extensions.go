@@ -34,6 +34,8 @@ func ConfigDir(t Tool, project bool) (string, error) {
 		dotDir = ".omp"
 	case Hermes:
 		dotDir = ".hermes"
+	case Grok:
+		dotDir = ".grok"
 	case Agy:
 		// User hooks are shared by the CLI and Antigravity's own backend.
 		dotDir = filepath.Join(".gemini", "config")
@@ -49,6 +51,9 @@ func ConfigDir(t Tool, project bool) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
+	}
+	if value := os.Getenv("GROK_HOME"); t == Grok && value != "" {
+		return filepath.Abs(value)
 	}
 	if t == Hermes {
 		if value := os.Getenv("HERMES_HOME"); value != "" {

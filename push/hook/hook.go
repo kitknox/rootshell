@@ -1,5 +1,5 @@
 // Package hook turns agent hook payloads (Claude Code, Codex, Pi, OMP, Hermes,
-// Antigravity) into
+// Antigravity, Grok) into
 // notification events. Parse reads only the agent's transcript; Route reads the
 // environment.
 package hook
@@ -42,12 +42,13 @@ const (
 	OMP         Agent = "omp"
 	Hermes      Agent = "hermes"
 	Antigravity Agent = "agy"
+	Grok        Agent = "grok"
 )
 
 // ParseAgent validates an agent identifier from the command line.
 func ParseAgent(s string) (Agent, error) {
 	switch Agent(s) {
-	case ClaudeCode, Codex, Pi, OMP, Hermes, Antigravity:
+	case ClaudeCode, Codex, Pi, OMP, Hermes, Antigravity, Grok:
 		return Agent(s), nil
 	default:
 		return "", fmt.Errorf("hook: unknown agent %q", s)
@@ -55,8 +56,8 @@ func ParseAgent(s string) (Agent, error) {
 }
 
 type Event struct {
-	Agent     string // claude-code | codex | pi | omp | hermes | agy
-	AgentName string // Claude Code | Codex | Pi | OMP | Hermes | Antigravity
+	Agent     string // claude-code | codex | pi | omp | hermes | agy | grok
+	AgentName string // Claude Code | Codex | Pi | OMP | Hermes | Antigravity | Grok
 	Status    string // done | blocked | failed
 	Title     string
 	Body      string
@@ -159,6 +160,8 @@ func Parse(agent Agent, data []byte) (*Event, error) {
 		return parseExtension(agent, &p)
 	case Antigravity:
 		return parseAntigravity(data)
+	case Grok:
+		return parseGrok(data)
 	default:
 		return nil, fmt.Errorf("hook: unknown agent %q", agent)
 	}

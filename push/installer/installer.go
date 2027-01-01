@@ -33,16 +33,17 @@ const (
 	OMP        Tool = "omp"
 	Hermes     Tool = "hermes"
 	Agy        Tool = "agy"
+	Grok       Tool = "grok"
 )
 
-var Tools = []Tool{ClaudeCode, Codex, Pi, OMP, Hermes, Agy}
+var Tools = []Tool{ClaudeCode, Codex, Pi, OMP, Hermes, Agy, Grok}
 
 func ParseTool(s string) (Tool, error) {
 	switch Tool(s) {
-	case ClaudeCode, Codex, Pi, OMP, Hermes, Agy:
+	case ClaudeCode, Codex, Pi, OMP, Hermes, Agy, Grok:
 		return Tool(s), nil
 	}
-	return "", fmt.Errorf("unknown tool %q (want claude-code, codex, pi, omp, hermes or agy)", s)
+	return "", fmt.Errorf("unknown tool %q (want claude-code, codex, pi, omp, hermes, agy or grok)", s)
 }
 
 func (t Tool) Name() string {
@@ -57,6 +58,8 @@ func (t Tool) Name() string {
 		return "Hermes"
 	case Agy:
 		return "Antigravity"
+	case Grok:
+		return "Grok"
 	}
 	return "Claude Code"
 }
@@ -65,6 +68,9 @@ func (t Tool) events() []string {
 	if t == Codex {
 		return []string{"Stop"}
 	}
+	if t == Grok {
+		return []string{"Stop", "StopFailure", "Notification", "PreToolUse"}
+	}
 	return []string{"Stop", "Notification", "PreToolUse"}
 }
 
@@ -72,14 +78,33 @@ func (t Tool) command() string {
 	return Command + " --agent " + string(t)
 }
 
-func (t Tool) hookAsync() bool {
-	// Codex exec tears down async hooks on exit. The synchronous sender only
-	// hands the payload to a detached child, so Codex barely waits.
-	return t != Codex
+// hookAsync is the entry's "async" value, nil to leave the key out.
+func (t Tool) hookAsync() any {
+	// Codex exec tears down async hooks on exit, and Grok reports the key as
+	// an error. Their synchronous sender only hands the payload to a detached
+	// child, so they barely wait.
+	switch t {
+	case Codex:
+		return false
+	case Grok:
+		return nil
+	}
+	return true
 }
 
-// matchers restricts an event to specific tools; PreToolUse only fires for questions.
-var matchers = map[string]string{"PreToolUse": "AskUserQuestion"}
+// matcher restricts an event to what should notify; PreToolUse only fires for
+// questions. Grok also raises a Notification for those, without their text.
+func (t Tool) matcher(event string) string {
+	switch {
+	case event == "PreToolUse" && t == Grok:
+		return "ask_user_question|AskQuestion"
+	case event == "PreToolUse":
+		return "AskUserQuestion"
+	case event == "Notification" && t == Grok:
+		return "permission_prompt"
+	}
+	return ""
+}
 
 // Path returns the hook file for the tool, project-local when project is set.
 func Path(t Tool, project bool) (string, error) {
@@ -92,6 +117,9 @@ func Path(t Tool, project bool) (string, error) {
 		return filepath.Join(dir, "plugins", "rootshell-push", "__init__.py"), nil
 	case Pi, OMP:
 		return filepath.Join(dir, "extensions", "rootshell-push.ts"), nil
+	case Grok:
+		// Grok reads every file in this directory, so ours holds only our hooks.
+		return filepath.Join(dir, "hooks", "rootshell-push.json"), nil
 	case Codex, Agy:
 		return filepath.Join(dir, "hooks.json"), nil
 	default:
@@ -258,12 +286,12 @@ func load(path string) (map[string]any, bool, error) {
 }
 
 func ourEntry(event string, t Tool) map[string]any {
-	g := map[string]any{
-		"hooks": []any{map[string]any{
-			"type": "command", "command": t.command(), "async": t.hookAsync(), "timeout": HookTimeout, TagKey: Tag,
-		}},
+	h := map[string]any{"type": "command", "command": t.command(), "timeout": HookTimeout, TagKey: Tag}
+	if async := t.hookAsync(); async != nil {
+		h["async"] = async
 	}
-	if m := matchers[event]; m != "" {
+	g := map[string]any{"hooks": []any{h}}
+	if m := t.matcher(event); m != "" {
 		g["matcher"] = m
 	}
 	return g
@@ -281,7 +309,7 @@ func isOurs(h any) bool {
 	}
 	cmd, _ := m["command"].(string)
 	cmd = strings.Join(strings.Fields(cmd), " ")
-	return cmd == Command || cmd == ClaudeCode.command() || cmd == Codex.command()
+	return cmd == Command || cmd == ClaudeCode.command() || cmd == Codex.command() || cmd == Grok.command()
 }
 
 // groupMatcher keys deduplication: copies under different matchers cover different events.
@@ -401,7 +429,11 @@ func install(doc map[string]any, t Tool) bool {
 				if !hookIsCurrent(hm, t) {
 					hm["type"] = "command"
 					hm["command"] = t.command()
-					hm["async"] = t.hookAsync()
+					if async := t.hookAsync(); async != nil {
+						hm["async"] = async
+					} else {
+						delete(hm, "async")
+					}
 					hm["timeout"] = HookTimeout
 					hm[TagKey] = Tag
 					evChanged = true

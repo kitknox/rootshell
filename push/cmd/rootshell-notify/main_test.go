@@ -499,7 +499,7 @@ func TestSetupAutoFindsProjectExtensions(t *testing.T) {
 
 func clearAgentOverrides(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"} {
+	for _, key := range []string{"PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE", "GROK_HOME"} {
 		t.Setenv(key, "")
 	}
 }
@@ -762,5 +762,95 @@ func TestHookToolsAutoDetectsAgyOnlyFromItsCLI(t *testing.T) {
 	tools, _, err := hookTools("auto", true)
 	if err != nil || len(tools) != 1 || tools[0] != installer.Agy {
 		t.Fatalf("auto with the agy CLI: %v %v", tools, err)
+	}
+}
+
+// Grok runs the hooks in Claude Code's settings as well as its own.
+func TestClaudeHookRunByGrokReportsAsGrokOnce(t *testing.T) {
+	clearAgentOverrides(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	t.Setenv(config.EnvPath, filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv(hookChildEnv, "")
+	cfg := &config.Config{Devices: []config.Device{testDevice(t, "phone", "rsc1.phone", "https://127.0.0.1:1", true)}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	var got hook.Event
+	oldDetach := detachHook
+	detachHook = func(args []string, data []byte) error {
+		calls = append(calls, strings.Join(args, " "))
+		return json.Unmarshal(data, &got)
+	}
+	t.Cleanup(func() { detachHook = oldDetach })
+	stop := `{"hookEventName":"stop","sessionId":"s","promptId":"p","cwd":"/srv/app","reason":"end_turn","lastAssistantMessage":"ok","hook_event_name":"Stop","session_id":"s","last_assistant_message":"ok"}`
+	send := func(agent string) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if code := run([]string{"hook", "--agent", agent}, strings.NewReader(stop), &out, &errb); code != exitOK || out.Len() != 0 {
+			t.Fatalf("code %d stdout %q", code, out.String())
+		}
+	}
+	t.Setenv("GROK_HOOK_EVENT", "stop")
+	send("claude-code")
+	if len(calls) != 1 || calls[0] != "--agent grok --parsed" || got.Agent != "grok" || got.Title != "Grok · app" {
+		t.Fatalf("calls %v event %+v", calls, got)
+	}
+	t.Setenv("GROK_HOOK_EVENT", "pre_tool_use")
+	send("claude-code")
+	t.Setenv("GROK_HOOK_EVENT", "stop")
+	if _, err := installer.Install(installer.Grok, true); err != nil {
+		t.Fatal(err)
+	}
+	send("claude-code")
+	send("grok")
+	if len(calls) != 2 {
+		t.Fatalf("the Claude Code copy should stay quiet once Grok has its own hook: %v", calls)
+	}
+}
+
+// An edited Grok hook silences only the inherited events it still covers.
+func TestInheritedGrokHookDefersPerNotificationType(t *testing.T) {
+	clearAgentOverrides(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(t.TempDir())
+	t.Setenv(config.EnvPath, filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv(hookChildEnv, "")
+	cfg := &config.Config{Devices: []config.Device{testDevice(t, "phone", "rsc1.phone", "https://127.0.0.1:1", true)}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	oldDetach := detachHook
+	detachHook = func([]string, []byte) error { sent++; return nil }
+	t.Cleanup(func() { detachHook = oldDetach })
+	t.Setenv("GROK_HOOK_EVENT", "notification")
+	send := func(kind string) int {
+		t.Helper()
+		sent = 0
+		in := `{"hookEventName":"notification","sessionId":"s","cwd":"/srv/app","notificationType":"` + kind + `","message":"m","timestamp":"t"}`
+		var out, errb bytes.Buffer
+		if code := run([]string{"hook", "--agent", "claude-code"}, strings.NewReader(in), &out, &errb); code != exitOK {
+			t.Fatal(code)
+		}
+		return sent
+	}
+	path := filepath.Join(home, ".grok", "hooks", "rootshell-push.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		covers               string
+		question, permission int
+	}{{"Stop", 1, 1}, {"PreToolUse", 0, 1}, {"Notification", 1, 0}} {
+		doc := `{"hooks":{"` + tc.covers + `":[{"hooks":[{"type":"command","command":"rootshell-notify hook --agent grok"}]}]}}`
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if q, p := send("elicitation_dialog"), send("permission_prompt"); q != tc.question || p != tc.permission {
+			t.Fatalf("%s: question %d permission %d", tc.covers, q, p)
+		}
 	}
 }

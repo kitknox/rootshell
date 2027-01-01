@@ -1,0 +1,16 @@
+{
+  "hookEventName": "stop",
+  "sessionId": "938b0f68-d9fc-429f-85f6-0ce7cf758b75",
+  "cwd": "/srv/site",
+  "workspaceRoot": "/srv/site",
+  "timestamp": "2027-01-01T17:46:03.779214+00:00",
+  "permissionMode": "auto",
+  "promptId": "10aa95ff-c3b3-4e22-bf54-3d7ec03705d3",
+  "reason": "end_turn",
+  "stopHookActive": false,
+  "lastAssistantMessage": "Fixed the missing import. The build passes now.",
+  "backgroundTasks": [],
+  "sessionCrons": [],
+  "hook_event_name": "Stop",
+  "last_assistant_message": "Fixed the missing import. The build passes now."
+}

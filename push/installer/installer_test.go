@@ -12,6 +12,7 @@ func setupHome(t *testing.T, tool Tool, fixture string) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GROK_HOME", "")
 	path, _ := Path(tool, false)
 	if fixture != "" {
 		raw, err := os.ReadFile(filepath.Join("testdata", fixture))
@@ -47,6 +48,7 @@ func TestInstallUninstallRoundTrip(t *testing.T) {
 		{ClaudeCode, "claude_settings.json"},
 		{Codex, "codex_hooks.json"},
 		{ClaudeCode, ""},
+		{Grok, ""},
 	} {
 		t.Run(string(tc.tool)+"/"+tc.fixture, func(t *testing.T) {
 			path := setupHome(t, tc.tool, tc.fixture)
@@ -73,14 +75,17 @@ func TestInstallUninstallRoundTrip(t *testing.T) {
 				groups := after["hooks"].(map[string]any)[ev].([]any)
 				group := groups[len(groups)-1].(map[string]any)
 				last := group["hooks"].([]any)[0].(map[string]any)
-				wantAsync, wantTimeout := true, float64(10)
+				var wantAsync any = true
+				wantTimeout := float64(10)
 				if tc.tool == Codex {
 					wantAsync = false
+				} else if tc.tool == Grok {
+					wantAsync = nil
 				}
 				if last["command"] != tc.tool.command() || last["async"] != wantAsync || last["timeout"] != wantTimeout || last[TagKey] != Tag {
 					t.Fatalf("%s: %+v", ev, last)
 				}
-				if m, _ := group["matcher"].(string); m != matchers[ev] {
+				if m, _ := group["matcher"].(string); m != tc.tool.matcher(ev) {
 					t.Fatalf("%s: matcher %q", ev, m)
 				}
 			}
