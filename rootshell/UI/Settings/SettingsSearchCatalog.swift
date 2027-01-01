@@ -418,7 +418,7 @@ extension SettingsSearchDestination {
                  keywords: ["multiplexer", "discover sessions", "discovery"])
         case .codingAgents:
             Meta(section: .terminal, title: String(localized: "Coding Agents"), systemImage: "sparkles.rectangle.stack",
-                 keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "detect", "inbox", "attention", "badge", "privacy"])
+                 keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "grok", "detect", "inbox", "attention", "badge", "privacy"])
         case .taskDetection:
             Meta(section: .terminal, title: String(localized: "Command Detection"), systemImage: "clock.badge.checkmark",
                  keywords: ["command", "task", "long running", "sudo", "password", "prompt", "build", "test", "pytest",
@@ -1113,7 +1113,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("agent-project-details", String(localized: "Project & Branch"), in: .codingAgents, icon: "folder.badge.questionmark",
                 keywords: ["project", "folder", "git", "branch", "look up", "details"]),
             row("agent-subscription-usage", String(localized: "Subscription Usage"), in: .codingAgents, icon: "gauge.with.needle",
-                keywords: ["subscription", "usage", "quota", "claude", "gauge"]),
+                keywords: ["subscription", "usage", "quota", "claude", "grok", "gauge"]),
             row("agent-image-previews", String(localized: "Image Previews"), in: .codingAgents, icon: "photo.on.rectangle",
                 keywords: ["image", "picture", "screenshot", "thumbnail", "gallery", "quick look"]),
             row("agent-include-question", String(localized: "Include the Question"), in: .codingAgents, icon: "text.bubble",

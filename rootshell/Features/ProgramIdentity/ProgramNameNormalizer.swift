@@ -86,6 +86,9 @@ nonisolated enum ProgramNameNormalizer {
     private static func collapseVersion(_ name: String) -> String {
         // macOS framework builds re-exec `python3` as `Python.app/Contents/MacOS/Python`.
         if name == "Python" { return "python" }
+        // `grok` links to `agent-host-2.0.31-macos-aarch64`, which sources that
+        // read the file name report, and tmux cuts short.
+        if name.hasPrefix("agent-host-"), name.dropFirst(11).first?.isNumber == true { return "grok" }
         // Versioned binaries the unversioned name links to: `emacs-31.1`, `gcc-14`.
         if let dash = name.lastIndex(of: "-"), dash != name.startIndex {
             let version = name[name.index(after: dash)...]

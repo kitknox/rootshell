@@ -203,7 +203,8 @@ nonisolated enum AgentUsageBrand: Equatable, Hashable, Sendable, Codable {
         "opencode-go": "OpenCodeLogo",
         "opencode": "OpenCodeLogo",
         "gitlab-duo": "GitLabLogo",
-        "xai-oauth": "XAILogo",
+        // Signed in to Grok, as opposed to xAI's API.
+        "xai-oauth": "GrokLogo",
         "xai": "XAILogo",
         "zai": "ZAILogo",
         "kimi-code": "KimiLogo",
@@ -245,6 +246,10 @@ nonisolated enum AgentUsageBrand: Equatable, Hashable, Sendable, Codable {
     /// The native Antigravity lane's brand. Shares oh-my-pi's provider id so
     /// an omp-reported Antigravity account dedupes against it.
     static let antigravity = AgentUsageBrand.other(id: "google-antigravity", label: "Antigravity")
+
+    /// The native Grok lane's brand, under oh-my-pi's id for a Grok sign-in
+    /// for the same reason.
+    static let grok = AgentUsageBrand.other(id: "xai-oauth", label: "Grok")
 
     /// oh-my-pi provider id -> brand. Its ids come from
     /// `packages/ai/src/usage/*`; anything unrecognized keeps its id so a
@@ -332,6 +337,7 @@ nonisolated struct AgentUsageSnapshot: Equatable, Sendable, Codable {
         // that lane is that one probe yields several.
         case .omp: return .other(id: "omp", label: "oh-my-pi")
         case .antigravity: return .antigravity
+        case .grok: return .grok
         }
     }
 

@@ -137,7 +137,7 @@ struct AgentDetectionGuideView: View {
                     GuideRow(
                         icon: "gauge.with.needle",
                         title: "What You See",
-                        description: "How much of your Claude, Codex, GitHub Copilot or Antigravity allowance is used, at the bottom of the tab sidebar, for agents currently running in a tab."
+                        description: "How much of your Claude, Codex, GitHub Copilot, Antigravity or Grok allowance is used, at the bottom of the tab sidebar, for agents currently running in a tab."
                     )
 
                     Divider()
@@ -152,7 +152,7 @@ struct AgentDetectionGuideView: View {
 
                     GuideRow(
                         icon: "text.page",
-                        title: "Oh My Pi and Antigravity",
+                        title: "Oh My Pi, Antigravity and Grok",
                         description: "These are asked for their own usage summary on the host, and their sign-ins are never read. Oh My Pi can be signed in to several providers at once, so every account it reports appears."
                     )
 

@@ -251,14 +251,15 @@ nonisolated enum AgentUsageTuning {
     /// slower would leave ours staler than the CLI's own display.
     static let ompFetchFloor: TimeInterval = 5 * 60
 
-    /// Antigravity's quota is asked on the host each probe, so the probe
-    /// cadence is the fetch cadence.
-    static let antigravityFetchFloor: TimeInterval = 5 * 60
-    /// Antigravity probes run on their own: one `agy -p /usage` run of up to
-    /// 15 s (direct, or through a multiplexer server once the keychain check
+    /// Antigravity's and Grok's quotas are asked on the host each probe, so
+    /// the probe cadence is the fetch cadence.
+    static let hostReportFetchFloor: TimeInterval = 5 * 60
+    /// These probes run on their own: one `agy -p /usage` run of up to 15 s
+    /// (direct, or through a multiplexer server once the keychain check
     /// has picked one), plus slack for those checks and the link.
-    static let antigravityProbeTimeout: TimeInterval = 40
-    static let antigravityProbeMaxBytes = 256 * 1024
+    /// `grok usage` and `grok whoami` take up to 20 s.
+    static let hostReportProbeTimeout: TimeInterval = 40
+    static let hostReportProbeMaxBytes = 256 * 1024
     /// Wait before retrying a probe that found tssh's probe slot occupied.
     static let probeBusyRetry: TimeInterval = 10
     /// The same wait while a manual Refresh is pending.
@@ -270,7 +271,7 @@ nonisolated enum AgentUsageTuning {
         case .codex: return codexFetchFloor
         case .copilot: return copilotFetchFloor
         case .omp: return ompFetchFloor
-        case .antigravity: return antigravityFetchFloor
+        case .antigravity, .grok: return hostReportFetchFloor
         }
     }
 }

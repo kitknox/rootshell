@@ -365,6 +365,7 @@ nonisolated enum AgentInboxAgentID {
         if key.contains("cursor") { return "cursor" }
         if key.contains("opencode") { return "opencode" }
         if key.contains("antigravity") { return "agy" }
+        if key.contains("grok") { return "grok" }
         if key == "pi" || key.hasPrefix("pi-") { return "pi" }
         return key
     }

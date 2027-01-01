@@ -19,6 +19,9 @@ final class ProgramIdentityTests: XCTestCase {
         XCTAssertEqual(ProgramNameNormalizer.normalize(name: "ruby3.3"), "ruby")
         XCTAssertEqual(ProgramNameNormalizer.normalize(name: "emacs-31.1"), "emacs")
         XCTAssertEqual(ProgramNameNormalizer.normalize(name: "/usr/bin/gcc-14"), "gcc")
+        // `grok` links to a file named for its version; tmux cuts the name short.
+        XCTAssertEqual(ProgramNameNormalizer.normalize(name: "agent-host-2.0.31-macos-aarch64"), "grok")
+        XCTAssertEqual(ProgramNameNormalizer.normalize(name: "agent-host-2.0."), "grok")
         XCTAssertEqual(ProgramNameNormalizer.normalize(name: "mosh-client"), "mosh-client")
         XCTAssertEqual(ProgramNameNormalizer.normalize(name: "perldoc"), "perldoc")
         XCTAssertEqual(ProgramNameNormalizer.normalize(name: "nodemon"), "nodemon")

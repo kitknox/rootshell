@@ -339,6 +339,9 @@ nonisolated struct AgentDetectionManifest {
         var commands: Set<String>
         /// OSC 7501 `app` names that aren't the agent's id.
         var programStatusApps: Set<String> = []
+        /// Clears its OSC 7501 record as it exits, so an idle record means it
+        /// is still there even when nothing on screen shows it.
+        var clearsProgramStatus = false
         /// Identity-grade OSC title patterns, distinctive per agent.
         var titlePatterns: [Regex<AnyRegexOutput>]
         /// Identity-grade screen signatures; any applicable matching
@@ -346,6 +349,11 @@ nonisolated struct AgentDetectionManifest {
         var screenSignatures: [Signature]
         /// Classification rules, priority-descending, file order on ties.
         var rules: [Rule]
+
+        /// Every classification rule reads the title or progress, none the screen.
+        var isTitleOnly: Bool {
+            !rules.isEmpty && rules.allSatisfy { $0.region == "osc_title" || $0.region == "osc_progress" }
+        }
     }
 
     var snapshotRows: Int
@@ -971,6 +979,7 @@ nonisolated struct AgentDetectionManifest {
                 progressRegion: progressRegion,
                 commands: Set(entry.identity?.commands ?? []),
                 programStatusApps: Set(entry.identity?.programStatusApps ?? []),
+                clearsProgramStatus: entry.identity?.clearsProgramStatus ?? false,
                 titlePatterns: titlePatterns,
                 screenSignatures: signatures,
                 rules: rules
@@ -1057,6 +1066,7 @@ nonisolated struct AgentDetectionManifest {
         var screenSignatures: [SignatureFile]?
         var commands: [String]?
         var programStatusApps: [String]?
+        var clearsProgramStatus: Bool?
     }
 
     private struct SignatureFile: Codable, Sendable {

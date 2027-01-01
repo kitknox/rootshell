@@ -28,6 +28,9 @@ nonisolated enum AgentUsageProvider: String, CaseIterable, Sendable, Codable {
     /// Antigravity (`agy`). A report lane like omp: the host runs
     /// `agy -p /usage --output-format json` and no token leaves it.
     case antigravity = "agy"
+    /// Grok's CLI. A report lane like omp: the host runs
+    /// `grok usage --json` and no token leaves it.
+    case grok
 
     var displayName: String {
         switch self {
@@ -38,13 +41,19 @@ nonisolated enum AgentUsageProvider: String, CaseIterable, Sendable, Codable {
         case .copilot: return "Copilot"
         case .omp: return "oh-my-pi"
         case .antigravity: return "Antigravity"
+        case .grok: return "Grok"
         }
     }
 
     /// True when the section returns a usage report rather than a credential.
     /// Such a lane must never reach the credential cache, the token store or
     /// the 401/digest machinery.
-    var yieldsUsageReport: Bool { self == .omp || self == .antigravity }
+    var yieldsUsageReport: Bool { self == .omp || probesAlone }
+
+    /// A report whose CLI starts slowly and asks its own service each time.
+    /// It gets a probe to itself, so a timeout costs no other provider its
+    /// answer.
+    var probesAlone: Bool { self == .antigravity || self == .grok }
 }
 
 /// One provider's credential-read outcome on one host.
@@ -101,7 +110,7 @@ nonisolated enum AgentUsageProbeCommand {
         let nonce = String(UUID().uuidString.prefix(8))
 
         var script = pathPrefix
-        if providers.contains(where: { $0 == .claude || $0 == .copilot || $0 == .antigravity }) {
+        if providers.contains(where: { $0 != .codex && $0 != .omp }) {
             script += bridgeHelpers
         }
         for provider in providers {
@@ -111,6 +120,7 @@ nonisolated enum AgentUsageProbeCommand {
             case .copilot: script += copilotSection(nonce: nonce)
             case .omp: script += ompSection(nonce: nonce)
             case .antigravity: script += antigravitySection(nonce: nonce)
+            case .grok: script += grokSection(nonce: nonce)
             }
         }
         // Always succeed. A non-zero exit makes Citadel raise CommandFailed
@@ -346,6 +356,32 @@ nonisolated enum AgentUsageProbeCommand {
         """#
     }
 
+    /// Grok's plan usage from `grok usage --json`, its own report. Its
+    /// sign-in is a file grok reads and renews itself, so no Keychain is
+    /// involved and no token leaves the host. `grok whoami` adds the account,
+    /// which the report doesn't name, so one account on two hosts is one row.
+    private static func grokSection(nonce: String) -> String {
+        #"""
+
+        printf '::GKB_\#(nonce)::\n'
+        _gk=$(command -v grok 2>/dev/null)
+        [ -n "$_gk" ] || { [ -x "$HOME/.grok/bin/grok" ] && _gk="$HOME/.grok/bin/grok"; }
+        if [ -n "$_gk" ]; then
+          _gu=$(_uwatch 15 "$_gk" usage --json)
+          case "$_gu" in
+            *'"usedPercent"'*) printf '%s\n\#(grokAccountSeparator)\n' "$_gu"; _uwatch 5 "$_gk" whoami --format json; printf '\n';;
+            *) printf '::GKERR_\#(nonce)::\n';;
+          esac
+        else printf '::GKNONE_\#(nonce)::\n'; fi
+        printf '::GKE_\#(nonce)::\n'
+
+        """#
+    }
+
+    /// Between grok's usage report and its account. Payload structure, like
+    /// `copilotSourceSeparator`.
+    static let grokAccountSeparator = "::GKACCT::"
+
     /// Separates candidate credentials inside a copilot payload. Static on
     /// purpose (no nonce): it is payload structure, not protocol framing.
     static let copilotSourceSeparator = "::CPSRC::"
@@ -517,11 +553,16 @@ nonisolated enum AgentUsageProbeCommand {
             case "::AGE_\(nonce)::":
                 if current == .antigravity { close(.antigravity) }
                 current = nil
+            case "::GKB_\(nonce)::":
+                current = .grok; marker = nil; payloadLines = []
+            case "::GKE_\(nonce)::":
+                if current == .grok { close(.grok) }
+                current = nil
             case "::CLNONE_\(nonce)::", "::CXNONE_\(nonce)::", "::CPNONE_\(nonce)::",
-                 "::OMNONE_\(nonce)::", "::AGNONE_\(nonce)::":
+                 "::OMNONE_\(nonce)::", "::AGNONE_\(nonce)::", "::GKNONE_\(nonce)::":
                 if current != nil { marker = .absent }
             case "::CLERR_\(nonce)::", "::CXERR_\(nonce)::", "::CPERR_\(nonce)::",
-                 "::OMERR_\(nonce)::", "::AGERR_\(nonce)::":
+                 "::OMERR_\(nonce)::", "::AGERR_\(nonce)::", "::GKERR_\(nonce)::":
                 if current != nil { marker = .unreadable(keychainLocked: false) }
             case "::CLLOCKED_\(nonce)::", "::CPLOCKED_\(nonce)::", "::AGLOCKED_\(nonce)::":
                 if current != nil { marker = .unreadable(keychainLocked: true) }

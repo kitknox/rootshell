@@ -134,7 +134,7 @@ final class AgentUsageCenter {
             heldTokens.removeAll()
             credentialStates.removeAll()
             probesRerunPending.removeAll()
-            antigravityStates.removeAll()
+            hostReportStates.removeAll()
             // Nothing will land to settle these, so they cannot be left
             // spinning behind a closed feature.
             refreshingProviders.removeAll()
@@ -157,11 +157,11 @@ final class AgentUsageCenter {
 
         // The report lane is paced by its own clock, not by credential
         // state, so a deliberate refresh has to clear that instead.
-        if provider == .antigravity {
+        if provider.probesAlone {
             for key in presence.hostProviders where key.provider == provider {
                 // A fresh read, and a backoff forgiven.
-                antigravityStates.removeValue(forKey: key.hostKey)
-                antigravityProbeHealth[key.hostKey]?.recordSuccess()
+                hostReportStates.removeValue(forKey: key)
+                hostReportProbeHealth[key]?.recordSuccess()
             }
         } else if provider.yieldsUsageReport {
             for key in presence.hostProviders where key.provider == provider {
@@ -242,7 +242,7 @@ final class AgentUsageCenter {
             // A probe waiting out a busy slot is still pending: settling here
             // would end the spinner and drop the retry back to the slow wait.
             let probing = liveHosts.contains {
-                probesInFlight.contains($0.hostKey) || antigravityProbesInFlight.contains($0.hostKey)
+                probesInFlight.contains($0.hostKey) || hostReportProbesInFlight.contains($0.hostKey)
                     || (probeDeferredUntil[$0.hostKey].map { $0 > Date() } ?? false)
             }
             let fetching = liveHosts.contains { key in
@@ -378,18 +378,19 @@ final class AgentUsageCenter {
     }
     @ObservationIgnored private var ompProbeStates: [String: OMPProbeState] = [:]
 
-    // MARK: - Antigravity rows
+    // MARK: - Host report rows (Antigravity, Grok)
 
-    /// Antigravity's last answer per host. A report lane like omp: the host
-    /// runs `agy -p /usage`, so no credential is held here.
-    @ObservationIgnored private var antigravitySnapshots: [String: AgentUsageSnapshot] = [:]
+    /// The last answer per host of each provider that `probesAlone`. Report
+    /// lanes like omp: the host runs the agent's own usage command, so no
+    /// credential is held here.
+    @ObservationIgnored private var hostReportSnapshots: [AgentUsageHostCredentialKey: AgentUsageSnapshot] = [:]
 
-    private struct AntigravityProbeState {
+    private struct HostReportState {
         enum Status: Equatable {
             case ok
-            /// No `agy` on the host.
+            /// The agent isn't installed on the host.
             case absent
-            /// agy gave no usable report; keeps the last numbers.
+            /// The agent gave no usable report; keeps the last numbers.
             case failed
             case keychainLocked
         }
@@ -398,32 +399,34 @@ final class AgentUsageCenter {
 
         var interval: TimeInterval {
             switch status {
-            case .ok: return AgentUsageTuning.antigravityFetchFloor
+            case .ok: return AgentUsageTuning.hostReportFetchFloor
             case .absent: return AgentUsageTuning.absentCredentialTTL
             case .failed: return AgentUsageTuning.staleCredentialRetry
             case .keychainLocked: return AgentUsageTuning.unreadableRetry
             }
         }
-
-        var unavailableReason: AgentUsageUnavailableReason? {
-            status == .keychainLocked ? .keychainLocked : nil
-        }
     }
-    @ObservationIgnored private var antigravityStates: [String: AntigravityProbeState] = [:]
-    @ObservationIgnored private var antigravityProbesInFlight: Set<String> = []
-    @ObservationIgnored private var antigravityProbeHealth: [String: AgentRepositoryHostProbeHealth] = [:]
+    @ObservationIgnored private var hostReportStates: [AgentUsageHostCredentialKey: HostReportState] = [:]
+    /// Hosts running one of these probes. They take turns on a host.
+    @ObservationIgnored private var hostReportProbesInFlight: Set<String> = []
+    @ObservationIgnored private var hostReportProbeHealth:
+        [AgentUsageHostCredentialKey: AgentRepositoryHostProbeHealth] = [:]
     /// Hosts whose probe found the transport busy, and when to try again.
     @ObservationIgnored private var probeDeferredUntil: [String: Date] = [:]
 
-    private func liveAntigravityHosts(_ presence: Presence) -> [String] {
-        presence.hostProviders.filter { $0.provider == .antigravity }.map(\.hostKey).sorted()
+    private func liveHostReportKeys(
+        _ provider: AgentUsageProvider, _ presence: Presence
+    ) -> [AgentUsageHostCredentialKey] {
+        presence.hostProviders.filter { $0.provider == provider }.sorted { $0.hostKey < $1.hostKey }
     }
 
     /// One snapshot per account across live hosts, freshest first on ties.
-    private func antigravityAccounts(presence: Presence) -> [AgentUsageSnapshot] {
+    private func hostReportAccounts(
+        _ provider: AgentUsageProvider, presence: Presence
+    ) -> [AgentUsageSnapshot] {
         var best: [String: AgentUsageSnapshot] = [:]
-        for hostKey in liveAntigravityHosts(presence) {
-            guard let snapshot = antigravitySnapshots[hostKey] else { continue }
+        for key in liveHostReportKeys(provider, presence) {
+            guard let snapshot = hostReportSnapshots[key] else { continue }
             if let current = best[snapshot.accountKey], current.fetchedAt >= snapshot.fetchedAt {
                 continue
             }
@@ -432,65 +435,68 @@ final class AgentUsageCenter {
         return best.keys.sorted().compactMap { best[$0] }
     }
 
-    private func antigravityRow(_ snapshot: AgentUsageSnapshot, now: Date, others: Int) -> Row {
+    private func hostReportRow(_ snapshot: AgentUsageSnapshot, now: Date, others: Int) -> Row {
         Row(
-            provider: .antigravity,
-            brand: .antigravity,
+            provider: snapshot.provider,
+            brand: snapshot.brand,
             content: .usage(snapshot),
             isStale: now.timeIntervalSince(snapshot.fetchedAt)
-                > AgentUsageTuning.antigravityFetchFloor * 2,
+                > AgentUsageTuning.hostReportFetchFloor * 2,
             otherAccountCount: others)
     }
 
-    private func antigravityRows(presence: Presence, now: Date) -> [Row] {
-        let accounts = antigravityAccounts(presence: presence)
+    private func hostReportRows(
+        _ provider: AgentUsageProvider, presence: Presence, now: Date
+    ) -> [Row] {
+        let accounts = hostReportAccounts(provider, presence: presence)
         if let lead = accounts.max(by: {
             ($0.mostConstrained?.usedPercent ?? 0) < ($1.mostConstrained?.usedPercent ?? 0)
         }) {
-            return [antigravityRow(lead, now: now, others: accounts.count - 1)]
+            return [hostReportRow(lead, now: now, others: accounts.count - 1)]
         }
-        let reasons = liveAntigravityHosts(presence)
-            .compactMap { antigravityStates[$0]?.unavailableReason }
-        let reason: AgentUsageUnavailableReason? =
-            reasons.contains(.keychainLocked) ? .keychainLocked : reasons.first
-        guard let reason else { return [] }
+        guard liveHostReportKeys(provider, presence)
+            .contains(where: { hostReportStates[$0]?.status == .keychainLocked })
+        else { return [] }
         return [Row(
-            provider: .antigravity,
-            brand: .antigravity,
-            content: .unavailable(reason),
+            provider: provider,
+            brand: AgentUsageSnapshot.defaultBrand(for: provider),
+            content: .unavailable(.keychainLocked),
             isStale: false,
             otherAccountCount: 0)]
     }
 
-    private func applyAntigravityReadout(
+    private func applyHostReport(
         _ readout: AgentUsageCredentialReadout?,
-        hostKey: String,
+        key: AgentUsageHostCredentialKey,
         now: Date
     ) -> Bool {
-        let status: AntigravityProbeState.Status
+        let status: HostReportState.Status
         switch readout {
         case .payload(let payload):
-            if let snapshot = AgentUsageAntigravityReport.parse(payload, hostKey: hostKey, now: now) {
-                antigravitySnapshots[hostKey] = snapshot
+            let snapshot = key.provider == .grok
+                ? AgentUsageGrokReport.parse(payload, hostKey: key.hostKey, now: now)
+                : AgentUsageAntigravityReport.parse(payload, hostKey: key.hostKey, now: now)
+            if let snapshot {
+                hostReportSnapshots[key] = snapshot
                 status = .ok
             } else {
                 status = .failed
             }
         case .absent:
-            antigravitySnapshots.removeValue(forKey: hostKey)
+            hostReportSnapshots.removeValue(forKey: key)
             status = .absent
         case .unreadable(keychainLocked: true):
             status = .keychainLocked
         case .unreadable(keychainLocked: false):
             status = .failed
         case .none:
-            // Truncated section: the host's probe health owns the retry.
+            // Truncated section: the probe's own health owns the retry.
             return false
         }
-        antigravityStates[hostKey] = AntigravityProbeState(checkedAt: now, status: status)
+        hostReportStates[key] = HostReportState(checkedAt: now, status: status)
         Self.logger.debug(
             """
-            antigravity host=\(Self.tag(hostKey), privacy: .public) \
+            \(key.provider.rawValue, privacy: .public) host=\(Self.tag(key.hostKey), privacy: .public) \
             status=\(String(describing: status), privacy: .public)
             """)
         revision &+= 1
@@ -582,7 +588,13 @@ final class AgentUsageCenter {
         // `agy -p /usage` names no account, so any live native Antigravity
         // account covers omp's rather than showing one subscription twice.
         if snapshot.brand.dedupeID == AgentUsageBrand.antigravity.dedupeID,
-           !antigravityAccounts(presence: presence).isEmpty {
+           !hostReportAccounts(.antigravity, presence: presence).isEmpty {
+            return true
+        }
+        // The footer row shows one Grok account; any of them covers omp's.
+        if hostReportAccounts(.grok, presence: presence).contains(where: {
+            $0.brand.dedupeID == snapshot.brand.dedupeID && covers($0)
+        }) {
             return true
         }
         return rows.contains { row in
@@ -619,9 +631,11 @@ final class AgentUsageCenter {
                     otherAccountCount: 0))
             }
         }
-        // Antigravity counts as native for dedupe: an omp-reported Antigravity
-        // account defers to the lane that asked the host itself.
-        rows.append(contentsOf: antigravityRows(presence: presence, now: now))
+        // These count as native for dedupe: an omp-reported Antigravity or
+        // Grok account defers to the lane that asked the host itself.
+        for provider in AgentUsageProvider.allCases where provider.probesAlone {
+            rows.append(contentsOf: hostReportRows(provider, presence: presence, now: now))
+        }
         return rows
     }
 
@@ -702,9 +716,9 @@ final class AgentUsageCenter {
     ) -> [Row] {
         let presence = livePresence()
         let rows: [Row]
-        if provider == .antigravity {
-            rows = antigravityAccounts(presence: presence)
-                .map { antigravityRow($0, now: now, others: 0) }
+        if provider.probesAlone {
+            rows = hostReportAccounts(provider, presence: presence)
+                .map { hostReportRow($0, now: now, others: 0) }
         } else if provider.yieldsUsageReport {
             rows = ompAccountRows(presence: presence, now: now)
         } else {
@@ -736,9 +750,9 @@ final class AgentUsageCenter {
     /// Hosts whose credentials sit behind a locked keychain, named so the
     /// popover can point at the machine that needs attention.
     func keychainLockedHosts(provider: AgentUsageProvider) -> [String] {
-        if provider == .antigravity {
-            return antigravityStates.compactMap { hostKey, state in
-                state.status == .keychainLocked ? hostKey : nil
+        if provider.probesAlone {
+            return hostReportStates.compactMap { key, state in
+                key.provider == provider && state.status == .keychainLocked ? key.hostKey : nil
             }.sorted()
         }
         return credentialStates.compactMap { key, state in
@@ -820,19 +834,21 @@ final class AgentUsageCenter {
         for (hostKey, providers) in probeTargets {
             guard let owner = presence.owners[hostKey] else { continue }
             let deferred = probeDeferred(hostKey: hostKey, now: now)
-            // Antigravity probes alone: `agy -p /usage` is slow to start and
-            // calls Google, and a timeout must not cost the batch its answers.
-            // The two never overlap on a host, since tssh allows one probe per
-            // session.
-            let batch = providers.filter { $0 != .antigravity }
-            if !deferred, !batch.isEmpty, !antigravityProbesInFlight.contains(hostKey),
+            // Antigravity and Grok each probe alone: their CLIs are slow to
+            // start and ask their own service, and a timeout must not cost the
+            // batch its answers. Probes never overlap on a host, since tssh
+            // allows one per session; the next starts as this one lands.
+            let batch = providers.filter { !$0.probesAlone }
+            if !deferred, !batch.isEmpty, !hostReportProbesInFlight.contains(hostKey),
                hostProbeHealth[hostKey]?.canStart(now: now) != false {
                 dispatchProbe(hostKey: hostKey, providers: batch.sorted { $0.rawValue < $1.rawValue },
                               owner: owner, now: now)
             }
-            if providers.contains(.antigravity), !deferred, !probesInFlight.contains(hostKey),
-               antigravityProbeHealth[hostKey]?.canStart(now: now) != false {
-                dispatchAntigravityProbe(hostKey: hostKey, owner: owner, now: now)
+            if !deferred, !probesInFlight.contains(hostKey),
+               let key = providers.filter(\.probesAlone).sorted(by: { $0.rawValue < $1.rawValue })
+                   .map({ AgentUsageHostCredentialKey(hostKey: hostKey, provider: $0) })
+                   .first(where: { hostReportProbeHealth[$0]?.canStart(now: now) != false }) {
+                dispatchHostReportProbe(key, owner: owner, now: now)
             }
         }
 
@@ -863,11 +879,10 @@ final class AgentUsageCenter {
             // snapshot, so keying the guard on snapshots alone returned
             // early and stranded that clock for its full 30-minute TTL.
             .union(ompProbeStates.keys.filter { !liveOMPHosts.contains($0) })
-        let liveAntigravity = Set(liveAntigravityHosts(presence))
-        let departedAntigravity = Set(antigravitySnapshots.keys)
-            .union(antigravityStates.keys)
-            .filter { !liveAntigravity.contains($0) }
-        guard !departed.isEmpty || !departedOMP.isEmpty || !departedAntigravity.isEmpty
+        let departedReports = Set(hostReportSnapshots.keys)
+            .union(hostReportStates.keys)
+            .filter { !presence.hostProviders.contains($0) }
+        guard !departed.isEmpty || !departedOMP.isEmpty || !departedReports.isEmpty
         else { return }
         for key in departed {
             credentialStates.removeValue(forKey: key)
@@ -882,10 +897,10 @@ final class AgentUsageCenter {
             ompSnapshots.removeValue(forKey: hostKey)
             ompProbeStates.removeValue(forKey: hostKey)
         }
-        // Same for Antigravity.
-        for hostKey in departedAntigravity {
-            antigravitySnapshots.removeValue(forKey: hostKey)
-            antigravityStates.removeValue(forKey: hostKey)
+        // Same for the other report lanes.
+        for key in departedReports {
+            hostReportSnapshots.removeValue(forKey: key)
+            hostReportStates.removeValue(forKey: key)
         }
         revision &+= 1
     }
@@ -897,8 +912,8 @@ final class AgentUsageCenter {
         // completion, so that is not a slow poll but a continuous loop: one
         // remote exec channel per host, back to back, for as long as an
         // oh-my-pi session is open. Its own clock gates it instead.
-        if key.provider == .antigravity {
-            guard let state = antigravityStates[key.hostKey] else { return true }
+        if key.provider.probesAlone {
+            guard let state = hostReportStates[key] else { return true }
             return now.timeIntervalSince(state.checkedAt) >= state.interval
         }
         if key.provider.yieldsUsageReport {
@@ -1000,7 +1015,7 @@ final class AgentUsageCenter {
         }
     }
 
-    /// tssh's single probe slot was still held, usually by an `agy` run that
+    /// tssh's single probe slot was still held, usually by an agent run that
     /// outlived its caller's deadline. Not a host failure: nothing ran.
     /// Both probes wait a short beat and try again, with no backoff.
     private func deferProbes(hostKey: String) {
@@ -1017,20 +1032,22 @@ final class AgentUsageCenter {
         return until > now
     }
 
-    /// Antigravity's own probe: its own deadline, output cap and backoff, so a
-    /// slow host or Google outage never touches the other providers' probes.
-    private func dispatchAntigravityProbe(
-        hostKey: String,
+    /// A `probesAlone` provider's own probe: its own deadline, output cap and
+    /// backoff, so a slow host or an outage never touches the other
+    /// providers' probes.
+    private func dispatchHostReportProbe(
+        _ key: AgentUsageHostCredentialKey,
         owner: Ghostty.TerminalView,
         now: Date
     ) {
-        guard antigravityProbesInFlight.insert(hostKey).inserted else { return }
-        var health = antigravityProbeHealth[hostKey] ?? AgentRepositoryHostProbeHealth()
+        let (hostKey, provider) = (key.hostKey, key.provider)
+        guard hostReportProbesInFlight.insert(hostKey).inserted else { return }
+        var health = hostReportProbeHealth[key] ?? AgentRepositoryHostProbeHealth()
         health.recordStarted(now: now)
-        antigravityProbeHealth[hostKey] = health
+        hostReportProbeHealth[key] = health
 
         let (command, nonce) = AgentUsageProbeCommand.command(
-            providers: [.antigravity], pathPrefix: SSHConfig.remoteExecPathPrefix)
+            providers: [provider], pathPrefix: SSHConfig.remoteExecPathPrefix)
         let dispatchedEpoch = epoch
         let hostTag = Self.tag(hostKey)
 
@@ -1040,20 +1057,20 @@ final class AgentUsageCenter {
             do {
                 let output = try await RemoteExecProbe.run(
                     command, on: owner,
-                    timeout: AgentUsageTuning.antigravityProbeTimeout,
-                    maxResponseBytes: AgentUsageTuning.antigravityProbeMaxBytes)
+                    timeout: AgentUsageTuning.hostReportProbeTimeout,
+                    maxResponseBytes: AgentUsageTuning.hostReportProbeMaxBytes)
                 result = AgentUsageProbeCommand.parse(output: output, nonce: nonce)
             } catch RemoteExecProbe.ProbeError.busy {
                 busy = true
             } catch {
                 Self.logger.error(
                     """
-                    antigravity probe failed host=\(hostTag, privacy: .public): \
+                    \(provider.rawValue, privacy: .public) probe failed host=\(hostTag, privacy: .public): \
                     \(error.localizedDescription, privacy: .public)
                     """)
             }
             guard let self else { return }
-            self.antigravityProbesInFlight.remove(hostKey)
+            self.hostReportProbesInFlight.remove(hostKey)
             guard self.epoch == dispatchedEpoch, self.canWork else {
                 if self.canWork { self.refresh() }
                 return
@@ -1063,9 +1080,8 @@ final class AgentUsageCenter {
                 return
             }
             let now = Date()
-            let complete = self.applyAntigravityReadout(
-                result?.readouts[.antigravity], hostKey: hostKey, now: now)
-            var health = self.antigravityProbeHealth[hostKey] ?? AgentRepositoryHostProbeHealth()
+            let complete = self.applyHostReport(result?.readouts[provider], key: key, now: now)
+            var health = self.hostReportProbeHealth[key] ?? AgentRepositoryHostProbeHealth()
             if complete {
                 health.recordSuccess()
             } else {
@@ -1074,7 +1090,7 @@ final class AgentUsageCenter {
                     baseDelay: AgentUsageTuning.probeBackoffBase,
                     maximumDelay: AgentUsageTuning.probeBackoffMax)
             }
-            self.antigravityProbeHealth[hostKey] = health
+            self.hostReportProbeHealth[key] = health
             self.refresh()
         }
     }
@@ -1270,7 +1286,7 @@ final class AgentUsageCenter {
             accountKey = AgentUsageAccountKey.copilot(credentials, hostKey: key.hostKey)
             usable = true
             token = .copilot(credentials)
-        case .omp, .antigravity:
+        case .omp, .antigravity, .grok:
             // Unreachable by construction: applyProbeResult routes any lane
             // whose section returns a usage report to adoptOMPSnapshots
             // before reaching here, and that lane has no credential to adopt.
@@ -1556,9 +1572,9 @@ final class AgentUsageCenter {
             }
             var reportCheckedAt: Date?
             var reportInterval = AgentUsageTuning.ompFetchFloor
-            if key.provider == .antigravity, let agy = antigravityStates[key.hostKey] {
-                reportCheckedAt = agy.checkedAt
-                reportInterval = agy.interval
+            if key.provider.probesAlone, let report = hostReportStates[key] {
+                reportCheckedAt = report.checkedAt
+                reportInterval = report.interval
             } else if key.provider == .omp, let omp = ompProbeStates[key.hostKey] {
                 reportCheckedAt = omp.checkedAt
                 reportInterval = omp.absent
@@ -1569,11 +1585,11 @@ final class AgentUsageCenter {
                 canProbe: presence.owners[key.hostKey] != nil,
                 // Either probe holds the host: neither dispatches while the other runs.
                 probeInFlight: probesInFlight.contains(key.hostKey)
-                    || antigravityProbesInFlight.contains(key.hostKey),
+                    || hostReportProbesInFlight.contains(key.hostKey),
                 credential: state,
                 hostRetryAfter: [
-                    key.provider == .antigravity
-                        ? antigravityProbeHealth[key.hostKey]?.retryAfter
+                    key.provider.probesAlone
+                        ? hostReportProbeHealth[key]?.retryAfter
                         : hostProbeHealth[key.hostKey]?.retryAfter,
                     probeDeferredUntil[key.hostKey],
                 ].compactMap { $0 }.max(),

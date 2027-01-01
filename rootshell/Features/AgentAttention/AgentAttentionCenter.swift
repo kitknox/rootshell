@@ -1709,7 +1709,11 @@ final class AgentAttentionCenter {
         // herdr names the agent and its state for this pane.
         guard !monitor.externalAuthority else { return }
 
-        // A visible blocker owns the state even while the title animates.
+        // A visible blocker owns the state even while the title animates,
+        // unless the title is all there is: then a scan reads it.
+        if monitor.stableState == .blocked, monitor.agent?.isTitleOnly == true {
+            scheduleScan(monitor, reasonDelay: Tuning.contentQuiescence)
+        }
         guard !monitor.inStartupGrace, monitor.stableState != .blocked else { return }
         let held = monitor.agent?.id
         let excluded = monitor.programStatusAgentIDs

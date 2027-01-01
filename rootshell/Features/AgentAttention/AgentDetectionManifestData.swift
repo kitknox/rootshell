@@ -1854,6 +1854,51 @@ nonisolated enum AgentDetectionManifestData {
           ]
         },
         {
+          "id": "grok",
+          "displayName": "Grok",
+          "identity": {
+            "clearsProgramStatus": true,
+            "titlePatterns": [
+              " - grok$"
+            ],
+            "commands": [
+              "grok"
+            ]
+          },
+          "rules": [
+            {
+              "id": "osc_title_blocked",
+              "state": "blocked",
+              "priority": 1100,
+              "region": "osc_title",
+              "visibleBlocker": true,
+              "contains": [
+                "Action required"
+              ]
+            },
+            {
+              "id": "osc_title_question",
+              "state": "blocked",
+              "priority": 1100,
+              "region": "osc_title",
+              "visibleBlocker": true,
+              "regex": [
+                "^[\\u{2800}-\\u{28FF}] - Waiting for answers: "
+              ]
+            },
+            {
+              "id": "osc_title_working",
+              "state": "working",
+              "priority": 1050,
+              "region": "osc_title",
+              "visibleWorking": true,
+              "regex": [
+                "^[\\u{2800}-\\u{28FF}] - "
+              ]
+            }
+          ]
+        },
+        {
           "id": "helix",
           "displayName": "Helix"
         },

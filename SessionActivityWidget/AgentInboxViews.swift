@@ -79,6 +79,7 @@ enum AgentInboxMark {
         case "omp":                 return "circle.hexagongrid"
         case "opencode":            return "curlybraces"
         case "agy":                 return "atom"
+        case "grok":                return "circle.slash"
         case "helix":               return "waveform.path"
         case "vim":                 return "text.cursor"
         case "hermes":              return "bolt.horizontal"
@@ -98,6 +99,7 @@ enum AgentInboxMark {
         case "omp":       return Color(.sRGB, red: 0.55, green: 0.45, blue: 0.92, opacity: 1)
         case "opencode":  return Color(.sRGB, red: 0.90, green: 0.62, blue: 0.28, opacity: 1)
         case "agy":       return Color(.sRGB, red: 0.45, green: 0.72, blue: 1.00, opacity: 1)
+        case "grok":      return Color(.sRGB, red: 0.62, green: 0.66, blue: 0.72, opacity: 1)
         case "helix":     return Color(.sRGB, red: 0.96, green: 0.45, blue: 0.62, opacity: 1)
         case "vim":       return Color(.sRGB, red: 0.34, green: 0.78, blue: 0.44, opacity: 1)
         case "hermes":    return Color(.sRGB, red: 0.96, green: 0.70, blue: 0.30, opacity: 1)
@@ -117,6 +119,7 @@ enum AgentInboxMark {
         case "omp":      return "oh-my-pi"
         case "opencode": return "opencode"
         case "agy":      return "Antigravity"
+        case "grok":     return "Grok"
         case "helix":    return "Helix"
         case "vim":      return "Vim"
         case "hermes":   return "Hermes"

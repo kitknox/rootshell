@@ -172,6 +172,7 @@ struct AgentInboxGlyph: View {
         case "dsh": "DeepSeek"
         case "hermes": "Hermes"
         case "agy": "Antigravity"
+        case "grok": "Grok"
         default: agent
         }
     }

@@ -81,8 +81,14 @@ actor AgentScreenScanner {
         if reported {
             // External reports own state. Only fleet rows and an idle
             // program's continued presence can be inferred from its screen.
-            result.present = !context.checkIdleProgram || alternate
-                || held.map { manifest.agentStillPresent($0, in: input) } == true
+            // One that clears its own record is there until another agent
+            // titles the pane: killed, it leaves the record behind. Its
+            // screen may only be talking about that agent.
+            result.present = !context.checkIdleProgram || alternate || held.map {
+                $0.clearsProgramStatus
+                    ? manifest.identifyAgent(fromTitle: context.title, excluding: context.excluded) == nil
+                    : manifest.agentStillPresent($0, in: input)
+            } == true
         } else {
             let agent: AgentDetectionManifest.Agent?
             if let held {
@@ -105,7 +111,9 @@ actor AgentScreenScanner {
             // Whole-transcript blockers can be long-answered questions.
             let (screen, full) = manifest.classifyScreenAndFull(agent: agent, input: input)
             let live = screen.visibleBlocker && AgentDetectionRegions.isLiveAnchored(screen.matchedRuleRegion)
-            let match = live || context.blocked ? screen : full
+            // An agent known only by its title has no screen rule to hold or
+            // clear a blocker, so its title does both.
+            let match = live || (context.blocked && !agent.isTitleOnly) ? screen : full
             result.classification = match
 
             // OSC titles can outlive the process. Only visible screen rules

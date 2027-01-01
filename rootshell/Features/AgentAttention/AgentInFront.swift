@@ -48,5 +48,5 @@ nonisolated struct AgentInFront: Equatable, Sendable {
     }
 
     /// Agents measured to turn focus reporting on at launch and off on exit.
-    static let focusReportingAgents: Set<String> = ["claude", "codex"]
+    static let focusReportingAgents: Set<String> = ["claude", "codex", "grok"]
 }

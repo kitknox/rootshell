@@ -39,6 +39,7 @@ struct AgentBrandMark: View {
         "codex": "CodexLogo",
         "copilot": "CopilotLogo",
         "cursor": "CursorAgentLogo",
+        "grok": "GrokLogo",
         "helix": "HelixLogo",
         "omp": "OhMyPiLogo",
         "opencode": "OpenCodeLogo",
