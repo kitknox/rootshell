@@ -200,7 +200,7 @@ enum TabBarSizingPolicy {
     /// title/close spacing, the 44pt close target, and trailing inset.
     /// Mirrors the insets applied in `TabButton.body`'s integrated branch.
     private static var integratedChromeWidth: CGFloat {
-        (TabMetrics.horizontalPadding + 11) + 4 + 44 + 9
+        (TabMetrics.horizontalPadding + 11) + TabMetrics.integratedCloseSpacing + 44 + TabMetrics.integratedTrailingInset
     }
 
     private static var chromeWidth: CGFloat {

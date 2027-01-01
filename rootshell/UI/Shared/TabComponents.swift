@@ -336,6 +336,10 @@ enum TabMetrics {
     static let closeIconSize: CGFloat = 14
     static let titleInnerPadding: CGFloat = 32
     static let titleFontSize: CGFloat = 17
+    /// The close target stays inside the selected tab's outline, whose
+    /// shoulders take 16pt of each side.
+    static let integratedCloseSpacing: CGFloat = 0
+    static let integratedTrailingInset: CGFloat = 16
     static let troughKnobInset: CGFloat = 4
     #else
     static let tabMaxHeight: CGFloat = 32
@@ -346,6 +350,8 @@ enum TabMetrics {
     static let closeIconSize: CGFloat = 10
     static let titleInnerPadding: CGFloat = 20
     static let titleFontSize: CGFloat = 14
+    static let integratedCloseSpacing: CGFloat = 4
+    static let integratedTrailingInset: CGFloat = 9
     /// Gap between the trough well and the selected knob riding inside it.
     static let troughKnobInset: CGFloat = 2
     #endif
@@ -600,12 +606,25 @@ struct TabButton: View {
         }
     }
 
+    #if os(visionOS)
+    /// How far the tappable area reaches past `closeTargetSize` on each side.
+    /// Gaze needs a 44pt target; the glyph's layout slot can be narrower.
+    private var closeTargetOutset: CGSize {
+        CGSize(width: max(0, (44 - closeTargetSize.width) / 2),
+               height: max(0, (44 - closeTargetSize.height) / 2))
+    }
+    #endif
+
     /// Pills (including the compact-pills layout) share the same close-button
     /// hover disc as integrated tabs and vertical-sidebar rows. Trough keeps
     /// its existing bare glyph so the close control does not compete with the
     /// selected knob inside the well.
     private var usesCloseHoverDisc: Bool {
-        style.usesStripLayout || style == .pills
+        #if os(visionOS)
+        return false // The system highlight covers both gaze and pointer.
+        #else
+        return style.usesStripLayout || style == .pills
+        #endif
     }
 
     private var closeButton: some View {
@@ -627,7 +646,20 @@ struct TabButton: View {
             }
             .frame(width: closeTargetSize.width, height: closeTargetSize.height)
             .offset(y: style == .integrated ? integratedContentOffset : 0)
+            #if os(visionOS)
+            .padding(.horizontal, closeTargetOutset.width)
+            .padding(.vertical, closeTargetOutset.height)
+            .contentShape(Rectangle())
+            #endif
         }
+        #if os(visionOS)
+        .buttonStyle(TabCloseButtonStyle(
+            isHighlightEnabled: shouldShowCloseButton,
+            highlightOffset: style == .integrated ? integratedContentOffset : 0
+        ))
+        .padding(.horizontal, -closeTargetOutset.width)
+        .padding(.vertical, -closeTargetOutset.height)
+        #endif
         .onHover { hovering in
             if usesCloseHoverDisc {
                 isCloseHovered = hovering
@@ -645,7 +677,7 @@ struct TabButton: View {
         Group {
             switch style {
             case .integrated:
-                HStack(spacing: 4) {
+                HStack(spacing: TabMetrics.integratedCloseSpacing) {
                     titleContent
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .offset(y: integratedContentOffset)
@@ -661,7 +693,7 @@ struct TabButton: View {
                 // lower shoulder. Start content inside the vertical body,
                 // rather than at the outer shoulder edge.
                 .padding(.leading, TabMetrics.horizontalPadding + 11)
-                .padding(.trailing, 9)
+                .padding(.trailing, TabMetrics.integratedTrailingInset)
                 .frame(maxWidth: .infinity, maxHeight: TabMetrics.tabBarHeight)
                 .background {
                     IntegratedTabBackground(
@@ -676,6 +708,10 @@ struct TabButton: View {
                     )
                 }
                 .contentShape(Rectangle())
+                #if os(visionOS)
+                .contentShape(.hoverEffect, IntegratedTabHighlightShape(isSelected: isSelected, position: position))
+                .hoverEffect(.highlight)
+                #endif
             case .ledger:
                 ledgerContent
             case .trough:
@@ -925,6 +961,35 @@ private struct BrowserTabShape: Shape {
         IntegratedTabGeometry(in: rect, position: position).silhouettePath
     }
 }
+
+#if os(visionOS)
+/// Matches what `IntegratedTabBackground` draws: the selected tab's outline, or
+/// an inactive tab's hover fill.
+private struct IntegratedTabHighlightShape: Shape {
+    let isSelected: Bool
+    let position: TabBarPosition
+
+    func path(in rect: CGRect) -> Path {
+        isSelected
+            ? BrowserTabShape(position: position).path(in: rect)
+            : RoundedRectangle(cornerRadius: 8, style: .continuous).path(in: rect.insetBy(dx: 0, dy: 4))
+    }
+}
+
+/// The automatic style is bordered: its platter and padding outgrow the tab and
+/// take width from the title. The plain style highlights the whole target.
+private struct TabCloseButtonStyle: ButtonStyle {
+    let isHighlightEnabled: Bool
+    let highlightOffset: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(.hoverEffect, Circle().inset(by: 2).offset(y: highlightOffset))
+            .hoverEffect(.highlight, isEnabled: isHighlightEnabled)
+    }
+}
+#endif
 
 private struct IntegratedTabBackground: View {
     let isSelected: Bool
