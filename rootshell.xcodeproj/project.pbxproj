@@ -7940,7 +7940,7 @@
 			repositoryURL = "https://github.com/kitknox/neovim-rootshell.git";
 			requirement = {
 				kind = revision;
-				revision = ee47c6e58e10ad6332cbc8fd8a2bf20e8219f99c;
+				revision = fed2ddb4e12674948f303fb4f4589d4925446efa;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
