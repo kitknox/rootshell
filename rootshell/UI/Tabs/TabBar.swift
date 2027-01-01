@@ -61,12 +61,12 @@ enum TabBarSizingPolicy {
             let tabCount = CGFloat(items.count)
             let equalWidth = availableWidth / max(tabCount, 1)
             let resolvedWidth = min(integratedMaximumWidth, equalWidth)
+            let chrome = compactChromeWidth(for: style)
             let requiredWidth = min(
                 integratedMaximumWidth,
                 max(
                     integratedMinimumFloorWidth,
-                    items.map(integratedReadableMinimumWidth(for:)).max()
-                        ?? integratedMinimumFloorWidth
+                    ceil(chrome + (items.map(metadataWidth(for:)).max() ?? 0) + readableTitleBudget)
                 )
             )
 
@@ -192,15 +192,15 @@ enum TabBarSizingPolicy {
         ceil(chromeWidth + metadataWidth(for: item) + readableTitleBudget)
     }
 
-    private static func integratedReadableMinimumWidth(for item: Item) -> CGFloat {
-        ceil(integratedChromeWidth + metadataWidth(for: item) + readableTitleBudget)
-    }
-
-    /// Fixed integrated-tab layout outside the title itself: leading inset,
-    /// title/close spacing, the 44pt close target, and trailing inset.
-    /// Mirrors the insets applied in `TabButton.body`'s integrated branch.
-    private static var integratedChromeWidth: CGFloat {
-        (TabMetrics.horizontalPadding + 11) + 4 + 44 + 9
+    private static func compactChromeWidth(for style: TopTabStyle) -> CGFloat {
+        #if os(visionOS)
+        // Keep the existing compact width budget for styles without shoulders.
+        // Even with its full close target, Ledger needs only 20 + 4 + 44 + 6.
+        if style != .integrated { return 86 }
+        #endif
+        // Mirror the insets and close target in TabButton's Integrated layout.
+        return (TabMetrics.horizontalPadding + 11) + TabMetrics.integratedCloseSpacing
+            + TabMetrics.closeTargetWidth + TabMetrics.integratedTrailingInset
     }
 
     private static var chromeWidth: CGFloat {
