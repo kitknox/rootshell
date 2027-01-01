@@ -327,6 +327,8 @@ struct TabFramePreferenceKey: PreferenceKey {
 
 /// Platform-specific tab sizing metrics
 enum TabMetrics {
+    static let closeTargetWidth: CGFloat = 44
+
     #if os(visionOS)
     static let tabMaxHeight: CGFloat = 60
     static let tabBarHeight: CGFloat = 72
@@ -340,6 +342,9 @@ enum TabMetrics {
     /// shoulders take 16pt of each side.
     static let integratedCloseSpacing: CGFloat = 0
     static let integratedTrailingInset: CGFloat = 16
+    // Ledger has only 4pt of title spacing and 6pt of trailing padding.
+    // Reserve the whole gaze target so neither neighbor loses hit area.
+    static let ledgerCloseWidth = closeTargetWidth
     static let troughKnobInset: CGFloat = 4
     #else
     static let tabMaxHeight: CGFloat = 32
@@ -352,6 +357,7 @@ enum TabMetrics {
     static let titleFontSize: CGFloat = 14
     static let integratedCloseSpacing: CGFloat = 4
     static let integratedTrailingInset: CGFloat = 9
+    static let ledgerCloseWidth: CGFloat = 28
     /// Gap between the trough well and the selected knob riding inside it.
     static let troughKnobInset: CGFloat = 2
     #endif
@@ -600,8 +606,8 @@ struct TabButton: View {
 
     private var closeTargetSize: CGSize {
         switch style {
-        case .integrated: return CGSize(width: 44, height: TabMetrics.tabBarHeight)
-        case .ledger: return CGSize(width: 28, height: TabMetrics.tabBarHeight)
+        case .integrated: return CGSize(width: TabMetrics.closeTargetWidth, height: TabMetrics.tabBarHeight)
+        case .ledger: return CGSize(width: TabMetrics.ledgerCloseWidth, height: TabMetrics.tabBarHeight)
         case .pills, .trough: return CGSize(width: TabMetrics.closeButtonSize, height: TabMetrics.closeButtonSize)
         }
     }
@@ -610,8 +616,9 @@ struct TabButton: View {
     /// How far the tappable area reaches past `closeTargetSize` on each side.
     /// Gaze needs a 44pt target; the glyph's layout slot can be narrower.
     private var closeTargetOutset: CGSize {
-        CGSize(width: max(0, (44 - closeTargetSize.width) / 2),
-               height: max(0, (44 - closeTargetSize.height) / 2))
+        let target = TabMetrics.closeTargetWidth
+        return CGSize(width: max(0, (target - closeTargetSize.width) / 2),
+                      height: max(0, (target - closeTargetSize.height) / 2))
     }
     #endif
 
