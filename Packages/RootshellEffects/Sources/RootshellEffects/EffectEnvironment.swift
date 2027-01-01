@@ -11,6 +11,10 @@ private struct TerminalEffectRetainsStateKey: EnvironmentKey {
 public extension EnvironmentValues {
     /// Keyboard effects keep their presentation while UIKit reparents the input
     /// hierarchy. Reappearance should resume an existing animation, not respawn it.
+    ///
+    /// The keyboard also removes its effect when the app resigns. Don't check the
+    /// scene there: UIKit's keyboard scene can report background while it is on
+    /// screen, and posts nothing when that changes.
     var terminalEffectRetainsState: Bool {
         get { self[TerminalEffectRetainsStateKey.self] }
         set { self[TerminalEffectRetainsStateKey.self] = newValue }

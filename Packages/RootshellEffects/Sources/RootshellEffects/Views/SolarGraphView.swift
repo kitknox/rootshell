@@ -81,6 +81,7 @@ private struct SolarMetalView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SolarSurfaceView {
         let view = SolarSurfaceView(onUnavailable: onUnavailable)
+        view.inKeyboard = context.environment.terminalEffectRetainsState
         view.update(input)
         return view
     }

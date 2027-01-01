@@ -353,6 +353,8 @@ nonisolated final class SolarRenderer: NSObject, @unchecked Sendable {
 /// Hosts the renderer's layers and reports layout and activity to it. It
 /// watches its own scene, so another window can't pause it.
 final class SolarSurfaceView: UIView {
+    /// The scene's state means nothing here; see `terminalEffectRetainsState`.
+    var inKeyboard = false
     private var renderer: SolarRenderer?
     private var input: SolarSceneInput?
     private var sceneSuppressed = false
@@ -361,8 +363,8 @@ final class SolarSurfaceView: UIView {
     private var postedScale: CGFloat = 0
 
     private var canRender: Bool {
-        window != nil && !isHidden && !sceneSuppressed && !appSuppressed
-            && window?.windowScene?.activationState == .foregroundActive
+        window != nil && !isHidden && !appSuppressed
+            && (inKeyboard || (!sceneSuppressed && window?.windowScene?.activationState == .foregroundActive))
             && UIApplication.shared.applicationState == .active
     }
 

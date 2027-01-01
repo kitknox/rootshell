@@ -173,6 +173,7 @@ struct AuroraSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> AuroraSurfaceView {
         let view = AuroraSurfaceView()
+        view.inKeyboard = context.environment.terminalEffectRetainsState
         updateUIView(view, context: context)
         return view
     }
@@ -185,6 +186,8 @@ struct AuroraSurface: UIViewRepresentable {
 /// Hosts the renderer's layer and reports layout and activity to it. It
 /// watches its own scene, so another window can't pause it.
 final class AuroraSurfaceView: UIView {
+    /// The scene's state means nothing here; see `terminalEffectRetainsState`.
+    var inKeyboard = false
     private var renderer: AuroraRenderer?
     private var sceneSuppressed = false
     private var appSuppressed = false
@@ -233,7 +236,7 @@ final class AuroraSurfaceView: UIView {
     }
 
     private func refreshActivity() {
-        let active = window != nil && !sceneSuppressed && !appSuppressed
+        let active = window != nil && (inKeyboard || !sceneSuppressed) && !appSuppressed
         renderer?.post { $0.active = active }
     }
 
