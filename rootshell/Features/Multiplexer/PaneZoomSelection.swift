@@ -86,6 +86,33 @@ enum PaneSwipeMotion {
     }
 }
 
+/// The quarter of the tab a swipe starts in. While only top and bottom are
+/// separate, the left quarter stands for its whole half.
+enum TerminalSwipeArea: CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    init(at point: CGPoint, in bounds: CGRect) {
+        let isLeft = point.x < bounds.midX
+        self = point.y < bounds.midY ? (isLeft ? .topLeft : .topRight) : (isLeft ? .bottomLeft : .bottomRight)
+    }
+
+    /// The left quarter of the same half.
+    var half: Self {
+        switch self {
+        case .topLeft, .topRight: .topLeft
+        case .bottomLeft, .bottomRight: .bottomLeft
+        }
+    }
+
+    func frame(in bounds: CGRect, separateSides: Bool) -> CGRect {
+        let (top, bottom) = bounds.divided(atDistance: bounds.height / 2, from: .minYEdge)
+        let row = half == .topLeft ? top : bottom
+        guard separateSides else { return row }
+        let (left, right) = row.divided(atDistance: row.width / 2, from: .minXEdge)
+        return self == half ? left : right
+    }
+}
+
 /// The originating pane supplies the drag distance and commit threshold.
 /// Both tabs must settle across the entire container, even from a narrow split.
 enum TabSwipePhase: Equatable {

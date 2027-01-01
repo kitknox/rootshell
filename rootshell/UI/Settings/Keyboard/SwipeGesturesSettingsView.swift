@@ -97,17 +97,19 @@ struct SwipeGesturesSettingsView: View {
             Section {
                 Toggle("Separate Top and Bottom Swipes", isOn: $manager.separateAreasEnabled)
                     .themedRow()
-            } footer: {
-                Text("Assign different actions to swipes starting in the top and bottom halves of the terminal. Turning this off restores the shared swipe actions. Trackpad swipes always use the shared actions.")
-            }
-            if manager.separateAreasEnabled {
-                Section("Top Half") {
-                    directionRow(.left, area: .top)
-                    directionRow(.right, area: .top)
+                if manager.separateAreasEnabled {
+                    Toggle("Separate Left and Right Sides", isOn: $manager.separateSidesEnabled)
+                        .themedRow()
+                    Toggle("Show Area While Swiping", isOn: $manager.showsAreas)
+                        .themedRow()
                 }
-                Section("Bottom Half") {
-                    directionRow(.left, area: .bottom)
-                    directionRow(.right, area: .bottom)
+            } footer: {
+                Text("Assign different actions to swipes starting in different parts of the tab, whichever pane is there. Turning this off restores the shared swipe actions. Trackpad swipes always use the shared actions.")
+            }
+            ForEach(manager.activeAreas, id: \.self) { area in
+                Section(areaTitle(area)) {
+                    directionRow(.left, area: area)
+                    directionRow(.right, area: area)
                 }
             }
             captureModeNoteSection
@@ -136,6 +138,16 @@ struct SwipeGesturesSettingsView: View {
     }
 
     // MARK: - Sections
+
+    private func areaTitle(_ area: TerminalSwipeArea) -> LocalizedStringKey {
+        guard manager.separateSidesEnabled else { return area == .topLeft ? "Top Half" : "Bottom Half" }
+        switch area {
+        case .topLeft: return "Top Left"
+        case .topRight: return "Top Right"
+        case .bottomLeft: return "Bottom Left"
+        case .bottomRight: return "Bottom Right"
+        }
+    }
 
     private var quickSetupSection: some View {
         Section {
@@ -331,7 +343,7 @@ private struct SwipeBindingPickerView: View {
 
     private var appPresetsSection: some View {
         Section {
-            ForEach([SwipeGesturePreset.none, .nextTab, .previousTab]) { preset in
+            ForEach([SwipeGesturePreset.none, .nextTab, .previousTab, .nextGroup, .previousGroup, .togglePaneZoom]) { preset in
                 presetRow(preset)
             }
         } header: {
@@ -530,6 +542,9 @@ extension SwipeGesturePreset {
         case .tmuxNextSession: return "macwindow.badge.plus"
         case .tmuxPreviousSession: return "macwindow"
         case .toggleTrackpadCursor: return "cursorarrow.motionlines"
+        case .nextGroup: return "chevron.right.2"
+        case .previousGroup: return "chevron.left.2"
+        case .togglePaneZoom: return "arrow.up.left.and.arrow.down.right"
         }
     }
 }

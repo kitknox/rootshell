@@ -19,6 +19,7 @@ extension Ghostty.TerminalView {
     /// via the shared `sendSequenceSteps` helper.
     func performSwipeBinding(_ direction: SwipeDirection, area: TerminalSwipeArea? = nil) {
         let binding = SwipeGestureManager.shared.binding(for: direction, area: area)
+        if !binding.isDisabled { showSwipeArea(area) }
         switch binding {
         case .preset(let preset):
             performSwipePreset(preset)

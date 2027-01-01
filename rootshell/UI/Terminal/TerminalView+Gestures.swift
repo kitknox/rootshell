@@ -3723,16 +3723,9 @@ final class TerminalNavigationGestures {
 
 extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        // Freeze the starting half in the stationary pane, even if the finger
+        // Freeze the starting area in the stationary tab, even if the finger
         // starts in a keyboard window or the viewport moves during the swipe.
-        var top = touch.location(in: self).y < bounds.midY
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-        if let pane = enclosingTerminalScrollView, bottomUnderlap > 0 {
-            let exposed = keyboardAccessoryController?.visibleUnderlap ?? 0
-            top = touch.location(in: pane).y < pane.bounds.midY + exposed / 2
-        }
-        #endif
-        swipeStartAreas[ObjectIdentifier(gestureRecognizer)] = top ? .top : .bottom
+        swipeStartAreas[ObjectIdentifier(gestureRecognizer)] = swipeArea { touch.location(in: $0) }
         // The brightness HUD is an interactive `UIHostingController` view (a
         // horizontal `Slider`) added as a subview of this terminal view. Without
         // this exclusion the terminal's tab-swipe pan (`navigation.tabPan`)
@@ -3942,6 +3935,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             }
             activeAppTabSwipeDirection = direction
             activeAppTabSwipeAccepted = true
+            showSwipeArea(swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
             return true
         }
 

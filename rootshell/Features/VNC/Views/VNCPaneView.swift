@@ -1529,7 +1529,8 @@ extension VNCPaneView: UIGestureRecognizerDelegate {
         let x = abs(velocity.x) >= abs(translation.x) ? velocity.x : translation.x
         let direction: SwipeDirection = x < 0 ? .left : .right
         guard !pan.yieldsToRemoteSwipe(direction) else { return false }
-        let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartArea(of: pan))
+        let area = swipeStartArea(of: pan)
+        let binding = SwipeGestureManager.shared.binding(for: direction, area: area)
         // Tabs swipe on iPhone only; panes, and tabs with Shift, also on iPad.
         guard let preset = interactivePreset(for: binding),
               preset.isPaneCycle || swipesTabsWithShift || UIDevice.current.userInterfaceIdiom == .phone,
@@ -1540,6 +1541,7 @@ extension VNCPaneView: UIGestureRecognizerDelegate {
         }
         activeAppTabSwipeDirection = direction
         activeAppTabSwipeAccepted = true
+        showSwipeArea(area)
         return true
     }
 

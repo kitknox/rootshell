@@ -959,7 +959,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     private var visibleUnderlap: CGFloat = 0
     private var extendedBorder: UIView?
 
-    private var decoratedBounds: CGRect {
+    /// This view and what it shows of the space a swiped-away keyboard left.
+    var decoratedBounds: CGRect {
         var rect = bounds
         rect.size.height += visibleUnderlap
         return rect

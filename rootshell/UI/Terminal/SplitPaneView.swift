@@ -289,9 +289,42 @@ extension SplitPaneView {
         KeyboardTracker.previewModifierFlags.contains(.shift)
     }
 
-    /// The half where `pan` started, matching the terminal's area-specific swipes.
+    /// The part of the tab at `location`, whichever pane is there.
+    func swipeArea(at location: (UIView) -> CGPoint) -> TerminalSwipeArea {
+        guard let host = enclosingSplitHost else { return TerminalSwipeArea(at: location(self), in: bounds) }
+        return TerminalSwipeArea(at: location(host), in: host.decoratedBounds)
+    }
+
+    /// The area where `pan` started, matching the terminal's area-specific swipes.
     func swipeStartArea(of pan: UIPanGestureRecognizer) -> TerminalSwipeArea {
-        pan.location(in: self).y - pan.translation(in: self).y < bounds.midY ? .top : .bottom
+        swipeArea { view in
+            let point = pan.location(in: view), moved = pan.translation(in: view)
+            return CGPoint(x: point.x - moved.x, y: point.y - moved.y)
+        }
+    }
+
+    /// Briefly tints the area a swipe started in, if that is turned on.
+    func showSwipeArea(_ area: TerminalSwipeArea?) {
+        let manager = SwipeGestureManager.shared
+        guard let area, manager.separateAreasEnabled, manager.showsAreas,
+              let host = enclosingSplitHost, let window = host.window else { return }
+        let frame = area.frame(in: host.decoratedBounds, separateSides: manager.separateSidesEnabled)
+        // On the window, so it stays put while the tab slides or its zoom changes.
+        let tint = UIView(frame: host.convert(frame, to: window))
+        tint.isUserInteractionEnabled = false
+        tint.accessibilityElementsHidden = true
+        tint.backgroundColor = host.resolvedBorderColor().withAlphaComponent(0.14)
+        tint.alpha = 0
+        window.addSubview(tint)
+        UIView.animate(withDuration: 0.1, delay: 0, options: .allowUserInteraction) {
+            tint.alpha = 1
+        } completion: { _ in
+            UIView.animate(withDuration: 0.3, delay: 0.35, options: .allowUserInteraction) {
+                tint.alpha = 0
+            } completion: { _ in
+                tint.removeFromSuperview()
+            }
+        }
     }
 
     /// Ask the owning MainView to begin an app-tab swipe. Returns whether it
