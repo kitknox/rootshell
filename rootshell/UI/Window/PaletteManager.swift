@@ -41,6 +41,25 @@ class PaletteManager {
         }
     }
 
+    /// The two stored switches as the one choice they make. Harmonious does nothing by itself.
+    var extendedPalette: TerminalPalette.Extended {
+        get { paletteGenerateEnabled ? (paletteHarmoniousEnabled ? .themeLightAndDark : .theme) : .standard }
+        set {
+            if newValue != .standard, paletteHarmoniousEnabled != (newValue == .themeLightAndDark) {
+                paletteHarmoniousEnabled = newValue == .themeLightAndDark
+            }
+            if paletteGenerateEnabled != (newValue != .standard) { paletteGenerateEnabled = newValue != .standard }
+        }
+    }
+
+    /// False when getting there would change a switch the config file holds.
+    func canSelect(_ choice: TerminalPalette.Extended) -> Bool {
+        if paletteGenerateEnabled != (choice != .standard), SettingFileLock.isReadOnly(Settings.Palette.generate.name) { return false }
+        if choice != .standard, paletteHarmoniousEnabled != (choice == .themeLightAndDark),
+           SettingFileLock.isReadOnly(Settings.Palette.harmonious.name) { return false }
+        return true
+    }
+
     @ObservationIgnored private var isReloading = false
 
     // MARK: - Initialization

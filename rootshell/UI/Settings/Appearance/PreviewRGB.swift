@@ -31,6 +31,7 @@ nonisolated struct PreviewRGB: Equatable, Sendable {
 
     var luminance: Double { 0.2126 * r + 0.7152 * g + 0.0722 * b }
     var components: [Double] { [r, g, b] }
+    var hex: String { "#" + components.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined() }
 
     /// WCAG contrast ratio.
     func contrast(with other: PreviewRGB) -> Double {

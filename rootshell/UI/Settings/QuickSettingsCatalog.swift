@@ -273,7 +273,7 @@ enum QuickSettingsCatalog {
             toggle(Settings.Palette.improveTextContrast, set: { PaletteManager.shared.improveTextContrast = $0 }),
             toggle(Settings.Palette.generate, set: { PaletteManager.shared.paletteGenerateEnabled = $0 }),
             toggle(Settings.Palette.harmonious, set: { PaletteManager.shared.paletteHarmoniousEnabled = $0 })
-                .requiring { PaletteManager.shared.paletteGenerateEnabled ? nil : String(localized: "Enable Generate Palette first.") },
+                .requiring { PaletteManager.shared.paletteGenerateEnabled ? nil : String(localized: "Enable Match Theme in 256-Color Programs first.") },
             choices(Settings.Selection.appearanceMode, label: { $0.displayName }, set: { SelectionManager.shared.selectionMode = $0 }),
             entry(Settings.Selection.foregroundHex, .color, set: { SelectionManager.shared.customForegroundHex = $0 })
                 .requiring { SelectionManager.shared.selectionMode == .custom ? nil : String(localized: "Choose Custom Selection Style first.") },

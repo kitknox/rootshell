@@ -236,10 +236,10 @@ nonisolated extension Settings {
             title: String(localized: "Improve Text Contrast", comment: "Setting title"))
         static let generate = SettingKey(
             "paletteGenerate", default: false, group: .palette, configKey: "palette-generate",
-            title: String(localized: "Generate Palette", comment: "Setting title"))
+            title: String(localized: "Match Theme in 256-Color Programs", comment: "Setting title"))
         static let harmonious = SettingKey(
             "paletteHarmonious", default: false, group: .palette, configKey: "palette-harmonious",
-            title: String(localized: "Harmonious Palette", comment: "Setting title"))
+            title: String(localized: "Light and Dark in 256-Color Programs", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [improveTextContrast.erased, generate.erased, harmonious.erased]
     }

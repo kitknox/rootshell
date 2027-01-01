@@ -2,360 +2,181 @@
 //  PaletteSettingsView.swift
 //  rootshell
 //
-//  Settings view for configuring palette generation
+//  Settings → Colors: text contrast, where the 256 colors come from, and a
+//  shade for each server, under a scene that shows what each one does.
 //
 
 import SwiftUI
 
 struct PaletteSettingsView: View {
-    var paletteManager = PaletteManager.shared
-    var themeManager = ThemeManager.shared
+    @Bindable private var paletteManager = PaletteManager.shared
+    private var themeManager = ThemeManager.shared
+    @ObservedObject private var knownHosts = KnownHostsManager.shared
+    @Setting(Settings.Theme.hostTint) private var hostTint
+    @Environment(\.sheetThemeColors) private var sheetThemeColors
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var isComparing = false
+    @State private var hostID: String?
+    @State private var fold = ThemeRoomFold()
+    @State private var containerSize = CGSize.zero
+
+    private static let cardInsets = (top: 8.0, bottom: 10.0)
+
+    /// Too short to stack, as on a phone on its side: the scene stands beside the list.
+    private var isSideBySide: Bool { containerSize.height < 480 && containerSize.width > containerSize.height * 1.2 }
+
+    /// The scene shrinks as the list scrolls, but stays large enough to show what each choice does.
+    private var heights: (expanded: CGFloat, collapsed: CGFloat) {
+        let design = ColorCubeScene.designSize
+        let natural = (containerSize.width - 32) * design.height / design.width
+        let expanded = max(190, min(natural, containerSize.height * 0.46, 360))
+        return (expanded, max(170, min(expanded, expanded * 0.66)))
+    }
 
     var body: some View {
+        let theme = themeManager.currentThemeInfo
+        let base = palette(theme?.colors, paletteManager.extendedPalette)
+        let known = HostTintSample.known(knownHosts.allHosts)
+        let samples = known.isEmpty ? HostTintSample.examples : known
+        let host = hostTint ? samples.first { $0.id == hostID } : nil
+
+        PanelSideRailReader { inRail in
+            let trailing: CGFloat = inRail && horizontalSizeClass == .compact ? 0 : 16
+            let isSideBySide = isSideBySide, heights = heights
+            let insets = Self.cardInsets
+            let beside = max(120, containerSize.height - insets.top - insets.bottom)
+            // One card in both layouts, so turning the phone keeps the cube as it was.
+            ZStack(alignment: .topLeading) {
+                list(base: base, theme: theme, samples: samples, host: host, hasKnown: !known.isEmpty)
+                    .themeRoomScrolling(fold, inset: isSideBySide ? 0 : heights.expanded + insets.top + insets.bottom,
+                                        range: heights.expanded - heights.collapsed)
+                    // Beside the list nothing covers rows on their way under the title.
+                    .mask { Rectangle().ignoresSafeArea(edges: [.horizontal, .bottom]) }
+                    .padding(.leading, isSideBySide ? containerSize.width * 0.46 + 16 : 0)
+
+                ColorCubeCard(
+                    look: ColorCubeLook(
+                        palette: palette(theme?.colors, paletteManager.extendedPalette, tintedBy: host),
+                        improvesContrast: paletteManager.improveTextContrast && !isComparing,
+                        host: host?.short),
+                    theme: theme, isComparing: isComparing,
+                    height: isSideBySide ? beside...beside : heights.collapsed...heights.expanded, fold: fold)
+                    .frame(width: isSideBySide ? containerSize.width * 0.46 - 16 : nil)
+                    .padding(.leading, 16)
+                    .padding(.trailing, isSideBySide ? 0 : trailing)
+                    .padding(.top, insets.top)
+                    .padding(.bottom, insets.bottom)
+                    .background {
+                        (sheetThemeColors?.background ?? Color(uiColor: .systemGroupedBackground))
+                            .ignoresSafeArea(edges: .top)
+                    }
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
+        }
+        .background((sheetThemeColors?.background ?? Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
+        .navigationTitle(String(localized: "Colors", comment: "Settings navigation title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { SettingsScreenPinMenu(groups: [.palette]) }
+        .onChange(of: hostTint) { _, isOn in
+            // Turning it on shows what it does right away.
+            hostID = isOn ? samples.first?.id : nil
+        }
+    }
+
+    private func list(base: TerminalPalette, theme: ThemeManager.ThemeInfo?, samples: [HostTintSample],
+                      host: HostTintSample?, hasKnown: Bool) -> some View {
         List {
             Section {
                 SettingToggle(
                     Settings.Palette.improveTextContrast,
-                    isOn: Bindable(paletteManager).improveTextContrast,
+                    isOn: $paletteManager.improveTextContrast,
                     title: "Improve Text Contrast",
                     icon: "textformat"
                 )
+                .listRowSeparator(.hidden)
                 .themedRow()
-            } footer: {
-                Text("Targets 4.5∶1 contrast for terminal text and labels in Theme-Aware UI. Saved theme colors and terminal graphics stay unchanged.")
-            }
 
-            Section {
-                SettingToggle(
-                    Settings.Palette.generate,
-                    isOn: Bindable(paletteManager).paletteGenerateEnabled,
-                    title: "Generate Palette",
-                    icon: "swatchpalette"
-                )
-                .themedRow()
-            } footer: {
-                Text("Generates the extended 256-color palette from your theme's base 16 colors using perceptually uniform interpolation in CIELAB color space.")
-            }
-
-            if paletteManager.paletteGenerateEnabled {
-                Section {
-                    SettingToggle(
-                        Settings.Palette.harmonious,
-                        isOn: Bindable(paletteManager).paletteHarmoniousEnabled,
-                        title: "Harmonious Mode",
-                        icon: "circle.lefthalf.filled"
-                    )
+                ReadableTextSamples(palette: base, improves: paletteManager.improveTextContrast, isComparing: $isComparing)
                     .themedRow()
-                } footer: {
-                    Text("Preserves palette index ordering for light themes so palette-based applications display consistent colors in both light and dark modes.")
-                }
+            } header: {
+                Text("Readable Text")
+            } footer: {
+                Text("Brings terminal text and themed labels up to 4.5∶1 contrast, the WCAG AA standard for legible text. Saved theme colors and terminal graphics stay the same.")
             }
 
             Section {
                 SettingToggle(Settings.Theme.hostTint, title: "Tint by Host", icon: "paintpalette")
+                    .listRowSeparator(.hidden)
                     .themedRow()
+
+                HostTintSamples(
+                    samples: samples, palette: base, improves: paletteManager.improveTextContrast,
+                    isOn: hostTint, selection: host?.id
+                ) { sample in
+                    hostID = hostID == sample.id ? nil : sample.id
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                .themedRow()
+            } header: {
+                Text("Servers")
             } footer: {
-                Text("Shift the terminal background per server, derived from its host key, so each destination keeps its own shade of the active theme.")
+                if !hasKnown {
+                    Text("Gives each server its own shade of the theme, from its host key. These are examples until you connect to your own.")
+                } else {
+                    Text("Gives each server its own shade of the theme, from its host key. Tap one to try it.")
+                }
             }
 
-            palettePreviewSection
+            Section {
+                ExtendedPaletteChoices(
+                    selection: paletteManager.extendedPalette,
+                    improves: paletteManager.improveTextContrast,
+                    palette: { palette(theme?.colors, $0) },
+                    counterpart: counterpart(of: base),
+                    isEnabled: paletteManager.canSelect
+                ) { choice in
+                    paletteManager.extendedPalette = choice
+                }
+                .themedRow()
+                .settingContextMenu(Settings.Palette.generate)
+                .sensoryFeedback(.selection, trigger: paletteManager.extendedPalette)
+            } header: {
+                HStack(spacing: 6) {
+                    Text("256-Color Programs")
+                    SettingPinTag(Settings.Palette.generate.erased)
+                    SettingPinTag(Settings.Palette.harmonious.erased)
+                }
+            } footer: {
+                if paletteManager.extendedPalette == .themeLightAndDark {
+                    Text("For programs that use the 256 numbered colors, as many Vim and tmux setups do. True color programs look the same either way. On light themes, dark shades also turn light.")
+                } else {
+                    Text("For programs that use the 256 numbered colors, as many Vim and tmux setups do. True color programs look the same either way.")
+                }
+            }
         }
         .themedList()
-        .navigationTitle(String(localized: "Colors", comment: "Settings navigation title"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 
-    // MARK: - Preview
-
-    @ViewBuilder
-    private var palettePreviewSection: some View {
-        let colors = themeManager.currentThemeInfo?.colors
-        let bg = colors?.background ?? "#1e1e2e"
-        let fg = colors?.foreground ?? "#cdd6f4"
-        let base8 = colors?.palette ?? []
-
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Color Cube")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                PaletteCubePreview(
-                    base8: base8,
-                    background: bg,
-                    foreground: fg,
-                    generateEnabled: paletteManager.paletteGenerateEnabled,
-                    harmonious: paletteManager.paletteHarmoniousEnabled
-                )
-            }
-            .themedRow()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Grayscale Ramp")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                GrayscaleRampPreview(
-                    base8: base8,
-                    background: bg,
-                    foreground: fg,
-                    generateEnabled: paletteManager.paletteGenerateEnabled,
-                    harmonious: paletteManager.paletteHarmoniousEnabled
-                )
-            }
-            .themedRow()
-        } header: {
-            Text("Preview")
-        } footer: {
-            Text(paletteManager.paletteGenerateEnabled
-                ? "Generated from your theme's base colors."
-                : "Standard xterm 256-color palette.")
+    /// The renderer mixes the 256 colors from the background it really has, so a tint goes in first.
+    private func palette(_ colors: ThemeManager.ThemeInfo.ThemeColors?, _ extended: TerminalPalette.Extended,
+                         tintedBy host: HostTintSample? = nil) -> TerminalPalette {
+        let fallback = ThemeRoomPalette(background: "", foreground: "", cursor: "", palette: [])
+        let background = colors.flatMap { PreviewRGB(hex: $0.background) } ?? fallback.background
+        let foreground = colors.flatMap { PreviewRGB(hex: $0.foreground) } ?? fallback.foreground
+        let ansi = (0..<16).map { index in
+            colors.flatMap { index < $0.palette.count ? PreviewRGB(hex: $0.palette[index]) : nil } ?? fallback.ansi[index % 8]
         }
+        return TerminalPalette(background: host?.background(background) ?? background, foreground: foreground, ansi: ansi, extended: extended)
     }
-}
 
-// MARK: - Palette Cube Preview
-
-/// Shows the 216-color cube (indices 16–231) as a grid.
-private struct PaletteCubePreview: View {
-    let base8: [String]
-    let background: String
-    let foreground: String
-    let generateEnabled: Bool
-    let harmonious: Bool
-
-    var body: some View {
-        let colors = cubeColors()
-        // 6 R-slices, each 36 colors (6 G rows x 6 B columns)
-        VStack(spacing: 1) {
-            ForEach(0..<6, id: \.self) { g in
-                HStack(spacing: 1) {
-                    ForEach(0..<36, id: \.self) { idx in
-                        let colorIdx = g * 36 + idx
-                        colors[colorIdx]
-                            .frame(maxWidth: .infinity, minHeight: 6, maxHeight: 6)
-                    }
-                }
+    /// A light theme beside a dark one, and the other way round: the pair chosen for day and night, if they fit.
+    private func counterpart(of palette: TerminalPalette) -> TerminalPalette {
+        let key = palette.isLight ? Settings.Theme.dayNightNight : Settings.Theme.dayNightDay
+        for name in [SettingsStore.shared.get(key), key.defaultValue] {
+            if let theme = themeManager.themeInfo(for: name), theme.isLight != palette.isLight {
+                return self.palette(theme.colors, .themeLightAndDark)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-    }
-
-    private func cubeColors() -> [Color] {
-        if generateEnabled, base8.count >= 8 {
-            return PaletteGenerator.generateCube(
-                base8: base8, background: background, foreground: foreground,
-                harmonious: harmonious
-            )
-        } else {
-            return PaletteGenerator.xtermCube()
-        }
-    }
-}
-
-// MARK: - Grayscale Ramp Preview
-
-/// Shows the 24-step grayscale ramp (indices 232–255).
-private struct GrayscaleRampPreview: View {
-    let base8: [String]
-    let background: String
-    let foreground: String
-    let generateEnabled: Bool
-    let harmonious: Bool
-
-    var body: some View {
-        let colors = rampColors()
-        HStack(spacing: 1) {
-            ForEach(0..<24, id: \.self) { i in
-                colors[i]
-                    .frame(maxWidth: .infinity, minHeight: 14, maxHeight: 14)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-    }
-
-    private func rampColors() -> [Color] {
-        if generateEnabled, base8.count >= 8 {
-            return PaletteGenerator.generateGrayscale(
-                background: background, foreground: foreground,
-                harmonious: harmonious
-            )
-        } else {
-            return PaletteGenerator.xtermGrayscale()
-        }
-    }
-}
-
-// MARK: - CIELAB Palette Generator
-
-/// Swift port of Ghostty's CIELAB-based 256-color palette generation algorithm
-/// from src/terminal/color.zig. Used only for the settings preview.
-private enum PaletteGenerator {
-
-    // MARK: - CIELAB
-
-    private struct LAB {
-        var l: Float
-        var a: Float
-        var b: Float
-
-        static func fromRGB(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> LAB {
-            var rf = Float(r) / 255.0
-            var gf = Float(g) / 255.0
-            var bf = Float(b) / 255.0
-
-            rf = rf > 0.04045 ? pow((rf + 0.055) / 1.055, 2.4) : rf / 12.92
-            gf = gf > 0.04045 ? pow((gf + 0.055) / 1.055, 2.4) : gf / 12.92
-            bf = bf > 0.04045 ? pow((bf + 0.055) / 1.055, 2.4) : bf / 12.92
-
-            var x = (rf * 0.4124564 + gf * 0.3575761 + bf * 0.1804375) / 0.95047
-            var y = rf * 0.2126729 + gf * 0.7151522 + bf * 0.0721750
-            var z = (rf * 0.0193339 + gf * 0.1191920 + bf * 0.9503041) / 1.08883
-
-            x = x > 0.008856 ? cbrt(x) : 7.787 * x + 16.0 / 116.0
-            y = y > 0.008856 ? cbrt(y) : 7.787 * y + 16.0 / 116.0
-            z = z > 0.008856 ? cbrt(z) : 7.787 * z + 16.0 / 116.0
-
-            return LAB(l: 116.0 * y - 16.0, a: 500.0 * (x - y), b: 200.0 * (y - z))
-        }
-
-        func toColor() -> Color {
-            let y = (l + 16.0) / 116.0
-            let x = a / 500.0 + y
-            let z = y - b / 200.0
-
-            let x3 = x * x * x
-            let y3 = y * y * y
-            let z3 = z * z * z
-
-            let xf = (x3 > 0.008856 ? x3 : (x - 16.0 / 116.0) / 7.787) * 0.95047
-            let yf = y3 > 0.008856 ? y3 : (y - 16.0 / 116.0) / 7.787
-            let zf = (z3 > 0.008856 ? z3 : (z - 16.0 / 116.0) / 7.787) * 1.08883
-
-            var r = xf * 3.2404542 - yf * 1.5371385 - zf * 0.4985314
-            var g = -xf * 0.9692660 + yf * 1.8760108 + zf * 0.0415560
-            var bf = xf * 0.0556434 - yf * 0.2040259 + zf * 1.0572252
-
-            r = r > 0.0031308 ? 1.055 * pow(r, 1.0 / 2.4) - 0.055 : 12.92 * r
-            g = g > 0.0031308 ? 1.055 * pow(g, 1.0 / 2.4) - 0.055 : 12.92 * g
-            bf = bf > 0.0031308 ? 1.055 * pow(bf, 1.0 / 2.4) - 0.055 : 12.92 * bf
-
-            return Color(
-                red: Double(min(max(r, 0), 1)),
-                green: Double(min(max(g, 0), 1)),
-                blue: Double(min(max(bf, 0), 1))
-            )
-        }
-
-        static func lerp(_ t: Float, _ a: LAB, _ b: LAB) -> LAB {
-            LAB(
-                l: a.l + t * (b.l - a.l),
-                a: a.a + t * (b.a - a.a),
-                b: a.b + t * (b.b - a.b)
-            )
-        }
-    }
-
-    // MARK: - Hex Parsing
-
-    private static func parseHex(_ hex: String) -> (UInt8, UInt8, UInt8) {
-        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        s = s.replacingOccurrences(of: "#", with: "")
-        var rgb: UInt64 = 0
-        Scanner(string: s).scanHexInt64(&rgb)
-        return (UInt8((rgb >> 16) & 0xFF), UInt8((rgb >> 8) & 0xFF), UInt8(rgb & 0xFF))
-    }
-
-    // MARK: - Generated Palette
-
-    static func generateCube(
-        base8: [String], background: String, foreground: String, harmonious: Bool
-    ) -> [Color] {
-        let bg = parseHex(background)
-        let fg = parseHex(foreground)
-
-        var labs: [LAB] = [
-            .fromRGB(bg.0, bg.1, bg.2),
-            .fromRGB(parseHex(base8[1]).0, parseHex(base8[1]).1, parseHex(base8[1]).2),
-            .fromRGB(parseHex(base8[2]).0, parseHex(base8[2]).1, parseHex(base8[2]).2),
-            .fromRGB(parseHex(base8[3]).0, parseHex(base8[3]).1, parseHex(base8[3]).2),
-            .fromRGB(parseHex(base8[4]).0, parseHex(base8[4]).1, parseHex(base8[4]).2),
-            .fromRGB(parseHex(base8[5]).0, parseHex(base8[5]).1, parseHex(base8[5]).2),
-            .fromRGB(parseHex(base8[6]).0, parseHex(base8[6]).1, parseHex(base8[6]).2),
-            .fromRGB(fg.0, fg.1, fg.2),
-        ]
-
-        let isLightTheme = labs[7].l < labs[0].l
-        let invert = isLightTheme && !harmonious
-        if invert { labs.swapAt(0, 7) }
-
-        var result: [Color] = []
-        result.reserveCapacity(216)
-
-        for ri in 0..<6 {
-            let tr = Float(ri) / 5.0
-            let c0 = LAB.lerp(tr, labs[0], labs[1])
-            let c1 = LAB.lerp(tr, labs[2], labs[3])
-            let c2 = LAB.lerp(tr, labs[4], labs[5])
-            let c3 = LAB.lerp(tr, labs[6], labs[7])
-            for gi in 0..<6 {
-                let tg = Float(gi) / 5.0
-                let c4 = LAB.lerp(tg, c0, c1)
-                let c5 = LAB.lerp(tg, c2, c3)
-                for bi in 0..<6 {
-                    let tb = Float(bi) / 5.0
-                    let c6 = LAB.lerp(tb, c4, c5)
-                    result.append(c6.toColor())
-                }
-            }
-        }
-        return result
-    }
-
-    static func generateGrayscale(
-        background: String, foreground: String, harmonious: Bool
-    ) -> [Color] {
-        let bg = parseHex(background)
-        let fg = parseHex(foreground)
-        var labBg = LAB.fromRGB(bg.0, bg.1, bg.2)
-        var labFg = LAB.fromRGB(fg.0, fg.1, fg.2)
-
-        let isLightTheme = labFg.l < labBg.l
-        let invert = isLightTheme && !harmonious
-        if invert { swap(&labBg, &labFg) }
-
-        var result: [Color] = []
-        result.reserveCapacity(24)
-        for i in 0..<24 {
-            let t = Float(i + 1) / 25.0
-            result.append(LAB.lerp(t, labBg, labFg).toColor())
-        }
-        return result
-    }
-
-    // MARK: - Standard xterm Palette
-
-    private static let xtermLevels: [UInt8] = [0, 95, 135, 175, 215, 255]
-
-    static func xtermCube() -> [Color] {
-        var result: [Color] = []
-        result.reserveCapacity(216)
-        for r in 0..<6 {
-            for g in 0..<6 {
-                for b in 0..<6 {
-                    result.append(Color(
-                        red: Double(xtermLevels[r]) / 255.0,
-                        green: Double(xtermLevels[g]) / 255.0,
-                        blue: Double(xtermLevels[b]) / 255.0
-                    ))
-                }
-            }
-        }
-        return result
-    }
-
-    static func xtermGrayscale() -> [Color] {
-        (0..<24).map { i in
-            let v = Double(8 + i * 10) / 255.0
-            return Color(red: v, green: v, blue: v)
-        }
+        return palette
     }
 }
