@@ -600,6 +600,7 @@ class CatalystAppDelegate: AppDelegate {
         setupWorkspaceActivationObserver()
         setupApplicationHideObserver()
         setupMenuShortcutObserver()
+        ReturnWindow.install()
         // AppKit owns Continuity Camera's Services handoff even in Catalyst.
         // Install after launch, once the native NSApplication subclass exists.
         DispatchQueue.main.async { [weak self] in
