@@ -629,10 +629,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
 
-    /// Toolbar capacity excludes the fold, so no slot is lost to the crease.
-    private func toolbarWidth(_ width: CGFloat) -> CGFloat {
-        width - CGFloat(splitFoldSpan.map(Model.splitFoldBlock) ?? 0)
-    }
     /// Row height and top remainder for a height UIKit fixed; nil when self-sizing.
     private var hostFill: (rowHeight: CGFloat, top: CGFloat)?
     private var contentTop: CGFloat { hostFill?.top ?? 0 }
@@ -1980,15 +1976,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
 
     /// Keys the toolbar row holds at a width, for the configured layout.
     private func toolbarSlots(width: CGFloat) -> Int {
-        let pinned = configuredLeading + configuredTrailing
-        return toolbarCapacity(width: width, pinned: pinned.count,
-                               togglePinned: configuredDrawerToggle.map(pinned.contains) ?? false)
-    }
-
-    private func toolbarCapacity(width: CGFloat, pinned: Int, togglePinned: Bool) -> Int {
         Model.toolbarCapacity(
-            width: toolbarWidth(width), keyWidth: systemToolbarKeyWidth, minimumKeyWidth: configuredMinimumKeyWidth,
-            pinned: pinned, drawerToggle: configuredDrawerToggle != nil && !togglePinned, scrolls: toolbarScrolls)
+            width: width, keyWidth: systemToolbarKeyWidth, minimumKeyWidth: configuredMinimumKeyWidth,
+            leading: configuredLeading, main: configuredMain, trailing: configuredTrailing, drawers: configuredDrawers,
+            drawerToggle: configuredDrawerToggle, scrolls: toolbarScrolls, fold: splitFoldSpan)
     }
 
     /// The width the rows are laid out in.
@@ -2000,11 +1991,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// Keys the toolbar row holds as it is drawn now, for a settings preview to report.
     var toolbarRowCapacity: Int { toolbarSlots(width: contentWidth) }
 
-    /// The same were these keys the pinned ones, for a settings preview to try a layout.
-    func previewToolbarCapacity(leading: [KeySlot], trailing: [KeySlot]) -> Int {
-        let pinned = leading + trailing
-        return toolbarCapacity(width: contentWidth,
-                               pinned: pinned.count, togglePinned: pinned.contains(.builtIn(.drawerToggle)))
+    /// The same for a proposed layout while dragging a key in settings.
+    func previewToolbarCapacity(leading: [KeySlot], main: [KeySlot], trailing: [KeySlot], drawers: [[KeySlot]]) -> Int {
+        Model.toolbarCapacity(
+            width: contentWidth, keyWidth: systemToolbarKeyWidth, minimumKeyWidth: configuredMinimumKeyWidth,
+            leading: leading, main: main, trailing: trailing, drawers: drawers,
+            drawerToggle: configuredDrawerToggle == nil ? nil : .builtIn(.drawerToggle), scrolls: toolbarScrolls,
+            fold: splitFoldSpan)
     }
 
     /// The one fitting of the configured rows. Building the keys and checking
@@ -2203,8 +2196,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             // between them scrolls. Every key is one width, a full row's worth.
             let gap = CGFloat(Model.toolbarSectionGap)
             let slots = CGFloat(toolbarSlots(width: width))
-            let pinnedSections = (toolbarPinned.leading > 0 ? 1 : 0) + (toolbarPinned.trailing > 0 ? 1 : 0)
-            toolbarSectionGaps = CGFloat(pinnedSections) * gap
+            toolbarSectionGaps = Model.toolbarSectionGaps(leading: toolbarPinned.leading, middle: toolbarMiddleButtons.count,
+                                                          trailing: toolbarPinned.trailing)
             let unit = max(1, (width - 10 - toolbarSectionGaps) / slots)
             toolbarScrollUnit = unit
             let rowY = top + toolbarDrawerHeight
@@ -2233,8 +2226,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 height: toolbarMetrics.toolbarRowHeight, inset: 5)
             // Split around a fold, the row keeps its columns and draws no gaps.
             let middleKeys = controls.count - toolbarPinned.leading - toolbarPinned.trailing
-            let sections = [toolbarPinned.leading, middleKeys, toolbarPinned.trailing].filter { $0 > 0 }.count
-            toolbarSectionGaps = toolbarColumns == nil ? CGFloat(max(0, sections - 1)) * CGFloat(Model.toolbarSectionGap) : 0
+            toolbarSectionGaps = toolbarColumns == nil ? Model.toolbarSectionGaps(
+                leading: toolbarPinned.leading, middle: middleKeys, trailing: toolbarPinned.trailing) : 0
             for (cap, rect) in zip(controls, controlFrames) { cap.frame = rect.offsetBy(dx: leading, dy: 0) }
         }
         layoutToolbarSectionPlates(leading: leading, width: width, top: top)

@@ -586,13 +586,13 @@ struct ToolbarDropResolver {
     let keepsToggle: Bool
     /// The main row's capacity with these keys pinned. Pinned keys change what
     /// the row holds, so each layout tried is fitted at its own capacity.
-    let capacity: (_ leading: [KeySlot], _ trailing: [KeySlot]) -> Int
+    let capacity: (Rows) -> Int
 
     /// The rows as the toolbar draws them.
     func fit(_ rows: Rows) -> (main: [KeySlot], drawers: [[KeySlot]]) {
         let toggle = KeySlot.builtIn(.drawerToggle)
         let leading = rows.leading ?? [], trailing = rows.trailing ?? []
-        let capacity = self.capacity(leading, trailing)
+        let capacity = self.capacity(rows)
         if scrolls, let fitted = KeyboardToolbarOverflow.scrollingLayout(
             leading: leading, main: rows.main, trailing: trailing, drawers: rows.drawers,
             capacity: capacity, drawerToggle: toggle,
@@ -916,11 +916,12 @@ extension ToolbarLayoutPreviewHostView: UIGestureRecognizerDelegate {
     }
 
     /// The previewed toolbar's own count of its main row, for any pinned keys.
-    private func dropCapacity() -> ((_ leading: [KeySlot], _ trailing: [KeySlot]) -> Int)? {
-        if let toolbar { return { toolbar.previewCapacity(leading: $0, trailing: $1) } }
+    private func dropCapacity() -> ((ToolbarDropResolver.Rows) -> Int)? {
+        if let toolbar { return { toolbar.previewCapacity(leading: $0.leading ?? [], trailing: $0.trailing ?? []) } }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         if let keyboard {
-            return { keyboard.previewToolbarCapacity(leading: $0, trailing: $1) }
+            return { keyboard.previewToolbarCapacity(leading: $0.leading ?? [], main: $0.main,
+                                                      trailing: $0.trailing ?? [], drawers: $0.drawers) }
         }
         #endif
         return nil

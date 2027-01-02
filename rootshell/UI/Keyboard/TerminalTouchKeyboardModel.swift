@@ -1225,14 +1225,37 @@ nonisolated enum TerminalTouchKeyboardModel {
         max(1, Int(max(0, width - 10) / max(min(keyWidth, widestToolbarKey), minimumKeyWidth)))
     }
 
-    /// The row's capacity for a layout: its minimum key width, less whatever
-    /// the pinned keys need back. A pinned drawer toggle counts as pinned.
-    static func toolbarCapacity(width: CGFloat, keyWidth: Double, minimumKeyWidth: Double, pinned: Int,
-                                drawerToggle: Bool, scrolls: Bool = false) -> Int {
-        KeyboardToolbarOverflow.capacity(
-            usual: toolbarCapacity(width: width, keyWidth: keyWidth),
-            widened: toolbarCapacity(width: width, keyWidth: keyWidth, minimumKeyWidth: minimumKeyWidth),
-            pinned: pinned, drawerToggle: drawerToggle, scrolls: scrolls)
+    /// Split rows spend width on the fold instead of gaps between sections.
+    /// A pinned drawer toggle already counts toward the pinned slots.
+    static func toolbarCapacity<Slot: Equatable>(
+        width: CGFloat, keyWidth: Double, minimumKeyWidth: Double, leading: [Slot], main: [Slot], trailing: [Slot],
+        drawers: [[Slot]], drawerToggle: Slot?, scrolls: Bool = false, fold: ClosedRange<Double>? = nil
+    ) -> Int {
+        let pinned = leading.count + trailing.count
+        let toggle = drawerToggle.flatMap { leading.contains($0) || trailing.contains($0) ? nil : $0 }
+        func capacity(middle: Int, trailingCount: Int) -> Int {
+            let spacing = fold.map(splitFoldBlock)
+                ?? toolbarSectionGaps(leading: leading.count, middle: middle, trailing: trailingCount)
+            let rowWidth = width - spacing
+            return KeyboardToolbarOverflow.capacity(
+                usual: toolbarCapacity(width: rowWidth, keyWidth: keyWidth),
+                widened: toolbarCapacity(width: rowWidth, keyWidth: keyWidth, minimumKeyWidth: minimumKeyWidth),
+                pinned: pinned, drawerToggle: toggle != nil, scrolls: scrolls && fold == nil)
+        }
+
+        let slots = capacity(middle: main.count, trailingCount: trailing.count)
+        guard fold == nil, let toggle else { return slots }
+        let overflows = pinned + main.count > slots
+        let hasDrawerKeys = drawers.contains { row in row.contains { $0 != toggle } }
+        // A drawer can put a toggle in an otherwise empty middle.
+        if main.isEmpty, overflows || hasDrawerKeys {
+            return capacity(middle: 1, trailingCount: trailing.count)
+        }
+        // Only an overflowing scrolling row moves the toggle to the trailing end.
+        if scrolls, overflows, trailing.isEmpty, main.contains(toggle) || hasDrawerKeys {
+            return capacity(middle: main.count, trailingCount: 1)
+        }
+        return slots
     }
 
     /// Where a scrolling row comes to rest: on a whole key, and a key onward
@@ -1369,6 +1392,11 @@ nonisolated enum TerminalTouchKeyboardModel {
     /// Space the toolbar leaves between a pinned section and the keys beside it.
     static let toolbarSectionGap: Double = 14
 
+    static func toolbarSectionGaps(leading: Int, middle: Int, trailing: Int) -> Double {
+        let sections = [leading, middle, trailing].filter { $0 > 0 }.count
+        return Double(max(0, sections - 1)) * toolbarSectionGap
+    }
+
     /// `frames` with the pinned sections standing apart: the first `leading`
     /// keys and the last `trailing` keys each keep a gap from the middle. Every
     /// key still gets one unit per weight.
@@ -1377,8 +1405,7 @@ nonisolated enum TerminalTouchKeyboardModel {
         let leading = min(max(0, leading), keys.count)
         let trailing = min(max(0, trailing), keys.count - leading)
         let middle = keys.count - leading - trailing
-        let sections = [leading, middle, trailing].filter { $0 > 0 }.count
-        let gaps = Double(max(0, sections - 1)) * toolbarSectionGap
+        let gaps = toolbarSectionGaps(leading: leading, middle: middle, trailing: trailing)
         return frames(keys: keys, width: width - gaps, y: y, height: height, inset: inset).enumerated().map { index, frame in
             // A key moves over by one gap for each section with keys before its own.
             var sectionsBefore = 0
