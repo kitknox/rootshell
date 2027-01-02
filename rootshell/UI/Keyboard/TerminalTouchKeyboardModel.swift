@@ -1246,13 +1246,10 @@ nonisolated enum TerminalTouchKeyboardModel {
 
     /// Keep configured rows intact. Main-row overflow joins the first drawer,
     /// including a button displaced to keep the drawer toggle reachable.
-    static func toolbarKeys(leading: [Key] = [], main: [Key], trailing: [Key] = [], drawers: [[Key]], width: CGFloat,
-                            keyWidth: Double, minimumKeyWidth: Double = 0,
+    static func toolbarKeys(leading: [Key] = [], main: [Key], trailing: [Key] = [], drawers: [[Key]], capacity: Int,
                             drawerToggle: Key? = nil) -> (main: [Key], drawers: [[Key]]) {
         KeyboardToolbarOverflow.layout(leading: leading, main: main, trailing: trailing, drawers: drawers,
-            capacity: toolbarCapacity(width: width, keyWidth: keyWidth, minimumKeyWidth: minimumKeyWidth,
-                                      pinned: leading.count + trailing.count,
-                                      drawerToggle: drawerToggle.map { !(leading + trailing).contains($0) } ?? false),
+            capacity: capacity,
             drawerToggle: drawerToggle ?? Key(title: "…", action: .drawer),
             keepsDrawerToggleVisible: drawerToggle != nil)
     }

@@ -1974,38 +1974,47 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                                 context: toolbarContext).button.normalWidth
     }
 
+    /// The main row scrolls once it is full. Split around a fold, it keeps its
+    /// columns and overflows as before.
+    private var toolbarScrolls: Bool { configuredMainScrolls && splitFoldSpan == nil }
+
     /// Keys the toolbar row holds at a width, for the configured layout.
     private func toolbarSlots(width: CGFloat) -> Int {
         let pinned = configuredLeading + configuredTrailing
         return toolbarCapacity(width: width, pinned: pinned.count,
-                               togglePinned: configuredDrawerToggle.map(pinned.contains) ?? false,
-                               scrolls: configuredMainScrolls)
+                               togglePinned: configuredDrawerToggle.map(pinned.contains) ?? false)
     }
 
-    private func toolbarCapacity(width: CGFloat, pinned: Int, togglePinned: Bool, scrolls: Bool) -> Int {
+    private func toolbarCapacity(width: CGFloat, pinned: Int, togglePinned: Bool) -> Int {
         Model.toolbarCapacity(
             width: toolbarWidth(width), keyWidth: systemToolbarKeyWidth, minimumKeyWidth: configuredMinimumKeyWidth,
-            pinned: pinned, drawerToggle: configuredDrawerToggle != nil && !togglePinned, scrolls: scrolls)
+            pinned: pinned, drawerToggle: configuredDrawerToggle != nil && !togglePinned, scrolls: toolbarScrolls)
     }
 
-    /// The toolbar row's capacity were these keys the pinned ones, for a
-    /// settings preview to try a layout. A row that scrolls counts its slots
-    /// one way and one that overflows another.
-    func previewToolbarCapacity(leading: [KeySlot], trailing: [KeySlot], scrolling: Bool) -> Int {
+    /// The width the rows are laid out in.
+    private var contentWidth: CGFloat {
+        let (leading, trailing) = contentInsets
+        return max(0, bounds.width - leading - trailing)
+    }
+
+    /// Keys the toolbar row holds as it is drawn now, for a settings preview to report.
+    var toolbarRowCapacity: Int { toolbarSlots(width: contentWidth) }
+
+    /// The same were these keys the pinned ones, for a settings preview to try a layout.
+    func previewToolbarCapacity(leading: [KeySlot], trailing: [KeySlot]) -> Int {
         let pinned = leading + trailing
-        return toolbarCapacity(width: max(0, bounds.width - safeAreaInsets.left - safeAreaInsets.right),
-                               pinned: pinned.count, togglePinned: pinned.contains(.builtIn(.drawerToggle)),
-                               scrolls: scrolling)
+        return toolbarCapacity(width: contentWidth,
+                               pinned: pinned.count, togglePinned: pinned.contains(.builtIn(.drawerToggle)))
     }
 
     /// The one fitting of the configured rows. Building the keys and checking
     /// them in layout must agree, or layout rebuilds forever.
     private func fittedToolbar(width: CGFloat) -> FittedToolbar {
-        // Split around a fold, the row keeps its columns and overflows as before.
-        if configuredMainScrolls, splitFoldSpan == nil,
+        let capacity = toolbarSlots(width: width)
+        if toolbarScrolls,
            let scrolling = KeyboardToolbarOverflow.scrollingLayout(
                leading: configuredLeading, main: configuredMain, trailing: configuredTrailing,
-               drawers: configuredDrawers, capacity: toolbarSlots(width: width),
+               drawers: configuredDrawers, capacity: capacity,
                drawerToggle: configuredDrawerToggle ?? Model.Key(title: "…", action: .drawer),
                keepsDrawerToggleVisible: configuredDrawerToggle != nil) {
             return FittedToolbar(caps: scrolling.leading + scrolling.trailing, drawers: scrolling.drawers,
@@ -2013,8 +2022,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                                  trailing: scrolling.trailing.count)
         }
         let fitted = Model.toolbarKeys(leading: configuredLeading, main: configuredMain, trailing: configuredTrailing,
-            drawers: configuredDrawers, width: toolbarWidth(width), keyWidth: systemToolbarKeyWidth,
-            minimumKeyWidth: configuredMinimumKeyWidth, drawerToggle: configuredDrawerToggle)
+            drawers: configuredDrawers, capacity: capacity, drawerToggle: configuredDrawerToggle)
         return FittedToolbar(caps: fitted.main, drawers: fitted.drawers,
                              leading: fitted.main.prefix { configuredLeading.contains($0) }.count,
                              trailing: fitted.main.reversed().prefix { configuredTrailing.contains($0) }.count)
