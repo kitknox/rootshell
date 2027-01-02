@@ -87,6 +87,7 @@ void bat_set_terminal_palette(unsigned int fg, unsigned int bg, const unsigned i
 void bat_clear_terminal_palette(void);
 int rg_main(int argc, const char* const* argv);
 int jq_main(int argc, char* argv[]);
+int git_pager_main(int argc, char **argv); // Features/Git/GitPager.c
 #endif
 
 // AES-128-OCB kernel for Mosh packets

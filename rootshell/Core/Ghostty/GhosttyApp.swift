@@ -481,6 +481,8 @@ extension Ghostty {
             // Bypasses dlsym which fails in archive/TestFlight builds due to
             // symbol stripping by Whole Module Optimization + app thinning.
             registerCommandFunction("git") { argc, argv in git_main(argc, argv) }
+            registerCommandFunction("git-pager") { argc, argv in git_pager_main(argc, argv) }
+            registerCommandFunction("croc") { argc, argv in croc_main(argc, argv) }
             registerCommandFunction("mtr") { argc, argv in mtr_main(argc, argv) }
             registerCommandFunction("mtr6") { argc, argv in mtr6_main(argc, argv) }
             registerCommandFunction("traceroute") { argc, argv in traceroute_main(argc, argv) }
