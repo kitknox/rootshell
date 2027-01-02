@@ -47,6 +47,8 @@ enum KeyboardChoice: Hashable {
             String(localized: "The original terminal keyboard. Clean, quiet, and theme-matched.")
         case .custom(.sculpted):
             String(localized: "Raised keycaps with depth and soft shadows.")
+        case .custom(.mechanical):
+            String(localized: "Low keycaps in a metal deck, in your theme’s colors, that travel like real switches.")
         case .custom(.steampunk):
             String(localized: "Brass-rimmed instrument keys and a mechanical drive that responds to touch.")
         case .custom(.phosphor):

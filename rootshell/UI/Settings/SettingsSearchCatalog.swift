@@ -236,10 +236,10 @@ extension SettingsSearchDestination {
                  keywords: ["hotkey", "drop-down", "quake", "slide", "overlay", "global shortcut"])
         case .touchKeyboard:
             Meta(section: .terminal, title: String(localized: "Terminal Keyboard"), systemImage: "keyboard.badge.ellipsis",
-                 keywords: ["custom keyboard", "qwerty", "vim", "emacs", "nano", "agent", "suggestions", "haptics",
+                 keywords: ["custom keyboard", "qwerty", "vim", "emacs", "nano", "agent", "suggestions", "haptics", "haptic strength", "vibration",
                             "letter prediction", "typing accuracy", "touch accuracy", "detached", "floating",
                             "glass", "tint", "transparency", "system detached keyboard", "app window",
-                            "keyboard style", "flat", "sculpted", "3d", "skeuomorphic", "steampunk",
+                            "keyboard style", "flat", "sculpted", "mechanical", "low profile", "3d", "skeuomorphic", "steampunk",
                             "phosphor", "crt", "retro", "beige box", "neon grid", "neon brightness", "synthwave", "circuit board",
                             "key click", "click sound", "typing sound",
                             "separate state per tab", "shared keyboard", "sticky modifiers",

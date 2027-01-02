@@ -197,10 +197,12 @@ class TerminalTouchRepeatingButton: UIButton, UIGestureRecognizerDelegate {
         cancelRepeat()
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesCancelled(touches, with: event)
         // The repeating recognizer cancels UIButton's tap when it takes over.
         // Keep its contact until that recognizer ends or fails validation.
-        if repeatGesture?.state == .began || repeatGesture?.state == .changed { return }
+        let repeats = repeatGesture?.state == .began || repeatGesture?.state == .changed
+        if repeats { repeatingContact = true }
+        super.touchesCancelled(touches, with: event)
+        if repeats { return }
         // The hold recognizer cancels the tap the same way, just before it acts.
         if holdGesture?.state == .began { return }
         cancelInteraction()
@@ -268,7 +270,11 @@ class TerminalTouchRepeatingButton: UIButton, UIGestureRecognizerDelegate {
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { cancelInteraction() } }
 }
 
-/// The toolbar row's scrolling middle. Keys take a touch at once, so a held
+private extension UIScrollView {
+    var overflows: Bool { contentSize.width > bounds.width + 1 || contentSize.height > bounds.height + 1 }
+}
+
+/// A drawer, or the toolbar row's scrolling middle. There keys take a touch at once, so a held
 /// modifier chords with the next key, and a drag takes the touch back to
 /// scroll: from any key but the joystick, and from a modifier unless it is
 /// held or the drag is a sweep onto its neighbor.
@@ -308,6 +314,7 @@ private final class TerminalToolbarScrollRow: UIScrollView {
     }
 
     override func touchesShouldCancel(in view: UIView) -> Bool {
+        guard !delaysContentTouches else { return super.touchesShouldCancel(in: view) }
         guard let button = button(containing: view) else { return true }
         switch button.keycap.key.action {
         case .joystick: return false
@@ -402,7 +409,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if keysTakeSystemColors { return nil }
         return switch keyboardStyle {
         case .steampunk: SettingsStore.shared.value(Settings.Keyboard.touchSteampunkThemeAwareKeycaps) ? palette : nil
-        case .flat, .sculpted, .phosphor, .beigeBox, .neonGrid, .circuitBoard: palette
+        case .flat, .sculpted, .mechanical, .phosphor, .beigeBox, .neonGrid, .circuitBoard: palette
         }
     }
     var onAppearanceChanged: (() -> Void)?
@@ -433,8 +440,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     /// Keys on glass draw in the system keyboard's colors, unless the theme's are asked for.
+    /// Mechanical's deck covers the glass, so only a glass toolbar brings its keys to it.
     private var keysTakeSystemColors: Bool {
-        keysOnGlass && !(palette != nil && SettingsStore.shared.value(Settings.Keyboard.touchGlassThemeKeys))
+        keysOnGlass && (keyboardStyle != .mechanical || toolbarUsesGlassBar) && !(palette != nil && SettingsStore.shared.value(Settings.Keyboard.touchGlassThemeKeys))
     }
 
     private var toolbarKeyStyle: Model.Style { toolbarUsesGlassBar ? .flat : keyboardStyle }
@@ -826,6 +834,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var controlGlassStyle: (toolbar: UIColor, floating: Bool)?
     private var steampunkMachinery: TerminalTouchSteampunkMachineryView?
     private var retroBackdrop: TerminalTouchRetroBackdropView?
+    private var mechanicalDeck: MechanicalDeckView?
     private struct GlassAppearance: Equatable {
         let toolbar: UIColor
         let background: UIColor
@@ -849,7 +858,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
     private var effectPlacement = Model.BackgroundEffectPlacement.off
     private var effectsSuspended = UIApplication.shared.applicationState != .active
-    private let drawer = UIScrollView()
+    private let drawer = TerminalToolbarScrollRow()
     private let pageIndicator = UIVisualEffectView()
     private let pageIndicatorTitle = UILabel()
     private var pageIndicatorDots: [UIView] = []
@@ -947,7 +956,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
     private var glyphsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchGlyphs)
     #if !os(visionOS)
-    private lazy var haptic = UIImpactFeedbackGenerator(style: .light, view: self)
+    private lazy var haptics = TerminalTouchHaptics(strength: SettingsStore.shared.value(Settings.Keyboard.touchHapticStrength), view: self)
     #endif
 
     /// The modifiers one press acts with, as they were when it began: this
@@ -1529,7 +1538,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             }
             rebuildPageIndicatorDots()
         }
+        drawer.delaysContentTouches = !keyboardStyle.keysFollowFingers
         hapticsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHaptics)
+        haptics.strength = SettingsStore.shared.value(Settings.Keyboard.touchHapticStrength)
         clickSoundEnabled = SettingsStore.shared.value(Settings.Keyboard.touchClickSound)
         characterPreviewEnabled = SettingsStore.shared.value(Settings.Keyboard.touchCharacterPreview)
         flicksEnabled = SettingsStore.shared.value(Settings.Keyboard.touchFlicks)
@@ -1621,7 +1632,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         for cap in controls + toolbarMiddleButtons.map(\.keycap) {
             configureToolbarSurface(for: cap)
         }
-        renderBeigeCaps {
+        renderBakedKeys {
             (controls + rows.flatMap { $0 }).forEach { $0.palette = keycapPalette }
             (drawerButtons + allToolbarRowButtons).forEach { $0.updatePalette(keycapPalette) }
         }
@@ -1692,6 +1703,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     /// Binding visual feedback never replaces input handlers or touch geometry.
     private func updateSteampunkMachinery() {
         updateRetroBackdrop()
+        updateMechanicalDeck()
         guard keyboardStyle == .steampunk else {
             steampunkMachinery?.resetContactFeedback()
             steampunkMachinery?.removeFromSuperview()
@@ -1801,18 +1813,66 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             cap.lean = TerminalTouchRetroArtwork.beigeLean(x: center.x, width: bounds.width, scale: scale)
             cap.dim = TerminalTouchRetroArtwork.beigeDim(at: center, in: bounds.size, dark: dark)
         }
-        renderBeigeCaps {
+        renderBakedKeys {
             backdrop.layoutIfNeeded()
-            (controls + rows.flatMap { $0 }).forEach { $0.layoutIfNeeded() }
-            (drawerButtons + allToolbarRowButtons).forEach { $0.layoutIfNeeded() }
+            layoutKeycaps()
         }
     }
 
-    /// Beige Box surfaces that `update` leaves without an image share one trip to the GPU.
-    private func renderBeigeCaps(_ update: () -> Void) {
-        guard TerminalTouchRetroArtwork.beigeBatch(update) else { return }
+    private func layoutKeycaps() {
+        (controls + rows.flatMap { $0 }).forEach { $0.layoutIfNeeded() }
+        (drawerButtons + allToolbarRowButtons).forEach { $0.layoutIfNeeded() }
+    }
+
+    /// Beige Box and Mechanical surfaces that `update` leaves without an image share one trip to the GPU.
+    private func renderBakedKeys(_ update: () -> Void) {
+        guard TerminalTouchBakedSurface.batch(update) else { return }
         allKeycaps.forEach { $0.updateColor() }
         retroBackdrop?.setNeedsLayout()
+        configureMechanicalDeck()
+    }
+
+    private func updateMechanicalDeck() {
+        guard keyboardStyle == .mechanical else {
+            mechanicalDeck?.removeFromSuperview()
+            mechanicalDeck = nil
+            return
+        }
+        let deck = mechanicalDeck ?? MechanicalDeckView()
+        if mechanicalDeck == nil {
+            mechanicalDeck = deck
+            insertSubview(deck, aboveSubview: controlGlass)
+        }
+        deck.frame = bounds
+        deck.layer.cornerRadius = isFloating ? 24 : 0
+        renderBakedKeys {
+            layoutKeycaps()
+            configureMechanicalDeck()
+        }
+    }
+
+    /// Mills an opening for each key that stays put; keys that scroll bring their own.
+    private func configureMechanicalDeck() {
+        guard let deck = mechanicalDeck else { return }
+        func openings(_ caps: [TerminalTouchKeycap]) -> [CGRect] {
+            caps.compactMap { $0 as? TerminalTouchMechanicalKeycap }.filter { !$0.isHidden }.compactMap { cap in
+                cap.superview.map { convert(cap.opening, from: $0) }
+            }
+        }
+        var all: [CGRect] = []
+        if !clearsToolbarBand, toolbarKeyStyle == .mechanical {
+            all += openings(controls)
+            for (row, buttons) in zip(toolbarDrawerRows, toolbarDrawerButtons) where !row.overflows { all += openings(buttons.map(\.keycap)) }
+        }
+        var bands = styleBackdropBands
+        if drawerOpen, !isToolbarOnly {
+            // Dictation is plain text, which needs its original background.
+            if toolPage == .dictation { bands.removeLast() }
+            else if !drawer.overflows { all += openings(drawerButtons.map(\.keycap)) }
+        }
+        all += openings(rows.flatMap { $0 })
+        deck.configure(palette: keycapPalette, openings: all.filter { $0.width > 6 && $0.height > 6 }, bands: bands,
+                       highContrast: UIAccessibility.isDarkerSystemColorsEnabled || traitCollection.accessibilityContrast == .high)
     }
 
     /// Glass, ours or UIKit's, is behind the keys: an effect keeps it visible.
@@ -2422,13 +2482,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if let index = typingIndex(at: point) { return rows.flatMap { $0 }[index] }
         return controls.first { $0.frame.contains(point) }
     }
-    private func feedback(intensity: CGFloat = 0.8) {
-        #if !os(visionOS)
+    private func feedback(softly: Bool = false) {
         guard hapticsEnabled else { return }
-        haptic.impactOccurred(intensity: intensity)
-        // Keep the engine warm for the next key.
-        haptic.prepare()
-        #endif
+        haptics.play(softly: softly)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -2912,7 +2968,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         guard contact.isFlicked != wasFlicked else { return true }
         contact.task?.cancel()
         contact.current = contact.selection.map { $0.target.map { rows.flatMap { $0 }[$0] } } ?? contact.initial
-        feedback(intensity: 0.5)
+        feedback(softly: true)
         return true
     }
 
@@ -2965,7 +3021,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private func refreshContactFeedback() {
         let active = contacts.values.sorted { $0.order < $1.order }
         var pressed = Set<ObjectIdentifier>()
-        for contact in active where contact.selection == nil || !contact.consumed || contact.trackpad || contact.accent {
+        // A letter is typed once another finger lands, but a key that moves stays down until its own finger lifts.
+        for contact in active where keyboardStyle.keysFollowFingers || contact.selection == nil || !contact.consumed
+            || contact.trackpad || contact.accent {
             if let cap = contact.current { pressed.insert(ObjectIdentifier(cap)) }
             if contact.trackpad { contact.initial.label.text = "↔  cursor  ↕" }
         }
@@ -3179,8 +3237,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             guard let contact = contacts.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
             if !cancelled { lastRelease = (touch.location(in: self), touch.timestamp) }
             contact.task?.cancel()
-            contact.current?.pressed = false
-            contact.initial.pressed = false
+            // Another finger may still hold the same key down.
+            for cap in [contact.current, contact.initial].compactMap({ $0 })
+            where !contacts.values.contains(where: { $0.current === cap }) { cap.pressed = false }
             if !cancelled, canSend, !contact.consumed, contact.actionFlick != nil {
                 trackFlick(contact, touch: touch, with: event)
                 if let output = flickedOutput(contact) {
@@ -3490,6 +3549,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let pending = carryingTouches ? contacts.filter {
             !$0.value.consumed && !$0.value.trackpad && !$0.value.accent && $0.value.selection != nil
         } : [:]
+        // Typed already, with the finger still on the key.
+        let resting = carryingTouches && keyboardStyle.keysFollowFingers ? contacts.filter {
+            $0.value.consumed && !$0.value.trackpad && !$0.value.accent && $0.value.selection != nil
+        } : [:]
         cancelInteractionForPageChange(preservingSuggestions: preservingSuggestions)
         page = newPage
         rebuildToolbarDrawers()
@@ -3510,8 +3573,20 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             contact.deferredPoint = nil
             contact.selection = Model.TouchSelection(point: point, selected: index, modifiers: selection.modifiers)
             contact.current = rows.flatMap { $0 }[index]
-            contact.current?.pressed = true
             contacts[id] = contact
+        }
+        for (id, contact) in resting {
+            let action = contact.current?.key.action
+            guard let cap = rows.flatMap({ $0 }).first(where: { $0.key.action == action && $0.frame.contains(contact.latest) })
+            else { continue }
+            contact.current = cap
+            contacts[id] = contact
+        }
+        // Down already, so the new caps start there instead of going down again.
+        for id in Array(pending.keys) + resting.keys {
+            guard let cap = contacts[id]?.current else { continue }
+            cap.pressed = true
+            cap.finishVisualTransition()
         }
     }
 
@@ -3573,9 +3648,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         var choices = holdChoices(for: text, on: key.key, isTyping: isTypingKey(key), shifted: isShifted(contact))
         guard !choices.isEmpty else { return }
         contact.accent = true; contact.consumed = true
-        contact.current?.pressed = false
-        contact.current = contact.touched
-        contact.touched.pressed = true
+        if contact.current !== contact.touched {
+            contact.current?.pressed = false
+            contact.current = contact.touched
+            contact.touched.pressed = true
+        }
         preview.isHidden = true
         let width = min(bounds.width - 8, CGFloat(choices.count) * 38)
         // A key wider than its choices has them over the finger, which may be far from its middle.
@@ -3801,10 +3878,18 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         if container != nil { configureToolbarSurface(for: button.keycap) }
         button.accessibilityLabel = [title, subtitle].compactMap { $0 }.joined(separator: ", ")
         // A scroll can take the touch back, and a key it took back must stay silent.
-        if !feedbackOnRelease { button.addAction(UIAction { [weak self] _ in self?.feedback() }, for: .touchDown) }
-        button.addAction(UIAction { [weak self] _ in
+        // Nor does a drawer key that takes its touch at once, before a scroll could.
+        func waitsForLift(_ button: UIView?) -> Bool {
+            guard !feedbackOnRelease, let row = button?.superview as? UIScrollView else { return feedbackOnRelease }
+            return !row.delaysContentTouches && row.overflows
+        }
+        button.addAction(UIAction { [weak self, weak button] _ in
+            guard let self, !waitsForLift(button) else { return }
+            self.feedback()
+        }, for: .touchDown)
+        button.addAction(UIAction { [weak self, weak button] _ in
             guard let self, self.canSendReclaimingFocus else { return }
-            if feedbackOnRelease { self.feedback() }
+            if waitsForLift(button) { self.feedback() }
             action()
         }, for: .touchUpInside)
         if repeats { button.enableRepeat { [weak self] in guard self?.canSend == true else { return }; action() } }
@@ -3848,7 +3933,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
         button.onFlickChanged = { [weak self] active in
             guard let self, let cap = cap() else { return }
-            self.feedback(intensity: 0.5)
+            self.feedback(softly: true)
             if active, let output = self.flickKey(for: cap.key, shifted: captured.isShifted) {
                 self.showPreview(cap, symbol: output)
             } else {
@@ -4457,7 +4542,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 toolbarDrawerButtons.append(buttons)
                 continue
             }
-            let row = UIScrollView()
+            let row = TerminalToolbarScrollRow()
+            row.delaysContentTouches = !keyboardStyle.keysFollowFingers
             row.contentOffset = previousRows[index]?.0.contentOffset ?? .zero
             row.showsHorizontalScrollIndicator = false
             row.alwaysBounceHorizontal = false

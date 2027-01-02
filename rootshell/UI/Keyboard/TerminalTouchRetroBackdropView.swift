@@ -25,8 +25,9 @@ final class TerminalTouchRetroBackdropView: UIView {
     private let visibleBandMask = CAShapeLayer()
     private var neon: NeonGridSurfaceView?
     private var pulses: [CALayer] = []
-    /// Beige Box's activity light, which flickers with the keys like a disk at work.
+    /// Beige Box's activity light, which flickers on with a key and stays lit while one is down.
     private let activity = CALayer()
+    private var held: Set<ObjectIdentifier> = []
     private var nextPulse = 0
     private var prepared: Prepared?
     private var design = Art.Design.phosphor
@@ -180,7 +181,7 @@ final class TerminalTouchRetroBackdropView: UIView {
         case .circuitBoard:
             firePulse(from: rect)
         case .beigeBox:
-            flickerActivity()
+            light(for: source)
         case .phosphor:
             break
         }
@@ -189,23 +190,38 @@ final class TerminalTouchRetroBackdropView: UIView {
     /// The key came back up. Safe to call for a key that never struck.
     func lift(_ source: TerminalTouchKeycap) {
         neon?.lift(Int(bitPattern: ObjectIdentifier(source)))
+        guard held.remove(ObjectIdentifier(source)) != nil, held.isEmpty else { return }
+        setActivity(0, values: [Self.lit, 0], duration: 0.1)
     }
 
     func resetContactFeedback() {
         neon?.liftAll()
         pulses.forEach { $0.removeAllAnimations(); $0.opacity = 0 }
-        activity.removeAllAnimations()
+        held.removeAll()
+        setActivity(0)
     }
 
     // MARK: Beige Box
 
-    private func flickerActivity() {
+    private static let lit: Float = 0.9
+
+    private func light(for source: TerminalTouchKeycap) {
         guard !activity.isHidden else { return }
-        let flicker = CAKeyframeAnimation(keyPath: "opacity")
-        flicker.values = [1, 0.25, 0.9, 0.9, 0]
-        flicker.keyTimes = [0, 0.25, 0.4, 0.6, 1]
-        flicker.duration = 0.22
-        activity.add(flicker, forKey: "retro.activity")
+        held.insert(ObjectIdentifier(source))
+        setActivity(Self.lit, values: [1, 0.25, Self.lit], duration: 0.09)
+    }
+
+    private func setActivity(_ level: Float, values: [Float] = [], duration: TimeInterval = 0) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        activity.opacity = level
+        activity.removeAllAnimations()
+        if !values.isEmpty {
+            let change = CAKeyframeAnimation(keyPath: "opacity")
+            change.values = values
+            change.duration = duration
+            activity.add(change, forKey: "retro.activity")
+        }
+        CATransaction.commit()
     }
 
     // MARK: Circuit Board

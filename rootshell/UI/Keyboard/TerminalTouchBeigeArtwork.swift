@@ -1,5 +1,4 @@
 #if !os(visionOS) && !targetEnvironment(macCatalyst)
-import Metal
 import UIKit
 
 /// Beige Box's plastics: keycaps and case as lit solids, rendered once per
@@ -56,7 +55,7 @@ extension TerminalTouchRetroArtwork {
         theme.dark ? theme.base.mix(RGB(0.475, 0.435, 0.37), 0.88) : theme.base.mix(RGB(0.825, 0.80, 0.725), 0.86)
     }
 
-    static func beigeCapJob(size: CGSize, scale: CGFloat, material: Material, role: Role, pose: BeigePose) -> BeigeJob {
+    static func beigeCapJob(size: CGSize, scale: CGFloat, material: Material, role: Role, pose: BeigePose) -> TerminalTouchBakedSurface.Job {
         let shape = BeigeShape(size: size, role: role, domed: pose.domed)
         // The foot stays put while the plate, and the face with it, moves down.
         let travel = shape.travel * pose.sink
@@ -68,11 +67,12 @@ extension TerminalTouchRetroArtwork {
             screen: screenLight(material.detail, dark: material.dark),
             finish: SIMD4(Float(scale), pose.domed ? 0.8 : 0.15, pose.domed ? 0.5 : 1, Float(-travel)),
             mark: SIMD4(Float(pose.lean), Float(travel - shape.lift + (size.height - shape.back - shape.front) / 2 - min(3.2, size.height * 0.062)), pose.homing ? 1 : 0, 0))
-        return BeigeJob(key: "beige-cap/\(material.key)/\(role.rawValue)/\(pose.cacheKey)/\(size.width)/\(size.height)/\(scale)", surface: .cap(cap),
-                        size: CGSize(width: size.width + padding * 2, height: size.height + padding * 2), scale: scale)
+        return .init(key: "beige-cap/\(material.key)/\(role.rawValue)/\(pose.cacheKey)/\(size.width)/\(size.height)/\(scale)",
+                     kernel: "beigeCapKernel", uniforms: cap,
+                     size: CGSize(width: size.width + padding * 2, height: size.height + padding * 2), scale: scale)
     }
 
-    static func beigeCaseJob(size: CGSize, scale: CGFloat, top: CGFloat, wells: [CGRect], theme: Theme) -> BeigeJob {
+    static func beigeCaseJob(size: CGSize, scale: CGFloat, top: CGFloat, wells: [CGRect], theme: Theme) -> TerminalTouchBakedSurface.Job {
         let trim = BeigeTrim(size: size, wells: wells)
         let floor = beigeShell(theme).mix(.black, theme.dark ? 0.86 : 0.74)
         let box = BeigeCase(
@@ -82,38 +82,10 @@ extension TerminalTouchRetroArtwork {
             floor: SIMD4(floor.linear, 0),
             trim: SIMD4(Float(trim.badge?.x ?? -1), Float(trim.badge?.y ?? 0), Float(trim.lights?.x ?? -1), Float(trim.lights?.y ?? 0)))
         let geometry = wells.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" }.joined(separator: ";")
-        return BeigeJob(key: "beige-case/\(geometry)/\(theme.cacheKey)/\(top)/\(size.width)/\(size.height)/\(scale)",
-                        surface: .housing(box, wells.map { SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height)) }),
-                        size: size, scale: scale)
-    }
-
-    /// Jobs put off by `beigeBatch`; nil outside one.
-    private static var batch: [String: BeigeJob]?
-
-    /// Nil when the GPU refuses the work, or while a batch puts it off. Whoever asked asks again.
-    static func beigeImage(_ job: BeigeJob) -> UIImage? {
-        if let existing = cache.object(forKey: job.key as NSString) { return existing }
-        if batch != nil { batch?[job.key] = job; return nil }
-        return beigeBake([job])[job.key]
-    }
-
-    /// Renders every image `body` finds missing in one trip to the GPU, so a new
-    /// keyboard waits once and not for every cap. True if there were any.
-    static func beigeBatch(_ body: () -> Void) -> Bool {
-        guard batch == nil else { body(); return false }
-        batch = [:]
-        body()
-        let jobs = batch ?? [:]
-        batch = nil
-        return !beigeBake(Array(jobs.values)).isEmpty
-    }
-
-    private static func beigeBake(_ jobs: [BeigeJob]) -> [String: UIImage] {
-        guard !jobs.isEmpty, let images = BeigeBaker.shared?.images(jobs) else { return [:] }
-        for (key, image) in images {
-            cache.setObject(image, forKey: key as NSString, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
-        }
-        return images
+        return .init(key: "beige-case/\(geometry)/\(theme.cacheKey)/\(top)/\(size.width)/\(size.height)/\(scale)",
+                     kernel: "beigeCaseKernel", uniforms: box,
+                     rects: wells.map { SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height)) },
+                     size: size, scale: scale)
     }
 
     /// The openings in the case: caps standing side by side share one, a hair
@@ -211,77 +183,8 @@ extension TerminalTouchSteampunkMechanics.RGB {
     }
 }
 
-/// One surface to render, and the key its image is cached under.
-struct BeigeJob {
-    fileprivate enum Surface { case cap(BeigeCap), housing(BeigeCase, [SIMD4<Float>]) }
-    let key: String
-    fileprivate let surface: Surface
-    fileprivate let size: CGSize
-    fileprivate let scale: CGFloat
-}
-
 /// These mirror the structs in the shader.
 private struct BeigeCap { var frame, shape, skirt, face, screen, finish, mark: SIMD4<Float> }
 private struct BeigeCase { var frame, shell, screen, floor, trim: SIMD4<Float> }
 
-@MainActor
-private final class BeigeBaker {
-    static let shared = BeigeBaker()
-    private let device: MTLDevice
-    private let queue: MTLCommandQueue
-    private let cap: MTLComputePipelineState
-    private let housing: MTLComputePipelineState
-
-    private init?() {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let library = device.makeDefaultLibrary(),
-              let cap = library.makeFunction(name: "beigeCapKernel").flatMap({ try? device.makeComputePipelineState(function: $0) }),
-              let housing = library.makeFunction(name: "beigeCaseKernel").flatMap({ try? device.makeComputePipelineState(function: $0) })
-        else { return nil }
-        self.device = device; self.queue = queue; self.cap = cap; self.housing = housing
-    }
-
-    /// Nil when the GPU refuses the work, as it does in the background.
-    func images(_ jobs: [BeigeJob]) -> [String: UIImage]? {
-        guard let commands = queue.makeCommandBuffer(),
-              let encoder = commands.makeComputeCommandEncoder(dispatchType: .concurrent) else { return nil }
-        var outputs: [(job: BeigeJob, width: Int, height: Int, pixels: MTLBuffer)] = []
-        for job in jobs {
-            let width = Int((job.size.width * job.scale).rounded()), height = Int((job.size.height * job.scale).rounded())
-            guard width > 0, height > 0, width <= 8192, height <= 8192,
-                  let pixels = device.makeBuffer(length: width * height * 4, options: .storageModeShared) else { continue }
-            let pipeline: MTLComputePipelineState
-            switch job.surface {
-            case .cap(var input):
-                pipeline = cap
-                encoder.setBytes(&input, length: MemoryLayout<BeigeCap>.stride, index: 1)
-            case .housing(var input, let wells):
-                pipeline = housing
-                encoder.setBytes(&input, length: MemoryLayout<BeigeCase>.stride, index: 1)
-                let wells = wells.isEmpty ? [.zero] : wells
-                encoder.setBytes(wells, length: MemoryLayout<SIMD4<Float>>.stride * wells.count, index: 3)
-            }
-            var size = SIMD2(UInt32(width), UInt32(height))
-            encoder.setComputePipelineState(pipeline)
-            encoder.setBuffer(pixels, offset: 0, index: 0)
-            encoder.setBytes(&size, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 2)
-            let columns = pipeline.threadExecutionWidth
-            encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup:
-                MTLSize(width: columns, height: pipeline.maxTotalThreadsPerThreadgroup / columns, depth: 1))
-            outputs.append((job, width, height, pixels))
-        }
-        encoder.endEncoding()
-        commands.commit()
-        commands.waitUntilCompleted()
-        guard commands.status == .completed, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        return outputs.reduce(into: [:]) { images, output in
-            guard let provider = CGDataProvider(data: Data(bytes: output.pixels.contents(), count: output.pixels.length) as CFData),
-                  let image = CGImage(width: output.width, height: output.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                      bytesPerRow: output.width * 4, space: space,
-                                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                                      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return }
-            images[output.job.key] = UIImage(cgImage: image, scale: output.job.scale, orientation: .up)
-        }
-    }
-}
 #endif

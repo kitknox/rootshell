@@ -242,7 +242,7 @@ enum TerminalTouchRetroArtwork {
               scale.isFinite, scale > 0 else { return nil }
         let size = CGSize(width: ceil(size.width * scale) / scale, height: ceil(size.height * scale) / scale)
         if material.design == .beigeBox, !material.highContrast {
-            return beigeImage(beigeCapJob(size: size, scale: scale, material: material, role: role, pose: pose))
+            return TerminalTouchBakedSurface.image(beigeCapJob(size: size, scale: scale, material: material, role: role, pose: pose))
         }
         let imageSize = CGSize(width: size.width + padding * 2, height: size.height + padding * 2)
         return image("retro-cap/\(material.key)/\(role.rawValue)/\(pressed)", size: imageSize, scale: scale,
@@ -353,7 +353,7 @@ enum TerminalTouchRetroArtwork {
     static func bed(size: CGSize, scale: CGFloat, design: Design, accent: RGB, rows: [CGRect], wells: [CGRect] = [], theme: Theme,
                     solid: Bool, highContrast: Bool) -> UIImage? {
         if design == .beigeBox, !highContrast {
-            return beigeImage(beigeCaseJob(size: size, scale: scale, top: rows.first?.minY ?? 0, wells: wells, theme: theme))
+            return TerminalTouchBakedSurface.image(beigeCaseJob(size: size, scale: scale, top: rows.first?.minY ?? 0, wells: wells, theme: theme))
         }
         let geometry = rows.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" }.joined(separator: ";")
         let key = "retro-bed/\(design.rawValue)/\(accent.cacheKey)/\(geometry)/\(theme.cacheKey)/\(solid)/\(highContrast)"

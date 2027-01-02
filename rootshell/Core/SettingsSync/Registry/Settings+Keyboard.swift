@@ -20,6 +20,7 @@ extension TerminalTouchKeyboardModel.FrontWidth: SettingValue {}
 extension TerminalTouchKeyboardModel.Style: SettingValue {}
 extension TerminalTouchKeyboardModel.Layout: SettingValue {}
 extension TerminalTouchKeyboardModel.PhosphorColor: SettingValue {}
+extension TerminalTouchKeyboardModel.HapticStrength: SettingValue {}
 extension TerminalTouchKeyboardModel.CornerLabels: SettingValue {}
 
 nonisolated extension Settings {
@@ -52,6 +53,11 @@ nonisolated extension Settings {
         static let touchHaptics = SettingKey(
             "terminalTouchKeyboardHaptics", default: false, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-haptics", title: String(localized: "Terminal Keyboard Haptics"))
+        static let touchHapticStrength = SettingKey(
+            "terminalTouchKeyboardHapticStrength", default: TerminalTouchKeyboardModel.HapticStrength.light,
+            group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-haptic-strength",
+            title: String(localized: "Haptic Strength", comment: "Setting title"))
         static let touchCharacterPreview = SettingKey(
             "terminalTouchKeyboardCharacterPreview", default: true, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-character-preview", title: String(localized: "Character Preview"))
@@ -189,7 +195,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             swapCommandOption.erased, optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
-            writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchLayouts.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
+            writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchLayouts.erased, touchSuggestions.erased, touchHaptics.erased, touchHapticStrength.erased, touchCharacterPreview.erased,
             touchFlicks.erased, touchHoldSymbols.erased, touchTwoFingerSwipes.erased, touchCornerLabels.erased,
             touchHeight.erased, touchHeightDuoFront.erased, touchWidthDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchNeonBrightness.erased, touchClickSound.erased,

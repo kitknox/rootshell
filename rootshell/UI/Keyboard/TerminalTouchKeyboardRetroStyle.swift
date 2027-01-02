@@ -9,7 +9,7 @@ extension TerminalTouchKeyboardModel.Style {
         case .beigeBox: .beigeBox
         case .neonGrid: .neonGrid
         case .circuitBoard: .circuitBoard
-        case .flat, .sculpted, .steampunk: nil
+        case .flat, .sculpted, .mechanical, .steampunk: nil
         }
     }
 }
@@ -74,9 +74,10 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     override var selected: Bool {
         didSet {
             guard selected != oldValue else { return }
+            let shown = artwork.layer.contents
             applyState()
             updateDim()
-            if design == .beigeBox { animateContact() }
+            if design == .beigeBox { animateContact(from: shown) }
         }
     }
     /// Beige Box draws a cap's sides as seen from the middle of the keyboard.
@@ -91,8 +92,9 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
     override var pressed: Bool {
         didSet {
             guard pressed != oldValue else { return }
+            let shown = artwork.layer.contents
             applyState()
-            animateContact()
+            animateContact(from: shown)
             if pressed { backdrop?.strike(from: self) } else { backdrop?.lift(self) }
         }
     }
@@ -294,7 +296,7 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         accessibilityTraits = selected ? [.keyboardKey, .selected] : [.keyboardKey]
     }
 
-    private func animateContact() {
+    private func animateContact(from shown: Any?) {
         let previous = plate.layer.presentation()?.transform.m42 ?? plate.layer.transform.m42
         finishVisualTransition()
         guard motionAllowed, window != nil, !isHidden, !plate.isHidden else { return }
@@ -312,10 +314,18 @@ final class TerminalTouchRetroKeycap: TerminalTouchKeycap {
         }
         animation.fromValue = previous; animation.toValue = travel
         plate.layer.add(animation, forKey: "retro.contactTravel")
+        guard design == .beigeBox, let shown, let image = artwork.layer.contents else { return }
+        // The pressed cap is drawn with its foot moved up by the travel, so it has to arrive with the travel.
+        let sinking = CABasicAnimation(keyPath: "contents")
+        sinking.fromValue = shown; sinking.toValue = image
+        sinking.duration = pressed ? animation.duration : 0.1
+        sinking.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        artwork.layer.add(sinking, forKey: "retro.contactArtwork")
     }
     override func finishVisualTransition() {
         plate.layer.removeAnimation(forKey: "retro.contactTravel")
         artwork.layer.removeAnimation(forKey: "retro.afterglow")
+        artwork.layer.removeAnimation(forKey: "retro.contactArtwork")
         CATransaction.begin(); CATransaction.setDisableActions(true)
         // Beige Box paints the pressed cap's foot where it stood, so its face has to move even without the animation.
         plate.layer.transform = CATransform3DMakeTranslation(0, motionAllowed || design == .beigeBox ? travel : 0, 0)
