@@ -780,7 +780,7 @@ extension MainView {
     ) -> CGFloat {
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         let window = (terminals.indices.contains(selectedTabIndex)
-            ? terminals[selectedTabIndex].focusedPane?.window : nil) ?? hostWindow
+            ? terminals[selectedTabIndex].focusedPane?.window : nil) ?? hostWindow ?? activeKeyboardToolbarPane?.window
         // SwiftUI's global space belongs to this window; notification and
         // accessory frames belong to its screen. Convert on every layout so
         // moved/resized windows and the upper tabletop region stay accurate.
@@ -1064,7 +1064,7 @@ extension MainView {
         let tabletopUnderlap: CGFloat = {
             #if !os(visionOS) && !targetEnvironment(macCatalyst)
             guard allowsKeyboardUnderlap, duoTabletopAvailable, !duoTabletopDisabled, !showsBottomTabBar,
-                  let window = terminals[selectedTabIndex].focusedPane?.window else { return 0 }
+                  let window = toolbarPane?.window else { return 0 }
             let bottom = geometry.frame(in: .global).maxY
             let lowerRegion = CGRect(x: window.bounds.minX, y: bottom + 1,
                                      width: window.bounds.width, height: max(0, window.bounds.maxY - bottom - 1))
@@ -1703,6 +1703,12 @@ extension MainView {
             || selectedPane.dockedTouchKeyboardFrameInScreen != nil {
             return selectedPane
         }
+        // The pane a zoom just left keeps the keyboard until the incoming one is
+        // in the window.
+        if let selectedPane, selectedPane.awaitsWindowForFocus,
+           let owner = terminals[selectedTabIndex].splitTree.first(where: { $0.isFirstResponder }) {
+            return owner
+        }
         if let displayedID = tabsModel.displayedTabID,
            let displayedPane = tabsModel.tab(withID: displayedID)?.focusedPane,
            displayedPane.isFirstResponder
@@ -1881,10 +1887,13 @@ struct BottomExtendedRect: Shape {
 }
 
 /// Explicit SwiftUI identity for a tab's split-tree subtree: the tab's stable
-/// UUID plus the tree's structure. See the `.id(...)` call in `TerminalTabSlotView`.
+/// UUID plus the splits' structure. See the `.id(...)` call in `TerminalTabSlotView`.
+/// Without the zoom: the host swaps the zoomed pane in place, attaching it before
+/// the old one leaves. A rebuild would take the old one out first, dropping first
+/// responder, and the keyboard and toolbar with it.
 private struct TabSplitTreeIdentity: Hashable {
     let tabID: UUID
-    let tree: SplitTree<SplitPaneView>.StructuralIdentity
+    let root: SplitTree<SplitPaneView>.Node.StructuralIdentity?
 }
 
 private struct TerminalTabSlotLayoutSignature: Equatable {
@@ -2019,7 +2028,7 @@ private struct TerminalTabSlotView: View, Equatable {
                     // The padding is exactly the band the toolbar and keyboard cover.
                     .environment(\.terminalKeyboardUnderlap,
                                  allowsKeyboardUnderlap ? bottomPadding + tabletopUnderlap : 0)
-                    .id(TabSplitTreeIdentity(tabID: tab.id, tree: tab.splitTree.structuralIdentity))
+                    .id(TabSplitTreeIdentity(tabID: tab.id, root: tab.splitTree.root?.structuralIdentity))
                     .overlay(alignment: .top) {
                         if let message = tab.paneMove.errorMessage {
                             Text(message)
