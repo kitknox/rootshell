@@ -28,9 +28,10 @@ final class TerminalTouchFlatKeycap: TerminalTouchKeycap {
         plate.layer.shadowRadius = 0.5
         addSubview(plate)
         label.textAlignment = .center
+        label.baselineAdjustment = .alignCenters
         label.font = .systemFont(ofSize: small ? 13 : (key.title.count == 1 ? 25 : 16), weight: small ? .medium : .regular)
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.75
+        label.minimumScaleFactor = small ? 0.5 : 0.75
         label.text = key.title
         plate.addSubview(label)
         icon.contentMode = .scaleAspectFit
@@ -51,7 +52,8 @@ final class TerminalTouchFlatKeycap: TerminalTouchKeycap {
     override func layoutSubviews() {
         super.layoutSubviews()
         plate.frame = bounds.insetBy(dx: 3, dy: 5)
-        label.frame = plate.bounds.insetBy(dx: 3, dy: 0)
+        // Toolbar keys get narrow enough for a short label to need the whole plate.
+        label.frame = plate.bounds.insetBy(dx: toolbarKey ? 0 : 3, dy: 0)
         lockIndicator.frame = CGRect(x: (plate.bounds.width - 14) / 2, y: plate.bounds.height - 4, width: 14, height: 2.5)
         let iconSize = CGSize(width: min(24, max(0, plate.bounds.width - 8)), height: min(23, max(0, plate.bounds.height - 6)))
         icon.frame = CGRect(x: (plate.bounds.width - iconSize.width) / 2, y: (plate.bounds.height - iconSize.height) / 2,

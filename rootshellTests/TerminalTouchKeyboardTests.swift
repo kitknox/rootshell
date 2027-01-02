@@ -750,11 +750,11 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         let drawers = [[Model.Key(title: "Ctrl", action: .modifier(.control))],
                        [Model.Key(title: "Paste", action: .paste)]]
         for width: CGFloat in [0, 320, 390, 1024] {
-            let layout = Model.toolbarKeys(main: main, drawers: drawers, width: width)
+            let layout = Model.toolbarKeys(main: main, drawers: drawers, capacity: Model.toolbarCapacity(width: width, keyWidth: 40))
             XCTAssertEqual(layout.main + layout.drawers.flatMap { $0 }, main + drawers.flatMap { $0 })
             XCTAssertLessThanOrEqual(layout.main.count, max(1, Int(max(0, width - 10) / 40)))
         }
-        let empty = Model.toolbarKeys(main: [], drawers: [[]], width: 390)
+        let empty = Model.toolbarKeys(main: [], drawers: [[]], capacity: 9)
         XCTAssertTrue(empty.main.isEmpty)
         XCTAssertEqual(empty.drawers, [[]])
     }
@@ -764,12 +764,12 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         let drawers = [[Model.Key(title: "Ctrl", action: .modifier(.control))],
                        [Model.Key(title: "Paste", action: .paste)]]
         let toggle = Model.Key(title: "…", action: .drawer)
-        let layout = Model.toolbarKeys(main: main, drawers: drawers, width: 320, drawerToggle: toggle)
+        let layout = Model.toolbarKeys(main: main, drawers: drawers, capacity: 7, drawerToggle: toggle)
         XCTAssertEqual(layout.main.last, toggle)
         XCTAssertEqual(layout.drawers[0], Array(main.dropFirst(layout.main.count - 1)) + drawers[0])
         XCTAssertEqual(layout.drawers[1], drawers[1])
         XCTAssertEqual(layout.main.filter { $0 != toggle } + layout.drawers.flatMap { $0 }, main + drawers.flatMap { $0 })
-        let hiddenToggle = Model.toolbarKeys(main: main, drawers: drawers, width: 320)
+        let hiddenToggle = Model.toolbarKeys(main: main, drawers: drawers, capacity: 7)
         XCTAssertFalse(hiddenToggle.main.contains(toggle))
     }
 
@@ -855,6 +855,22 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertNil(layout(5, reserved: 1))
     }
 
+    func testScrollingToolbarRowThatFitsKeepsEveryKey() {
+        let toggle = Model.Key(title: "…", action: .drawer)
+        let leading = (0..<5).map { Model.Key(title: "Pinned \($0)", action: .text("\($0)")) }
+        let main = ["~", "|"].map { Model.Key(title: $0, action: .text($0)) } + [toggle]
+        // Five pinned keys and a wide minimum leave room for eight, and the row has eight.
+        let capacity = Model.toolbarCapacity(width: 402, keyWidth: 40, minimumKeyWidth: 50,
+                                             leading: leading, main: main, trailing: [], drawers: [[]],
+                                             drawerToggle: toggle, scrolls: true)
+        XCTAssertEqual(capacity, 8)
+        XCTAssertNil(KeyboardToolbarOverflow.scrollingLayout(leading: leading, main: main, drawers: [[]], capacity: capacity,
+                                                             drawerToggle: toggle, keepsDrawerToggleVisible: true))
+        let fitted = Model.toolbarKeys(leading: leading, main: main, drawers: [[]], capacity: capacity, drawerToggle: toggle)
+        XCTAssertEqual(fitted.main, leading + main)
+        XCTAssertEqual(fitted.drawers, [[]])
+    }
+
     func testScrollingRowSnapsToAKeyInTheDirectionOfAFlick() {
         func snap(_ target: Double, _ velocity: Double) -> Double {
             TerminalTouchKeyboardModel.snappedScrollOffset(target: target, velocity: velocity, unit: 100, furthest: 450)
@@ -871,11 +887,73 @@ final class TerminalTouchKeyboardTests: XCTestCase {
     }
 
     func testMinimumKeyWidthFitsFewerToolbarKeys() {
-        // The row's own 40 points is the floor; a narrower minimum changes nothing.
-        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410), 10)
-        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, minimumKeyWidth: 24), 10)
-        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, minimumKeyWidth: 80), 5)
-        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, minimumKeyWidth: 1000), 1)
+        // The toolbar's own key width is the floor; a narrower minimum changes nothing.
+        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, keyWidth: 40), 10)
+        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, keyWidth: 40, minimumKeyWidth: 24), 10)
+        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, keyWidth: 40, minimumKeyWidth: 80), 5)
+        XCTAssertEqual(TerminalTouchKeyboardModel.toolbarCapacity(width: 410, keyWidth: 40, minimumKeyWidth: 1000), 1)
+    }
+
+    func testToolbarRowCountsKeysAtTheSystemToolbarsWidth() {
+        // The iPhone toolbar's 33 points and its small size's 28, across a 402 point screen.
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 33), 11)
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 28), 14)
+        // A wider system key, as on iPad, takes nothing from this row.
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 48), 9)
+        // A minimum key width still fits fewer, pinned keys or not.
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 28, minimumKeyWidth: 80), 4)
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 28, minimumKeyWidth: 80,
+                                             leading: [1], main: [2], trailing: [], drawers: [], drawerToggle: 3), 4)
+    }
+
+    func testSmallToolbarReservesBothPinnedGapsBeforeFittingKeys() {
+        let toggle = Model.Key(title: "…", action: .drawer)
+        let leading = [Model.Key(title: "Esc", action: .key("\u{1b}"))]
+        let main = (0..<12).map { Model.Key(title: "\($0)", action: .text("\($0)")) }
+        for scrolls in [false, true] {
+            let slots = Model.toolbarCapacity(width: 402, keyWidth: 28, minimumKeyWidth: 0,
+                                              leading: leading, main: main, trailing: [toggle], drawers: [],
+                                              drawerToggle: toggle, scrolls: scrolls)
+            XCTAssertEqual(slots, 13)
+            if scrolls {
+                let row = KeyboardToolbarOverflow.scrollingLayout(
+                    leading: leading, main: main, trailing: [toggle], drawers: [], capacity: slots,
+                    drawerToggle: toggle, keepsDrawerToggleVisible: true)
+                XCTAssertEqual(row?.middle, main)
+            } else {
+                let row = Model.toolbarKeys(leading: leading, main: main, trailing: [toggle], drawers: [],
+                                            capacity: slots, drawerToggle: toggle)
+                let frames = Model.sectionedFrames(keys: row.main, leading: 1, trailing: 1, width: 402,
+                                                   y: 0, height: 38, inset: 5)
+                XCTAssertEqual(frames.map(\.width), Array(repeating: 28, count: 13))
+                XCTAssertEqual(row.drawers, [[main[11]]])
+            }
+        }
+    }
+
+    func testToolbarCapacityChargesOnlyForVisibleSectionGaps() {
+        // At 416 points the row fits 14 small keys with one gap, but only 13 with two.
+        func slots(_ leading: [Int], _ main: [Int], _ trailing: [Int], drawers: [[Int]] = [],
+                   scrolls: Bool = false, fold: ClosedRange<Double>? = nil) -> Int {
+            Model.toolbarCapacity(width: 416, keyWidth: 28, minimumKeyWidth: 0,
+                                  leading: leading, main: main, trailing: trailing, drawers: drawers,
+                                  drawerToggle: 0, scrolls: scrolls, fold: fold)
+        }
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 28, minimumKeyWidth: 0,
+                                             leading: [1], main: [2], trailing: [], drawers: [], drawerToggle: 0), 13)
+        XCTAssertEqual(slots([1], [2], []), 14)
+        XCTAssertEqual(slots([], [2], [3]), 14)
+        XCTAssertEqual(slots([1], [], [3]), 14)
+        XCTAssertEqual(slots([1], [], [3], drawers: [[4]]), 13)
+        XCTAssertEqual(slots([1], [2], [3]), 13)
+        // The toggle moves to a new trailing section only when scrolling starts.
+        XCTAssertEqual(slots([1], [0, 2], [], scrolls: true), 14)
+        XCTAssertEqual(slots([1], [0] + Array(2...14), [], scrolls: true), 13)
+        let fold = 200.0...216.0
+        XCTAssertEqual(slots([1], [2], [3], fold: fold),
+                       Model.toolbarCapacity(width: 416 - Model.splitFoldBlock(fold), keyWidth: 28))
+        XCTAssertEqual(Model.toolbarCapacity(width: 402, keyWidth: 28, minimumKeyWidth: 38,
+                                             leading: [1], main: [2], trailing: [3], drawers: [], drawerToggle: nil), 9)
     }
 
     func testMinimumKeyWidthGivesWayToPinnedKeys() {

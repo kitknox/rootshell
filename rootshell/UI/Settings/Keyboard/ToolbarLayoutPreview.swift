@@ -504,13 +504,7 @@ final class ToolbarLayoutPreviewHostView: UIView {
             keyboard.frame.size.height = height
             keyboard.layoutIfNeeded()
         }
-        let layout = KeyboardToolbarManager.shared.layout(for: context)
-        let pinned = (layout.pinnedLeading ?? []) + (layout.pinnedTrailing ?? [])
-        let capacity = TerminalTouchKeyboardModel.toolbarCapacity(
-            width: width, minimumKeyWidth: KeyboardToolbarSize.currentMinimumKeyWidth, pinned: pinned.count,
-            drawerToggle: !layout.hiddenKeys.contains(.drawerToggle) && !pinned.contains(.builtIn(.drawerToggle)),
-            scrolls: layout.mainRowScrolls)
-        return (CGSize(width: width, height: height), capacity)
+        return (CGSize(width: width, height: height), keyboard.toolbarRowCapacity)
         #else
         return (.zero, 1)
         #endif
@@ -590,23 +584,23 @@ struct ToolbarDropResolver {
 
     let scrolls: Bool
     let keepsToggle: Bool
-    /// The main row's capacity with these keys pinned, for a row that
-    /// scrolls or one that overflows. Pinned keys change what the row holds,
-    /// so each layout tried is fitted at its own capacity.
-    let capacity: (_ leading: [KeySlot], _ trailing: [KeySlot], _ scrolling: Bool) -> Int
+    /// The main row's capacity with these keys pinned. Pinned keys change what
+    /// the row holds, so each layout tried is fitted at its own capacity.
+    let capacity: (Rows) -> Int
 
     /// The rows as the toolbar draws them.
     func fit(_ rows: Rows) -> (main: [KeySlot], drawers: [[KeySlot]]) {
         let toggle = KeySlot.builtIn(.drawerToggle)
         let leading = rows.leading ?? [], trailing = rows.trailing ?? []
+        let capacity = self.capacity(rows)
         if scrolls, let fitted = KeyboardToolbarOverflow.scrollingLayout(
             leading: leading, main: rows.main, trailing: trailing, drawers: rows.drawers,
-            capacity: capacity(leading, trailing, true), drawerToggle: toggle,
+            capacity: capacity, drawerToggle: toggle,
             keepsDrawerToggleVisible: keepsToggle) {
             return (fitted.leading + fitted.middle + fitted.trailing, fitted.drawers)
         }
         return KeyboardToolbarOverflow.layout(leading: leading, main: rows.main, trailing: trailing,
-                                              drawers: rows.drawers, capacity: capacity(leading, trailing, false),
+                                              drawers: rows.drawers, capacity: capacity,
                                               drawerToggle: toggle, keepsDrawerToggleVisible: keepsToggle)
     }
 
@@ -922,11 +916,12 @@ extension ToolbarLayoutPreviewHostView: UIGestureRecognizerDelegate {
     }
 
     /// The previewed toolbar's own count of its main row, for any pinned keys.
-    private func dropCapacity() -> ((_ leading: [KeySlot], _ trailing: [KeySlot], _ scrolling: Bool) -> Int)? {
-        if let toolbar { return { leading, trailing, _ in toolbar.previewCapacity(leading: leading, trailing: trailing) } }
+    private func dropCapacity() -> ((ToolbarDropResolver.Rows) -> Int)? {
+        if let toolbar { return { toolbar.previewCapacity(leading: $0.leading ?? [], trailing: $0.trailing ?? []) } }
         #if !os(visionOS) && !targetEnvironment(macCatalyst)
         if let keyboard {
-            return { keyboard.previewToolbarCapacity(leading: $0, trailing: $1, scrolling: $2) }
+            return { keyboard.previewToolbarCapacity(leading: $0.leading ?? [], main: $0.main,
+                                                      trailing: $0.trailing ?? [], drawers: $0.drawers) }
         }
         #endif
         return nil
@@ -941,7 +936,9 @@ extension ToolbarLayoutPreviewHostView: UIGestureRecognizerDelegate {
             return
         }
         let visible = row.convert(row.bounds, to: self)
-        let direction: CGFloat = point.x < visible.minX + 28 ? -1 : point.x > visible.maxX - 28 ? 1 : 0
+        // A narrow row keeps a middle that scrolls it neither way.
+        let edge = min(28, visible.width / 3)
+        let direction: CGFloat = point.x < visible.minX + edge ? -1 : point.x > visible.maxX - edge ? 1 : 0
         guard direction != 0 else { stopAutoscroll(); return }
         interaction.autoscrollRow = row
         interaction.autoscrollDirection = direction

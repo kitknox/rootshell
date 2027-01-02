@@ -92,7 +92,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
         label.textAlignment = .center
         label.baselineAdjustment = .alignCenters
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.70
+        label.minimumScaleFactor = small ? 0.5 : 0.70
         plate.addSubview(label)
         subtitleLabel.text = subtitle
         subtitleLabel.isHidden = subtitle == nil
@@ -142,7 +142,7 @@ final class TerminalTouchSteampunkKeycap: TerminalTouchKeycap {
         if character && key.title.count == 1 && !small && !drawer, let descriptor = font.fontDescriptor.withDesign(.serif) {
             label.font = UIFont(descriptor: descriptor, size: font.pointSize)
         } else { label.font = font }
-        let labelInset: CGFloat = small || drawer ? 5 : 4
+        let labelInset: CGFloat = small ? (drawer ? 4 : 2) : (drawer ? 5 : 4)
         label.frame = CGRect(x: labelInset, y: 1, width: max(0, size.width - labelInset * 2), height: max(0, size.height - 3))
         layoutCorner()
         if !subtitleLabel.isHidden {
