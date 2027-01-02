@@ -115,12 +115,12 @@ nonisolated struct SSHSavedPassword: Codable, Identifiable, Hashable, Sendable {
 extension Array where Element == SSHSavedPassword {
     /// A local credential overrides the synced one on this device, regardless
     /// of the list's display order. An explicit domain never falls back.
-    func passwordIndex(for connectionKey: String, storageLevel: KeyStorageLevel? = nil) -> Int? {
-        if let storageLevel {
-            let requested = SSHPasswordKeychain.Item(connectionKey: connectionKey, storageLevel: storageLevel)
-            return firstIndex { $0.keychainItem == requested }
-        }
+    /// A synced domain can hold two credentials; `authRequirement` picks one.
+    func passwordIndex(for connectionKey: String, storageLevel: KeyStorageLevel? = nil,
+                       authRequirement: KeyAuthRequirement? = nil) -> Int? {
         for item in SSHPasswordKeychain.Item.inPreferenceOrder(for: connectionKey) {
+            if let storageLevel, item.synchronized != (storageLevel == .iCloudSync) { continue }
+            if let authRequirement, item.synchronized, item.isProtected != (authRequirement != .none) { continue }
             if let index = firstIndex(where: { $0.keychainItem == item }) { return index }
         }
         return nil

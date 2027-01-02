@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import LocalAuthentication
 import os.log
 import YubiKit
 import Crypto
@@ -197,6 +198,10 @@ final class YubiKeyKeyImporter {
         let serial = target.serial
 
         // 2. Load key data from Keychain
+        if sshKey.needsAppAuthentication {
+            let reason = String(localized: "Authenticate to copy ‘\(sshKey.name)’ to the YubiKey")
+            try await SSHKeyManager.evaluateDeviceOwnerAuthentication(on: LAContext(), reason: reason)
+        }
         let keyData = try keychainManager.loadPrivateKey(identifier: keyID.uuidString)
         guard let keyString = String(data: keyData, encoding: .utf8) else {
             throw YubiKeyError.importFailed("Failed to decode key data")

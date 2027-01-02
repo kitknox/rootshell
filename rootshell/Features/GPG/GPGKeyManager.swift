@@ -297,6 +297,7 @@ final class GPGKeyManager: ObservableObject {
         try? keychain.deleteGPGSecretKey(identifier: id.uuidString)
         try? keychain.deleteGPGKeyMetadata(identifier: id.uuidString)
         savedKeys.remove(at: index)
+        SSHKeyAuthManager.shared.clearAuthentication(for: id)
         keysDidChange.send()
     }
 
@@ -350,36 +351,38 @@ final class GPGKeyManager: ObservableObject {
             throw LoadError.keyNotFound
         }
 
-        let context: LAContext?
-        if metadata.authRequirement != .none {
-            let ctx = LAContext()
-            ctx.localizedReason = reason
-            ctx.touchIDAuthenticationAllowableReuseDuration = 0
-            context = ctx
-        } else {
-            context = nil
-        }
-
-        // Synchronizable GPG secret items cannot carry device-bound
-        // SecAccessControl. Enforce the metadata requirement explicitly on
-        // the device performing PKSIGN before asking Keychain for the blob.
-        if metadata.storageLevel == .iCloudSync, let context {
-            try await Self.evaluateDeviceOwnerAuthentication(on: context, reason: reason)
-
-            // The policy prompt is actor-reentrant. Abort if a sync refresh
-            // replaced this metadata while authentication was in progress.
-            guard savedKeys.first(where: { $0.id == id }) == metadata else {
-                throw LoadError.keyChangedDuringAuthentication
-            }
+        let authManager = SSHKeyAuthManager.shared
+        let requirement = metadata.authRequirement
+        func read(_ context: LAContext?) throws -> Data {
+            try keychain.loadGPGSecretKey(
+                identifier: id.uuidString, authRequirement: requirement, context: context
+            )
         }
 
         let data: Data
         do {
-            data = try keychain.loadGPGSecretKey(
-                identifier: id.uuidString,
-                authRequirement: metadata.authRequirement,
-                context: context
-            )
+            if authManager.needsAuthentication(for: id, requirement: requirement) {
+                let context = authManager.createContext(reason: reason)
+                data = try await authManager.loadWithDeduplication(keyID: id, requirement: requirement) {
+                    // Synchronizable GPG secret items cannot carry device-bound
+                    // SecAccessControl. Enforce the metadata requirement explicitly on
+                    // the device performing PKSIGN before asking Keychain for the blob.
+                    if metadata.storageLevel == .iCloudSync {
+                        try await Self.evaluateDeviceOwnerAuthentication(on: context, reason: reason)
+
+                        // The policy prompt is actor-reentrant. Abort if a sync refresh
+                        // replaced this metadata while authentication was in progress.
+                        guard self.savedKeys.first(where: { $0.id == id }) == metadata else {
+                            throw LoadError.keyChangedDuringAuthentication
+                        }
+                    }
+                    let data = try read(context)
+                    if requirement == .perSession { authManager.recordAuthentication(for: id, context: context) }
+                    return data
+                }
+            } else {
+                data = try read(authManager.sessionContext(for: id))
+            }
         } catch KeychainManager.KeychainError.authenticationCancelled {
             throw LoadError.authenticationCancelled
         } catch KeychainManager.KeychainError.authenticationFailed {

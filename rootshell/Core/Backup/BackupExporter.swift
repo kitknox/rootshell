@@ -16,7 +16,7 @@ enum BackupExporter {
         var summary = ExportSummary()
 
         if categories.contains(.sshKeys) {
-            let result = gatherSSHKeys(context: laContext)
+            let result = await gatherSSHKeys(context: laContext)
             cats.sshKeys = result.backup
             summary.categoryCounts[.sshKeys] = result.backup.entries.count
             summary.skippedKeys = result.skippedKeyNames
@@ -116,13 +116,26 @@ enum BackupExporter {
     // MARK: - SSH Keys
 
     @MainActor
-    static func gatherSSHKeys(context: LAContext?) -> (backup: SSHKeysBackup, skippedKeyNames: [String]) {
+    static func gatherSSHKeys(context: LAContext?) async -> (backup: SSHKeysBackup, skippedKeyNames: [String]) {
         let keyManager = SSHKeyManager.shared
         let keychainManager = KeychainManager.shared
         var entries: [SSHKeyBackupEntry] = []
         var skippedNames: [String] = []
 
+        // One prompt covers every synced key the app must ask for.
+        var mayReadSyncedKeys = false
+        if let context, keyManager.savedKeys.contains(where: \.needsAppAuthentication) {
+            mayReadSyncedKeys = (try? await SSHKeyManager.evaluateDeviceOwnerAuthentication(
+                on: context, reason: context.localizedReason
+            )) != nil
+        }
+
         for key in keyManager.savedKeys {
+            guard mayReadSyncedKeys || !key.needsAppAuthentication else {
+                logger.warning("Skipping key '\(key.name)': not authenticated")
+                skippedNames.append(key.name)
+                continue
+            }
             let privateKeyData: Data
             do {
                 privateKeyData = try keychainManager.loadPrivateKey(
@@ -176,7 +189,7 @@ enum BackupExporter {
 
         for saved in passwordManager.savedPasswords {
             do {
-                let password = try passwordManager.loadPassword(id: saved.id)
+                let password = try await passwordManager.loadPassword(id: saved.id)
                 entries.append(SSHPasswordBackupEntry(metadata: saved, password: password))
             } catch {
                 logger.warning("Skipping password for \(saved.connectionKey): \(error.localizedDescription)")

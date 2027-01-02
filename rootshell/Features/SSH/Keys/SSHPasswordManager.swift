@@ -37,8 +37,13 @@ class SSHPasswordManager {
 
     // MARK: - Session-based Auth Cache
 
-    /// Tracks passwords that have been authenticated this session (for .perSession requirement)
-    private var sessionAuthenticatedPasswords: Set<UUID> = []
+    /// The authenticated context of each `.perSession` password used this
+    /// session. The Keychain item keeps its access control, so every later
+    /// read must present this context, or iOS prompts again (#940).
+    @ObservationIgnored private var sessionContexts: [UUID: LAContext] = [:]
+
+    /// The prompt on screen for an iCloud-synced password, if any.
+    @ObservationIgnored private var activePrompt: Task<String, Error>?
 
     private let keychainManager: KeychainManager
 
@@ -95,7 +100,9 @@ class SSHPasswordManager {
 
         Self.logger.info("Saving password for \(connectionKey)")
 
-        if let existingIndex = savedPasswords.passwordIndex(for: connectionKey, storageLevel: storageLevel) {
+        if let existingIndex = savedPasswords.passwordIndex(
+            for: connectionKey, storageLevel: storageLevel, authRequirement: authRequirement
+        ) {
             // No-op when the stored password is unchanged. A routine reconnect
             // re-asserts the same password; re-writing the synchronizable
             // Keychain item would overwrite a deletion that propagated from
@@ -171,37 +178,37 @@ class SSHPasswordManager {
 
         let entry = savedPasswords[index]
         if batchMode {
-            guard let password = batchPassword(entry) else {
+            guard let password = currentStoredPasswordWithoutPrompt(entry) else {
                 throw PasswordError.authenticationFailed
             }
             return password
         }
-        return try loadPassword(id: entry.id)
+        return try await loadPassword(id: entry.id)
     }
 
-    func loadPassword(id: UUID) throws -> String {
+    func loadPassword(id: UUID) async throws -> String {
+        // One prompt at a time. A second request for the same `.perSession`
+        // password then finds it unlocked.
+        while let activePrompt {
+            _ = try? await activePrompt.valueUnlessCancelled()
+            // The connection may have gone away while it waited.
+            try Task.checkCancellation()
+        }
+
         guard let savedPassword = savedPasswords.first(where: { $0.id == id }) else {
             throw PasswordError.notFound
         }
-        // Check if authentication is needed
         let needsAuth = needsAuthentication(for: savedPassword)
         Self.logger.info("Needs authentication: \(needsAuth) (requirement: \(savedPassword.authRequirement.rawValue))")
 
-        let context: LAContext?
-        if needsAuth {
-            context = createContext(for: savedPassword)
-        } else {
-            context = nil
-        }
+        let context = needsAuth ? createContext(for: savedPassword) : sessionContexts[savedPassword.id]
 
         do {
-            let password = try keychainManager.loadSSHPassword(
-                savedPassword.keychainItem, context: context
-            )
-
-            // Record successful authentication for perSession
-            if savedPassword.authRequirement == .perSession {
-                sessionAuthenticatedPasswords.insert(savedPassword.id)
+            let password: String
+            if needsAuth, savedPassword.storageLevel == .iCloudSync, let context {
+                password = try await askThenRead(savedPassword, context: context)
+            } else {
+                password = try read(savedPassword, context: context)
             }
 
             // Update last used date — DEVICE-LOCAL ONLY. We deliberately do
@@ -216,6 +223,10 @@ class SSHPasswordManager {
             }
 
             return password
+        } catch SSHKeyManager.LoadError.authenticationCancelled {
+            throw PasswordError.authenticationCancelled
+        } catch is SSHKeyManager.LoadError {
+            throw PasswordError.authenticationFailed
         } catch let error as KeychainManager.KeychainError {
             switch error {
             case .authenticationCancelled:
@@ -230,13 +241,8 @@ class SSHPasswordManager {
         }
     }
 
-    private func batchPassword(_ entry: SSHSavedPassword) -> String? {
-        guard !needsAuthentication(for: entry) else { return nil }
-        return currentStoredPasswordWithoutPrompt(entry)
-    }
-
     func canUseInBatch(_ entry: SSHSavedPassword) -> Bool {
-        batchPassword(entry) != nil
+        currentStoredPasswordWithoutPrompt(entry) != nil
     }
 
     /// Checks if a password exists for the given connection
@@ -274,7 +280,14 @@ class SSHPasswordManager {
         guard let index = savedPasswords.passwordIndex(for: connectionKey) else {
             throw PasswordError.notFound
         }
-        try deletePassword(entry: savedPasswords[index])
+        let entry = savedPasswords[index]
+        try deletePassword(entry: entry)
+
+        // An older version may have synced its own copy, which must not take over.
+        if entry.storageLevel == .iCloudSync,
+           let other = savedPasswords.passwordIndex(for: connectionKey, storageLevel: .iCloudSync) {
+            try deletePassword(entry: savedPasswords[other])
+        }
     }
 
     private func deletePassword(entry: SSHSavedPassword) throws {
@@ -292,7 +305,7 @@ class SSHPasswordManager {
         lastUsedDates.set(nil, for: entry.id)
 
         // Clear session auth
-        sessionAuthenticatedPasswords.remove(entry.id)
+        sessionContexts.removeValue(forKey: entry.id)
 
         // Clear any legacy inline copies as well.
         ConnectionProfileManager.shared.stripInlinePassword(forConnectionKey: connectionKey)
@@ -377,7 +390,7 @@ class SSHPasswordManager {
 
     /// Clears the session authentication cache
     func clearSessionAuthentication() {
-        sessionAuthenticatedPasswords.removeAll()
+        sessionContexts.removeAll()
         Self.logger.info("Cleared session authentication cache")
     }
 
@@ -435,7 +448,7 @@ class SSHPasswordManager {
         } catch KeychainManager.KeychainError.itemNotFound {
             try keychainManager.saveSSHPasswordMetadata(
                 data,
-                connectionKey: password.connectionKey,
+                item: password.keychainItem,
                 storageLevel: password.storageLevel
             )
         }
@@ -443,14 +456,14 @@ class SSHPasswordManager {
 
     /// Reads the currently-stored password WITHOUT presenting authentication
     /// UI. Returns `nil` when the value can't be read non-interactively (an
-    /// auth-gated item under `.perUse`/`.perSession`) or doesn't exist. Used by
-    /// `savePassword` to detect a no-op save without prompting on a reconnect.
+    /// auth-gated item not yet authenticated this session) or doesn't exist.
+    /// Used by batch mode, and by `savePassword` to detect a no-op save.
     private func currentStoredPasswordWithoutPrompt(_ entry: SSHSavedPassword) -> String? {
-        let context = LAContext()
+        guard !needsAuthentication(for: entry) else { return nil }
+        let context = sessionContexts[entry.id] ?? LAContext()
         context.interactionNotAllowed = true
-        return try? keychainManager.loadSSHPassword(
-            entry.keychainItem, context: context
-        )
+        defer { context.interactionNotAllowed = false }
+        return try? keychainManager.loadSSHPassword(entry.keychainItem, context: context)
     }
 
     private func needsAuthentication(for password: SSHSavedPassword) -> Bool {
@@ -458,7 +471,7 @@ class SSHPasswordManager {
         case .none:
             return false
         case .perSession:
-            return !sessionAuthenticatedPasswords.contains(password.id)
+            return sessionContexts[password.id] == nil
         case .perUse:
             return true
         }
@@ -467,13 +480,27 @@ class SSHPasswordManager {
     private func createContext(for password: SSHSavedPassword) -> LAContext {
         let context = LAContext()
         context.localizedReason = "Authenticate to use password for '\(password.displayName)'"
-
-        // For perSession, allow reuse within this context
-        if password.authRequirement == .perSession {
-            context.touchIDAuthenticationAllowableReuseDuration = 300 // 5 minutes
-        }
-
         return context
+    }
+
+    /// Reads a password, and starts its session once the read succeeds.
+    private func read(_ entry: SSHSavedPassword, context: LAContext?) throws -> String {
+        let password = try keychainManager.loadSSHPassword(entry.keychainItem, context: context)
+        if entry.authRequirement == .perSession { sessionContexts[entry.id] = context }
+        return password
+    }
+
+    /// A synced item has no access control of its own, so ask before reading.
+    /// The read is part of the prompt, so a waiter finds its session started.
+    private func askThenRead(_ entry: SSHSavedPassword, context: LAContext) async throws -> String {
+        let prompt = Task {
+            defer { activePrompt = nil }
+            try await SSHKeyManager.evaluateDeviceOwnerAuthentication(on: context, reason: context.localizedReason)
+            guard savedPasswords.contains(where: { $0.id == entry.id }) else { throw PasswordError.notFound }
+            return try read(entry, context: context)
+        }
+        activePrompt = prompt
+        return try await prompt.value
     }
 
     // MARK: - Error Types

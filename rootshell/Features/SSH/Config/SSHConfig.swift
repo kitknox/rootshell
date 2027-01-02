@@ -257,13 +257,12 @@ struct SSHConfig: Codable, Hashable {
     /// through SerializableConnectionConfig. nil = the account's login directory.
     var initialDirectory: String? = nil
 
-    /// Tracks if the password was loaded from Keychain (for history recording)
-    /// Not persisted - only used at runtime to determine auth type for connection history
+    /// Whether the inline password is the one saved in the Keychain. Not
+    /// persisted: connection history records it, and a split asks for it again.
     var usedSavedPassword: Bool = false
 
-    /// Tracks if the first jump hop's password was loaded from Keychain (for history recording)
-    /// Not persisted - only used at runtime to determine auth type for connection history
-    var usedSavedJumpPassword: Bool = false
+    /// The same for the first jump hop.
+    var usedSavedJumpPassword: Bool { jumpHost?.usedSavedPassword ?? false }
 
     /// Configuration for an SSH jump host (bastion/proxy)
     struct JumpHostConfig: Codable, Hashable {
@@ -281,6 +280,9 @@ struct SSHConfig: Codable, Hashable {
 
         /// Runtime only. Inherited from the invoking client during credential resolution.
         var batchMode = false
+
+        /// Runtime only. Whether the inline password is the one saved in the Keychain.
+        var usedSavedPassword = false
 
         /// Additional keys to try if primary key fails (from default keys list)
         var fallbackKeyIDs: [UUID]? = nil

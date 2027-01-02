@@ -2371,9 +2371,22 @@ struct SSHConnectionView: View {
                 config: profileConfig, passwordDraft: passwordDraft, savePassword: savePassword,
                 hops: jumpHops.map { .init(originalIndex: $0.originalIndex, savePassword: $0.savePassword) }
             )
+            var savedPasswords: Set<String> = []
             try submission.save(to: retryProfile, saveToRetryProfile: &saveToRetryProfile,
                                 creatingProfile: profileName != nil) { value, host, port, username in
-                try SSHPasswordManager.shared.savePassword(value, host: host, port: port, username: username)
+                savedPasswords.insert(try SSHPasswordManager.shared.savePassword(
+                    value, host: host, port: port, username: username
+                ).connectionKey)
+            }
+            func wasSaved(_ host: String, _ port: Int, _ username: String) -> Bool {
+                savedPasswords.contains(SSHSavedPassword.makeConnectionKey(host: host, port: port, username: username))
+            }
+            config.usedSavedPassword = config.authMethod.isPassword
+                && (passwordDraft.isPrefilled || wasSaved(config.host, config.port, config.username))
+            config.jumpChain = config.jumpChain.map { hop in
+                var hop = hop
+                hop.usedSavedPassword = hop.authMethod.isPassword && wasSaved(hop.host, hop.port, hop.username)
+                return hop
             }
             if let profileName, let onProfileConnect {
                 var profile = try ConnectionProfileManager.shared.createProfile(

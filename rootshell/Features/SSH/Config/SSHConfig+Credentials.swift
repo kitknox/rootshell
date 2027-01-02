@@ -57,12 +57,32 @@ extension SSHConfig {
                 batchMode: shellOptions.batch
             )
             chain[index].authMethod = .password(jumpPassword)
-            // History reads this flag as hop 1's; later hops are recorded per hop.
-            if index == 0 { resolved.usedSavedJumpPassword = true }
+            chain[index].usedSavedPassword = true
         }
         resolved.jumpChain = chain
 
         return resolved
+    }
+
+    /// For another connection to the same host, e.g. a split. An Every Time
+    /// password read from the Keychain is asked for again; a typed one is kept.
+    @MainActor
+    func forNewSplit() -> SSHConfig {
+        func asksEveryTime(_ host: String, _ port: Int, _ username: String) -> Bool {
+            SSHPasswordManager.shared.findPassword(host: host, port: port, username: username)?.authRequirement == .perUse
+        }
+        var config = self
+        if usedSavedPassword, authMethod.isPassword, asksEveryTime(host, port, username) {
+            config.authMethod = .savedPassword
+        }
+        config.jumpChain = jumpChain.map { hop in
+            var hop = hop
+            if hop.usedSavedPassword, hop.authMethod.isPassword, asksEveryTime(hop.host, hop.port, hop.username) {
+                hop.authMethod = .savedPassword
+            }
+            return hop
+        }
+        return config
     }
 
     /// Validate the configuration

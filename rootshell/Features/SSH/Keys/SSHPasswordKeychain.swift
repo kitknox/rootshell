@@ -4,20 +4,36 @@ import LocalAuthentication
 
 nonisolated enum SSHPasswordKeychain {
     static let service = "com.ghostty.ssh.password"
+    static let metadataService = "com.ghostty.ssh.password.metadata"
+
+    /// iCloud-synced passwords the app must ask for. They can't carry an access
+    /// control, so they and their metadata live apart: versions that would read
+    /// them without asking, and the VPN extension, never look here.
+    static let protectedService = "com.ghostty.ssh.password.protected"
+    static let protectedMetadataService = "com.ghostty.ssh.password.protected.metadata"
 
     /// Device-only and backup items share the local Keychain domain.
-    /// The same account can also have an independent synchronized item.
+    /// The same account can also have independent synchronized items.
     struct Item: Hashable, Sendable {
         let connectionKey: String
         let synchronized: Bool
+        /// A synchronized item the app must ask for before reading.
+        let isProtected: Bool
 
-        init(connectionKey: String, synchronized: Bool) {
+        init(connectionKey: String, synchronized: Bool, isProtected: Bool = false) {
             self.connectionKey = connectionKey
             self.synchronized = synchronized
+            self.isProtected = synchronized && isProtected
+        }
+
+        var service: String { isProtected ? SSHPasswordKeychain.protectedService : SSHPasswordKeychain.service }
+        var metadataService: String {
+            isProtected ? SSHPasswordKeychain.protectedMetadataService : SSHPasswordKeychain.metadataService
         }
 
         static func inPreferenceOrder(for connectionKey: String) -> [Item] {
             [Item(connectionKey: connectionKey, synchronized: false),
+             Item(connectionKey: connectionKey, synchronized: true, isProtected: true),
              Item(connectionKey: connectionKey, synchronized: true)]
         }
 
@@ -25,6 +41,7 @@ nonisolated enum SSHPasswordKeychain {
             guard let account = attributes[kSecAttrAccount as String] as? String else { return nil }
             connectionKey = account
             synchronized = attributes[kSecAttrSynchronizable as String] as? Bool ?? false
+            isProtected = attributes[kSecAttrService as String] as? String == SSHPasswordKeychain.protectedMetadataService
         }
 
         func query(service: String, accessGroup: String) -> [String: Any] {
@@ -47,7 +64,7 @@ nonisolated enum SSHPasswordKeychain {
     ) -> String? {
         let context = LAContext()
         context.interactionNotAllowed = true
-        for item in Item.inPreferenceOrder(for: connectionKey) {
+        for item in Item.inPreferenceOrder(for: connectionKey) where !item.isProtected {
             var query = item.query(service: service, accessGroup: accessGroup)
             query[kSecReturnData as String] = true
             query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -66,22 +83,22 @@ nonisolated enum SSHPasswordKeychain {
         return (status, result as? Data)
     }
 
-    static let metadataService = "com.ghostty.ssh.password.metadata"
-
     /// SecItemCopyMatching prohibits returning password data for all matches.
     /// List attributes first, then read data for one account and domain at a time.
-    static func metadataQuery(accessGroup: String, item: Item? = nil) -> [String: Any] {
+    static func metadataQuery(
+        accessGroup: String, service: String = metadataService, item: Item? = nil
+    ) -> [String: Any] {
         let context = LAContext()
         context.interactionNotAllowed = true
         var query: [String: Any]
         if let item {
-            query = item.query(service: metadataService, accessGroup: accessGroup)
+            query = item.query(service: item.metadataService, accessGroup: accessGroup)
             query[kSecReturnData as String] = true
             query[kSecMatchLimit as String] = kSecMatchLimitOne
         } else {
             query = [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: metadataService,
+                kSecAttrService as String: service,
                 kSecAttrAccessGroup as String: accessGroup,
                 kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
                 kSecReturnAttributes as String: true,
@@ -101,7 +118,7 @@ nonisolated enum SSHPasswordKeychain {
     ) throws -> Bool {
         let context = LAContext()
         context.interactionNotAllowed = true
-        var query = item.query(service: service, accessGroup: accessGroup)
+        var query = item.query(service: item.service, accessGroup: accessGroup)
         query[kSecUseAuthenticationContext as String] = context
         let status = lookup(query)
         // A protected local password must still take priority over a synced copy.

@@ -1,27 +1,36 @@
-import Combine
 import Foundation
 import LocalAuthentication
 import os.log
 
-/// Manages session-based authentication for SSH keys
+extension Task where Failure == Error {
+    /// Waits for the result, but stops as soon as the caller is cancelled.
+    /// This task itself keeps running for anyone else waiting on it.
+    nonisolated func valueUnlessCancelled() async throws -> Success {
+        let (results, continuation) = AsyncThrowingStream<Success, Error>.makeStream()
+        Task<Void, Never> {
+            do {
+                continuation.yield(try await value)
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        for try await result in results { return result }
+        throw _Concurrency.CancellationError()
+    }
+}
+
+/// Manages session-based authentication for SSH and GPG keys
 ///
-/// Tracks which keys have been authenticated during the current session
-/// and handles time-based expiration of authentication.
+/// A session lasts until the app quits. Only `.perSession` keys have one.
 ///
-/// Also provides auth deduplication for concurrent requests - if multiple
-/// sign requests arrive for the same key simultaneously, only the first
-/// one triggers a biometric prompt and others wait to share the result.
+/// Also queues concurrent prompts for the same key. Requests for a
+/// `.perSession` key share the first one's result.
 @MainActor
-class SSHKeyAuthManager: ObservableObject {
+class SSHKeyAuthManager {
     private nonisolated static let logger = Logger(subsystem: "com.rootshell", category: "SSHKeyAuthManager")
 
     static let shared = SSHKeyAuthManager()
-
-    /// Track authenticated keys with their authentication timestamps
-    @Published private(set) var authenticatedKeys: [UUID: Date] = [:]
-
-    /// Session timeout in seconds (default: 1 hour)
-    var sessionTimeout: TimeInterval = 3600
 
     /// Track in-flight authentication operations to deduplicate concurrent requests
     /// Key: key UUID, Value: continuation waiters for that key's auth result
@@ -30,11 +39,10 @@ class SSHKeyAuthManager: ObservableObject {
     /// Track the active auth task for each key
     private var activeAuthTasks: [UUID: Task<Data, Error>] = [:]
 
-    /// Cached LAContexts for Secure Enclave keys with `.perSession` auth.
-    /// A single context per key is reused across connections so the user
-    /// authenticates once and subsequent signs are silent within the OS
-    /// biometric reuse window.
-    private var secureEnclaveContexts: [UUID: LAContext] = [:]
+    /// The authenticated context of each `.perSession` key. Keychain items and
+    /// enclave keys keep their own access control, so every later load must
+    /// present the context that satisfied it, or iOS prompts again (#940).
+    private var sessionContexts: [UUID: LAContext] = [:]
 
     private init() {}
 
@@ -44,73 +52,52 @@ class SSHKeyAuthManager: ObservableObject {
     /// - Parameter key: The SSH key to check
     /// - Returns: true if authentication is needed
     func needsAuthentication(for key: SSHKey) -> Bool {
-        switch key.authRequirement {
+        needsAuthentication(for: key.id, requirement: key.authRequirement)
+    }
+
+    func needsAuthentication(for keyID: UUID, requirement: KeyAuthRequirement) -> Bool {
+        switch requirement {
         case .none:
             return false
         case .perUse:
             return true
         case .perSession:
-            guard let authTime = authenticatedKeys[key.id] else {
-                return true
-            }
-            // Check if authentication has expired
-            return Date().timeIntervalSince(authTime) > sessionTimeout
+            return sessionContexts[keyID] == nil
         }
     }
 
-    /// Record that a key was successfully authenticated
-    /// - Parameter keyID: The UUID of the authenticated key
-    func recordAuthentication(for keyID: UUID) {
-        authenticatedKeys[keyID] = Date()
+    /// Record that a `.perSession` key was successfully authenticated
+    /// - Parameters:
+    ///   - keyID: The UUID of the authenticated key
+    ///   - context: The context that authenticated it
+    func recordAuthentication(for keyID: UUID, context: LAContext) {
+        sessionContexts[keyID] = context
+    }
+
+    /// The authenticated context of a `.perSession` key, if it was used already.
+    func sessionContext(for keyID: UUID) -> LAContext? {
+        sessionContexts[keyID]
     }
 
     /// Clear authentication for a specific key
     /// - Parameter keyID: The UUID of the key to clear
     func clearAuthentication(for keyID: UUID) {
-        authenticatedKeys.removeValue(forKey: keyID)
-    }
-
-    /// Clear all expired authentications
-    func clearExpired() {
-        let now = Date()
-        authenticatedKeys = authenticatedKeys.filter { _, authTime in
-            now.timeIntervalSince(authTime) <= sessionTimeout
-        }
-        // Drop cached Secure Enclave contexts whose session has expired so
-        // the next load re-authenticates (keeps SE perSession tied to the
-        // same lifecycle as software-key session auth).
-        secureEnclaveContexts = secureEnclaveContexts.filter { authenticatedKeys[$0.key] != nil }
+        sessionContexts.removeValue(forKey: keyID)
     }
 
     /// Clear all authentications (e.g., on app termination)
     func clearAll() {
-        authenticatedKeys.removeAll()
-        secureEnclaveContexts.removeAll()
+        sessionContexts.removeAll()
     }
 
     // MARK: - LAContext Management
 
-    /// Create an LAContext configured for the given authentication requirement
-    /// - Parameters:
-    ///   - key: The SSH key being authenticated
-    ///   - reason: The reason string to show to the user
-    /// - Returns: Configured LAContext
-    func createContext(for key: SSHKey, reason: String) -> LAContext {
+    /// A new context that always prompts on first use. It keeps the default
+    /// reuse duration of zero, so a recent Touch ID device unlock never counts.
+    /// - Parameter reason: The reason string to show to the user
+    func createContext(reason: String) -> LAContext {
         let context = LAContext()
         context.localizedReason = reason
-
-        switch key.authRequirement {
-        case .none:
-            // No special configuration needed
-            break
-        case .perSession:
-            // Allow biometric reuse within a short window
-            context.touchIDAuthenticationAllowableReuseDuration = 10
-        case .perUse:
-            // Never reuse - always require fresh authentication
-            context.touchIDAuthenticationAllowableReuseDuration = 0
-        }
-
         return context
     }
 
@@ -121,57 +108,42 @@ class SSHKeyAuthManager: ObservableObject {
     /// decides whether to cache + record the session — so a cancelled or
     /// failed prompt never marks the key authenticated (matches software
     /// keys, which record only after a successful authenticated load).
-    ///
-    /// - `.none`: returns `nil` (no biometric gate).
-    /// - `.perUse`: reuse window 0, so every signing operation re-prompts.
-    /// - `.perSession`: the OS-maximum reuse window, so a cached, authenticated
-    ///   context can sign silently within a session.
     func makeSecureEnclaveContext(for key: SSHKey, reason: String) -> LAContext? {
         guard key.authRequirement != .none else { return nil }
         if key.requiresBiometricsOnly { return .biometricsOnly(reason: reason) }
-        let context = LAContext()
-        context.localizedReason = reason
-        context.touchIDAuthenticationAllowableReuseDuration =
-            (key.authRequirement == .perSession) ? LATouchIDAuthenticationMaximumAllowableReuseDuration : 0
-        return context
-    }
-
-    /// The cached, already-authenticated perSession context for a key (valid
-    /// only while the session has not expired — see ``needsAuthentication``).
-    func cachedSecureEnclaveContext(for keyID: UUID) -> LAContext? {
-        secureEnclaveContexts[keyID]
-    }
-
-    /// Cache a perSession context after its biometric/passcode succeeded.
-    func cacheSecureEnclaveContext(_ context: LAContext, for keyID: UUID) {
-        secureEnclaveContexts[keyID] = context
-    }
-
-    /// Forget a cached Secure Enclave context (e.g. when the key is deleted).
-    func clearSecureEnclaveContext(for keyID: UUID) {
-        secureEnclaveContexts.removeValue(forKey: keyID)
+        return createContext(reason: reason)
     }
 
     // MARK: - Auth Deduplication
 
-    /// Performs an authenticated key load with deduplication
+    /// Performs an authenticated key load, one at a time per key
     ///
-    /// If multiple concurrent requests come in for the same key, only the first one
-    /// triggers the actual auth operation. Subsequent requests wait and share the result.
+    /// Concurrent requests for a `.perSession` key share the first one's result.
+    /// Each request for a `.perUse` key waits its turn, then prompts itself.
     ///
     /// - Parameters:
-    ///   - keyID: The UUID of the key to load
+    ///   - keyID: The key to load
+    ///   - requirement: The key's authentication requirement
+    ///   - cancellable: Whether cancelling the request that prompts also
+    ///     cancels `loader`. Requests sharing it then start over.
     ///   - loader: A closure that performs the actual authenticated load
     /// - Returns: The loaded key data
     /// - Throws: Error if auth fails or is cancelled
     func loadWithDeduplication(
         keyID: UUID,
+        requirement: KeyAuthRequirement,
+        cancellable: Bool = false,
         loader: @escaping () async throws -> Data
     ) async throws -> Data {
-        // Check if there's already an active auth operation for this key
-        if let existingTask = activeAuthTasks[keyID] {
+        while let existingTask = activeAuthTasks[keyID] {
             Self.logger.info("Auth already in progress for key \(keyID.uuidString), waiting for result")
-            return try await existingTask.value
+            if requirement == .perSession {
+                do { return try await existingTask.valueUnlessCancelled() } catch is CancellationError {}
+            } else {
+                _ = try? await existingTask.valueUnlessCancelled()
+            }
+            // The connection may have gone away while it waited.
+            try Task.checkCancellation()
         }
 
         // Create the dedup Task. The entry must live as long as the *shared*
@@ -181,33 +153,34 @@ class SSHKeyAuthManager: ObservableObject {
         // would see no entry and start a duplicate prompt for the same key.
         // Tie removal to the Task's own completion via the body itself, so
         // every awaiter (creator + later subscribers) shares one prompt.
-        let task = Task<Data, Error> { [weak self] in
-            defer {
-                Task { @MainActor [weak self] in
-                    self?.activeAuthTasks.removeValue(forKey: keyID)
-                }
+        let task = Task<Data, Error> { @MainActor [weak self] in
+            // Before the result is published, so a `.perUse` waiter never
+            // finds this finished task again.
+            defer { self?.activeAuthTasks.removeValue(forKey: keyID) }
+            do {
+                return try await loader()
+            } catch {
+                try Task.checkCancellation()
+                throw error
             }
-            return try await loader()
         }
 
-        // Insert before yielding. The Task body's defer schedules an
-        // @MainActor removeValue hop, which can only run when MainActor is
-        // free — i.e. after we yield at `try await task.value` below. So even
-        // if the cooperative pool runs the Task body to completion before we
-        // reach the await, the removeValue still has to queue behind this
-        // synchronous insertion on MainActor. No "removed before inserted" race.
+        // The Task body runs on the main actor too, so it can't start, or
+        // remove this entry, until we yield below.
         activeAuthTasks[keyID] = task
         Self.logger.info("Starting auth operation for key \(keyID.uuidString)")
 
         do {
-            let result = try await task.value
+            let result = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                if cancellable { task.cancel() }
+            }
             Self.logger.info("Auth operation completed successfully for key \(keyID.uuidString)")
             return result
         } catch {
-            // Do NOT cancel `task` and do NOT remove the dict entry here.
-            // Both would harm concurrent waiters sharing this same Task. The
-            // Task body's own `defer` removes the entry exactly once, when
-            // the underlying work actually finishes.
+            // Do NOT remove the dict entry here. The Task body's own `defer`
+            // removes it exactly once, when the underlying work finishes.
             Self.logger.info("Auth operation failed for key \(keyID.uuidString): \(error.localizedDescription)")
             throw error
         }
@@ -263,33 +236,5 @@ class SSHKeyAuthManager: ObservableObject {
         @unknown default:
             return "lock"
         }
-    }
-
-    // MARK: - Timeout Management
-
-    /// Format the session timeout for display
-    var formattedTimeout: String {
-        let hours = Int(sessionTimeout) / 3600
-        let minutes = (Int(sessionTimeout) % 3600) / 60
-
-        if hours > 0 && minutes > 0 {
-            return "\(hours)h \(minutes)m"
-        } else if hours > 0 {
-            return "\(hours) hour\(hours == 1 ? "" : "s")"
-        } else {
-            return "\(minutes) minute\(minutes == 1 ? "" : "s")"
-        }
-    }
-
-    /// Time remaining until a key's authentication expires
-    /// - Parameter keyID: The UUID of the key
-    /// - Returns: Time remaining in seconds, or nil if not authenticated
-    func timeRemaining(for keyID: UUID) -> TimeInterval? {
-        guard let authTime = authenticatedKeys[keyID] else {
-            return nil
-        }
-        let elapsed = Date().timeIntervalSince(authTime)
-        let remaining = sessionTimeout - elapsed
-        return remaining > 0 ? remaining : nil
     }
 }

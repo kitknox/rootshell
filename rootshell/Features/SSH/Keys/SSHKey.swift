@@ -253,6 +253,12 @@ nonisolated struct SSHKey: Codable, Identifiable, Hashable, Sendable {
         return yubiKeyInfo != nil || appleFIDO2Info != nil || secureEnclaveInfo != nil || keyType.isHardwareKey
     }
 
+    /// The synced Keychain item has no access control of its own, so the app
+    /// must ask before it reads this private key.
+    var needsAppAuthentication: Bool {
+        storageLevel == .iCloudSync && authRequirement != .none && !isHardwareKey
+    }
+
     /// Returns the correct SSH key type string, considering YubiKey algorithm for PIV keys
     var effectiveSSHKeyTypeString: String {
         if let nativeFIDO2Info { return nativeFIDO2Info.algorithm }

@@ -324,8 +324,8 @@ enum ConnectionConfig: Equatable {
             // Preserve working directory when creating splits
             return .local(workingDirectory: cwd)
         case .ssh(let config):
-            // SSH connections can reuse the same config - each creates an independent connection
-            return .ssh(config)
+            // Each split creates an independent connection
+            return .ssh(config.forNewSplit())
         case .kubernetes(let config):
             // Kubernetes needs a fresh session ID to create a new unique pod
             return .kubernetes(config.withNewSession())
@@ -335,20 +335,22 @@ enum ConnectionConfig: Equatable {
         case .ec2Console(let config):
             // EC2 console needs a fresh session ID for a new SSH connection
             return .ec2Console(config.withNewSession())
-        case .mosh(let config):
-            // Mosh connections can reuse the same config - each creates independent session
+        case .mosh(var config):
+            config.sshConfig = config.sshConfig.forNewSplit()
             return .mosh(config.forNewSplit())
-        case .trzsz(let config):
-            // trzsz connections can reuse the same config - each creates independent session
+        case .trzsz(var config):
+            config.sshConfig = config.sshConfig.forNewSplit()
             return .trzsz(config.forNewSplit())
         case .shellLaunchedSSH(let sshConfig, let shellCwd):
             // Preserve shell context for new split
-            return .shellLaunchedSSH(sshConfig: sshConfig, shellWorkingDirectory: shellCwd)
-        case .shellLaunchedMosh(let moshConfig, let shellCwd):
+            return .shellLaunchedSSH(sshConfig: sshConfig.forNewSplit(), shellWorkingDirectory: shellCwd)
+        case .shellLaunchedMosh(var moshConfig, let shellCwd):
             // Preserve shell context for new split
+            moshConfig.sshConfig = moshConfig.sshConfig.forNewSplit()
             return .shellLaunchedMosh(moshConfig: moshConfig.forNewSplit(), shellWorkingDirectory: shellCwd)
-        case .shellLaunchedTrzsz(let trzszConfig, let shellCwd):
+        case .shellLaunchedTrzsz(var trzszConfig, let shellCwd):
             // Preserve shell context for new split
+            trzszConfig.sshConfig = trzszConfig.sshConfig.forNewSplit()
             return .shellLaunchedTrzsz(trzszConfig: trzszConfig.forNewSplit(), shellWorkingDirectory: shellCwd)
         case .trzszTransfer:
             // A transfer is single-shot; once attached the config gets

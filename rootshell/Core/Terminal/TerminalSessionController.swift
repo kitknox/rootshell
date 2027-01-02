@@ -178,6 +178,12 @@ final class TerminalSessionController {
             return true
         }
 
+        // Otherwise the spawners ask again for every attempt. A restored session
+        // reattaches with its own credentials, so it isn't asked here.
+        if host.terminalRestorationState == .none, resolveSavedPasswordsForUDPTransport(host.terminalConnectionConfig) {
+            return true
+        }
+
         if startDirectSessionIfSupported(connectionConfig: host.terminalConnectionConfig) {
             return true
         }
@@ -316,6 +322,36 @@ final class TerminalSessionController {
                 self.handleSavedPasswordResolutionFailure(for: sshConfig)
             }
         }
+    }
+
+    /// Returns false when `config` is not Mosh or tssh, or has nothing to resolve.
+    private func resolveSavedPasswordsForUDPTransport(_ config: ConnectionConfig) -> Bool {
+        let sshConfig: SSHConfig
+        let resolvedConnection: (SSHConfig) -> ConnectionConfig
+        switch config {
+        case .mosh(var mosh):
+            sshConfig = mosh.sshConfig
+            resolvedConnection = { mosh.sshConfig = $0; return .mosh(mosh) }
+        case .trzsz(var trzsz):
+            sshConfig = trzsz.sshConfig
+            resolvedConnection = { trzsz.sshConfig = $0; return .trzsz(trzsz) }
+        default:
+            return false
+        }
+        guard sshConfig.authMethod.isSavedPassword
+                || sshConfig.jumpChain.contains(where: { $0.authMethod.isSavedPassword }) else { return false }
+
+        Task { @MainActor [weak self] in
+            do {
+                let resolved = try await sshConfig.resolvedConfig()
+                guard let self, let host = self.host else { return }
+                host.terminalConnectionConfig = resolvedConnection(resolved)
+                _ = self.startSession()
+            } catch {
+                self?.host?.terminalHandleSessionError(error, prefix: nil)
+            }
+        }
+        return true
     }
 
     private func handleSavedPasswordResolutionFailure(for sshConfig: SSHConfig) {

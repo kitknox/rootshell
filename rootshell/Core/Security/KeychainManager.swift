@@ -1724,7 +1724,6 @@ class KeychainManager: SSHPasswordStorage {
     // MARK: - SSH Password Storage
 
     nonisolated private let sshPasswordService = SSHPasswordKeychain.service
-    nonisolated private let sshPasswordMetadataService = SSHPasswordKeychain.metadataService
 
     /// Saves an SSH password to the Keychain
     /// - Parameters:
@@ -1743,9 +1742,13 @@ class KeychainManager: SSHPasswordStorage {
             throw KeychainError.dataConversionFailed
         }
 
+        let item = SSHPasswordKeychain.Item(
+            connectionKey: connectionKey, storageLevel: storageLevel, authRequirement: authRequirement
+        )
+
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordService,
+            kSecAttrService as String: item.service,
             kSecAttrAccount as String: connectionKey,
             kSecValueData as String: passwordData,
             kSecAttrAccessGroup as String: accessGroup
@@ -1764,8 +1767,9 @@ class KeychainManager: SSHPasswordStorage {
             query[kSecAttrSynchronizable as String] = true
         }
 
-        // Add access control for biometric/passcode authentication if required
-        if authRequirement != .none {
+        // A synchronizable item can't carry a device-bound access control.
+        // It goes to its own service, and `SSHPasswordManager` asks before reading.
+        if authRequirement != .none, storageLevel != .iCloudSync {
             if let accessControl = try createAccessControl(
                 for: storageLevel,
                 authRequirement: authRequirement
@@ -1837,7 +1841,7 @@ class KeychainManager: SSHPasswordStorage {
     }
 
     /// Whether a saved SSH password for `connectionKey` can be read by the
-    /// background VPN extension — it exists and is not biometric/passcode-gated.
+    /// background VPN extension: it exists and needs no authentication.
     /// Mirrors the extension's interaction-free read in `VPNSSHConnector`, so a
     /// `true` here means the tunnel's Keychain lookup will succeed.
     nonisolated func sshPasswordIsBackgroundReadable(connectionKey: String) -> Bool {
@@ -1860,7 +1864,7 @@ class KeychainManager: SSHPasswordStorage {
         _ item: SSHPasswordKeychain.Item,
         context: LAContext?
     ) throws -> String {
-        var query = item.query(service: sshPasswordService, accessGroup: accessGroup)
+        var query = item.query(service: item.service, accessGroup: accessGroup)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -1894,7 +1898,7 @@ class KeychainManager: SSHPasswordStorage {
     /// - Parameter connectionKey: The connection key
     /// - Throws: KeychainError if deletion fails
     func deleteSSHPassword(_ item: SSHPasswordKeychain.Item) throws {
-        let query = item.query(service: sshPasswordService, accessGroup: accessGroup)
+        let query = item.query(service: item.service, accessGroup: accessGroup)
 
         let status = SecItemDelete(query as CFDictionary)
 
@@ -1906,14 +1910,14 @@ class KeychainManager: SSHPasswordStorage {
     /// Updates an existing SSH password in the Keychain
     /// - Parameters:
     ///   - password: The new password
-    ///   - connectionKey: The connection key
+    ///   - item: The exact password item and storage domain
     /// - Throws: KeychainError if update fails
     func updateSSHPassword(_ password: String, item: SSHPasswordKeychain.Item) throws {
         guard let passwordData = password.data(using: .utf8) else {
             throw KeychainError.dataConversionFailed
         }
 
-        let query = item.query(service: sshPasswordService, accessGroup: accessGroup)
+        let query = item.query(service: item.service, accessGroup: accessGroup)
 
         let attributes: [String: Any] = [
             kSecValueData as String: passwordData
@@ -1951,18 +1955,18 @@ class KeychainManager: SSHPasswordStorage {
     /// Saves SSH password metadata to the Keychain
     /// - Parameters:
     ///   - metadata: The SSHSavedPassword metadata encoded as JSON Data
-    ///   - connectionKey: The connection key
+    ///   - item: The password item it describes
     ///   - storageLevel: Controls sync behavior
     /// - Throws: KeychainError if save fails
     func saveSSHPasswordMetadata(
         _ metadata: Data,
-        connectionKey: String,
+        item: SSHPasswordKeychain.Item,
         storageLevel: KeyStorageLevel
     ) throws {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: sshPasswordMetadataService,
-            kSecAttrAccount as String: connectionKey,
+            kSecAttrService as String: item.metadataService,
+            kSecAttrAccount as String: item.connectionKey,
             kSecValueData as String: metadata,
             kSecAttrAccessGroup as String: accessGroup
         ]
@@ -1980,7 +1984,7 @@ class KeychainManager: SSHPasswordStorage {
             query[kSecAttrSynchronizable as String] = true
         }
 
-        Self.logger.debug("saveSSHPasswordMetadata - ConnectionKey: \(connectionKey), StorageLevel: \(storageLevel.rawValue), Data size: \(metadata.count) bytes")
+        Self.logger.debug("saveSSHPasswordMetadata - ConnectionKey: \(item.connectionKey), StorageLevel: \(storageLevel.rawValue), Data size: \(metadata.count) bytes")
 
         let status = SecItemAdd(query as CFDictionary, nil)
 
@@ -2028,7 +2032,7 @@ class KeychainManager: SSHPasswordStorage {
     ///   - connectionKey: The connection key
     /// - Throws: KeychainError if update fails
     func updateSSHPasswordMetadata(_ metadata: Data, item: SSHPasswordKeychain.Item) throws {
-        let query = item.query(service: sshPasswordMetadataService, accessGroup: accessGroup)
+        let query = item.query(service: item.metadataService, accessGroup: accessGroup)
 
         let attributes: [String: Any] = [
             kSecValueData as String: metadata
@@ -2049,7 +2053,7 @@ class KeychainManager: SSHPasswordStorage {
     /// - Parameter connectionKey: The connection key
     /// - Throws: KeychainError if deletion fails
     func deleteSSHPasswordMetadata(_ item: SSHPasswordKeychain.Item) throws {
-        let query = item.query(service: sshPasswordMetadataService, accessGroup: accessGroup)
+        let query = item.query(service: item.metadataService, accessGroup: accessGroup)
 
         let status = SecItemDelete(query as CFDictionary)
 
@@ -2061,18 +2065,20 @@ class KeychainManager: SSHPasswordStorage {
     /// Enumerate unprotected metadata, then check for an exact credential
     /// match. Metadata can sync separately and outlive a deleted password.
     nonisolated func listSSHPasswordItems() throws -> Set<SSHPasswordKeychain.Item> {
-        let query = SSHPasswordKeychain.metadataQuery(accessGroup: accessGroup)
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return [] }
-        guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
-        guard let attributes = result as? [[String: Any]] else { throw KeychainError.dataConversionFailed }
-
         var items = Set<SSHPasswordKeychain.Item>()
-        for row in attributes {
-            guard let item = SSHPasswordKeychain.Item(attributes: row) else { continue }
-            if try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: accessGroup) {
-                items.insert(item)
+        for service in [SSHPasswordKeychain.metadataService, SSHPasswordKeychain.protectedMetadataService] {
+            let query = SSHPasswordKeychain.metadataQuery(accessGroup: accessGroup, service: service)
+            var result: AnyObject?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            if status == errSecItemNotFound { continue }
+            guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
+            guard let attributes = result as? [[String: Any]] else { throw KeychainError.dataConversionFailed }
+
+            for row in attributes {
+                guard let item = SSHPasswordKeychain.Item(attributes: row) else { continue }
+                if try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: accessGroup) {
+                    items.insert(item)
+                }
             }
         }
         return items

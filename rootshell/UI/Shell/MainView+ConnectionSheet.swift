@@ -657,6 +657,7 @@ extension MainView {
 
         // Set password on config for this connection
         config.authMethod = .password(password)
+        config.usedSavedPassword = savedSuccessfully
 
         // Connect with the resolved config
         connectWithConfig(config, connectionProtocol: connectionProtocol, splitOption: passwordPromptSplitOption, trzszTransportMode: profile.trzszTransportMode, trzszMTU: profile.trzszMTU, trzszPortMin: profile.trzszPortMin, trzszPortMax: profile.trzszPortMax, trzszServerPath: profile.trzszServerPath, sourceProfileID: profile.id)

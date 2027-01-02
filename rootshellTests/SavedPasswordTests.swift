@@ -52,6 +52,63 @@ final class SavedPasswordTests: XCTestCase {
         XCTAssertEqual(result, "synced")
     }
 
+    func testSyncedPasswordTheAppMustAskForIsKeptFromOtherReaders() throws {
+        for level in KeyStorageLevel.allCases {
+            for requirement in KeyAuthRequirement.allCases {
+                let entry = SSHSavedPassword(host: "target", username: "ops", storageLevel: level, authRequirement: requirement)
+                let isProtected = level == .iCloudSync && requirement != .none
+                let item = entry.keychainItem
+                XCTAssertEqual(item.isProtected, isProtected)
+                XCTAssertEqual(item.service == SSHPasswordKeychain.service, !isProtected)
+                XCTAssertEqual(item.metadataService == SSHPasswordKeychain.metadataService, !isProtected)
+
+                // The VPN, and versions that know only the original services, can't find it.
+                let found = SSHPasswordKeychain.backgroundPassword(connectionKey: entry.connectionKey, accessGroup: "test") { query in
+                    guard query[kSecAttrService as String] as? String == item.service,
+                          query[kSecAttrSynchronizable as String] as? Bool == item.synchronized else {
+                        return (errSecItemNotFound, nil)
+                    }
+                    return (errSecSuccess, Data("secret".utf8))
+                }
+                XCTAssertEqual(found, isProtected ? nil : "secret")
+
+                // The app still lists it.
+                XCTAssertEqual(SSHPasswordKeychain.Item(attributes: item.query(service: item.metadataService, accessGroup: "test")), item)
+                XCTAssertTrue(try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: "test") { query in
+                    query[kSecAttrService as String] as? String == item.service ? errSecSuccess : errSecItemNotFound
+                })
+            }
+        }
+    }
+
+    /// An older version can save and delete its own synced copy of the account.
+    func testProtectedAndUnprotectedSyncedCopiesAreIndependent() throws {
+        let protected = SSHSavedPassword(host: "target", username: "ops", storageLevel: .iCloudSync, authRequirement: .perUse)
+        let plain = SSHSavedPassword(host: "target", username: "ops", storageLevel: .iCloudSync)
+        let store = PasswordStore()
+        try store.createSSHPassword("protected", entry: protected)
+        try store.createSSHPassword("plain", entry: plain)
+        XCTAssertEqual(store.metadata, [protected.keychainItem: protected, plain.keychainItem: plain])
+
+        for entries in [[protected, plain], [plain, protected]] {
+            for level in [nil, KeyStorageLevel.iCloudSync] {
+                XCTAssertEqual(entries.passwordIndex(for: plain.connectionKey, storageLevel: level).map { entries[$0].id }, protected.id)
+            }
+        }
+
+        // A backup holding both restores each to its own copy.
+        for entry in [protected, plain] {
+            let other = entry.id == plain.id ? protected : plain
+            XCTAssertNil([other].passwordIndex(for: entry.connectionKey, storageLevel: .iCloudSync, authRequirement: entry.authRequirement))
+            XCTAssertEqual([other, entry].passwordIndex(for: entry.connectionKey, storageLevel: .iCloudSync, authRequirement: entry.authRequirement), 1)
+        }
+
+        try store.deleteSSHPassword(plain.keychainItem)
+        try store.deleteSSHPasswordMetadata(plain.keychainItem)
+        XCTAssertEqual(store.metadata, [protected.keychainItem: protected])
+        XCTAssertEqual(Set(store.credentials.keys), [protected.keychainItem])
+    }
+
     func testVPNDoesNotBypassLockedOrInvalidLocalPassword() {
         let failures: [(OSStatus, Data?)] = [
             (errSecInteractionNotAllowed, nil), (errSecAuthFailed, nil),
@@ -198,7 +255,7 @@ final class SavedPasswordTests: XCTestCase {
 
         for item in SSHPasswordKeychain.Item.inPreferenceOrder(for: "target:22:ops") {
             let read = SSHPasswordKeychain.metadataQuery(accessGroup: "test", item: item)
-            XCTAssertEqual(read[kSecAttrService as String] as? String, SSHPasswordKeychain.metadataService)
+            XCTAssertEqual(read[kSecAttrService as String] as? String, item.metadataService)
             XCTAssertEqual(read[kSecMatchLimit as String] as? String, kSecMatchLimitOne as String)
             XCTAssertEqual(read[kSecReturnData as String] as? Bool, true)
             XCTAssertEqual(read[kSecAttrAccount as String] as? String, item.connectionKey)
@@ -210,7 +267,7 @@ final class SavedPasswordTests: XCTestCase {
     func testDiscoveryChecksEachDomainWithoutPromptingOrReadingSecrets() throws {
         for item in SSHPasswordKeychain.Item.inPreferenceOrder(for: "target:22:ops") {
             let exists = try SSHPasswordKeychain.existsWithoutInteraction(item, accessGroup: "test") { query in
-                XCTAssertEqual(query[kSecAttrService as String] as? String, SSHPasswordKeychain.service)
+                XCTAssertEqual(query[kSecAttrService as String] as? String, item.service)
                 XCTAssertEqual(query[kSecAttrAccessGroup as String] as? String, "test")
                 XCTAssertEqual(query[kSecAttrAccount as String] as? String, item.connectionKey)
                 XCTAssertEqual(query[kSecAttrSynchronizable as String] as? Bool, item.synchronized)
@@ -306,7 +363,9 @@ private final class PasswordStore: SSHPasswordStorage {
 
     func saveSSHPassword(_ password: String, connectionKey: String, storageLevel: KeyStorageLevel,
                          authRequirement: KeyAuthRequirement) throws {
-        let item = SSHPasswordKeychain.Item(connectionKey: connectionKey, storageLevel: storageLevel)
+        let item = SSHPasswordKeychain.Item(
+            connectionKey: connectionKey, storageLevel: storageLevel, authRequirement: authRequirement
+        )
         guard credentials[item] == nil else { throw Failure.duplicate }
         credentials[item] = storageLevel
     }
@@ -315,8 +374,7 @@ private final class PasswordStore: SSHPasswordStorage {
         credentials[item] = nil
     }
 
-    func saveSSHPasswordMetadata(_ data: Data, connectionKey: String, storageLevel: KeyStorageLevel) throws {
-        let item = SSHPasswordKeychain.Item(connectionKey: connectionKey, storageLevel: storageLevel)
+    func saveSSHPasswordMetadata(_ data: Data, item: SSHPasswordKeychain.Item, storageLevel: KeyStorageLevel) throws {
         guard metadata[item] == nil else { throw Failure.duplicate }
         if failMetadataAdd { throw Failure.write }
         metadata[item] = try JSONDecoder().decode(SSHSavedPassword.self, from: data)

@@ -48,7 +48,7 @@ nonisolated enum KeyAuthRequirement: String, Codable, CaseIterable, Sendable {
 
     /// No additional authentication required beyond device unlock
     case none
-    /// Authenticate once per session (time-based expiry)
+    /// Authenticate once, on first use after the app opens
     case perSession
     /// Authenticate every time the key is used for signing
     case perUse

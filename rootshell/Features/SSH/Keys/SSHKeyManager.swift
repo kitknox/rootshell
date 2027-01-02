@@ -530,8 +530,7 @@ class SSHKeyManager: ObservableObject {
             throw DeleteError.keychainError(error)
         }
 
-        // Drop any cached Secure Enclave auth context for this key.
-        SSHKeyAuthManager.shared.clearSecureEnclaveContext(for: id)
+        SSHKeyAuthManager.shared.clearAuthentication(for: id)
 
         // Remove from saved keys
         savedKeys.remove(at: index)
@@ -846,7 +845,7 @@ class SSHKeyManager: ObservableObject {
         let authManager = SSHKeyAuthManager.shared
         let reason = "Authenticate to use '\(savedKey.name)'"
         // A biometrics-only key loaded here can only give its public key.
-        let context = savedKey.requiresBiometricsOnly ? nil : authManager.cachedSecureEnclaveContext(for: savedKey.id)
+        let context = savedKey.requiresBiometricsOnly ? nil : authManager.sessionContext(for: savedKey.id)
             ?? authManager.makeSecureEnclaveContext(for: savedKey, reason: reason)
         let check = savedKey.requiresBiometricsOnly ? SecureEnclaveBiometricCheck(context) : nil
         do {
@@ -978,7 +977,7 @@ class SSHKeyManager: ObservableObject {
         if savedKey.authRequirement != .none {
             if savedKey.authRequirement == .perSession,
                !authManager.needsAuthentication(for: savedKey),
-               let cached = authManager.cachedSecureEnclaveContext(for: savedKey.id) {
+               let cached = authManager.sessionContext(for: savedKey.id) {
                 // Session still valid — reuse the already-authenticated context.
                 context = cached
             } else {
@@ -989,21 +988,29 @@ class SSHKeyManager: ObservableObject {
                     for: savedKey.authRequirement,
                     biometricsOnly: savedKey.requiresBiometricsOnly
                 )
-                // This context belongs only to the in-flight unlock. Invalidate
-                // it on disconnect without affecting cached or shared contexts.
-                try await withTaskCancellationHandler {
+                _ = try await authManager.loadWithDeduplication(
+                    keyID: savedKey.id, requirement: savedKey.authRequirement, cancellable: true
+                ) {
+                    // This context belongs only to the in-flight unlock. Invalidate
+                    // it on disconnect without affecting cached or shared contexts.
+                    try await withTaskCancellationHandler {
+                        try Task.checkCancellation()
+                        try await Self.evaluateAccessControl(access, on: fresh, reason: reason)
+                    } onCancel: {
+                        fresh.invalidate()
+                    }
                     try Task.checkCancellation()
-                    try await Self.evaluateAccessControl(access, on: fresh, reason: reason)
-                } onCancel: {
-                    fresh.invalidate()
+                    // Record the session only now that auth has succeeded.
+                    if savedKey.authRequirement == .perSession {
+                        authManager.recordAuthentication(for: savedKey.id, context: fresh)
+                    }
+                    return Data()
                 }
                 try Task.checkCancellation()
-                // Record the session only now that auth has succeeded.
-                if savedKey.authRequirement == .perSession {
-                    authManager.recordAuthentication(for: savedKey.id)
-                    authManager.cacheSecureEnclaveContext(fresh, for: savedKey.id)
-                }
-                context = fresh
+                // Another request may have answered the prompt for this session.
+                context = savedKey.authRequirement == .perSession
+                    ? authManager.sessionContext(for: savedKey.id) ?? fresh
+                    : fresh
             }
         }
 
@@ -1051,10 +1058,10 @@ class SSHKeyManager: ObservableObject {
         }
     }
 
-    /// Authenticate an iCloud-synced software key on the device where it is
-    /// being used. Device-owner authentication prefers available biometry and
-    /// retains the existing passcode/password fallback behavior.
-    nonisolated private static func evaluateDeviceOwnerAuthentication(
+    /// Authenticate an iCloud-synced software key or password on the device
+    /// where it is being used. Device-owner authentication prefers available
+    /// biometry and retains the existing passcode/password fallback behavior.
+    nonisolated static func evaluateDeviceOwnerAuthentication(
         on context: LAContext,
         reason: String
     ) async throws {
@@ -1704,11 +1711,15 @@ class SSHKeyManager: ObservableObject {
         guard !key.isPasskey, manager.needsAuthentication(for: key) else { return }
 
         let reason = String(localized: "Authenticate to use ‘\(key.name)’")
-        let context = manager.createContext(for: key, reason: reason)
-        try await Self.evaluateDeviceOwnerAuthentication(on: context, reason: reason)
+        let context = manager.createContext(reason: reason)
+        _ = try await manager.loadWithDeduplication(keyID: key.id, requirement: key.authRequirement) {
+            try await Self.evaluateDeviceOwnerAuthentication(on: context, reason: reason)
+            guard try self.loadAppleFIDO2Reference(id: key.id) == reference else { throw LoadError.invalidKeyData }
+            if key.authRequirement == .perSession { manager.recordAuthentication(for: key.id, context: context) }
+            return Data()
+        }
         try Task.checkCancellation()
         guard try loadAppleFIDO2Reference(id: key.id) == reference else { throw LoadError.invalidKeyData }
-        if key.authRequirement == .perSession { manager.recordAuthentication(for: key.id) }
     }
 
     /// Loads an Apple FIDO2 reference for signing
@@ -1771,9 +1782,8 @@ class SSHKeyManager: ObservableObject {
 
     /// Loads a private key with authentication if required
     ///
-    /// This method provides auth deduplication - if multiple concurrent requests
-    /// come in for the same key, only the first one triggers a biometric prompt
-    /// and others wait to share the result.
+    /// Concurrent requests for a `.perSession` key share one prompt. Requests
+    /// for a `.perUse` key prompt one after another.
     ///
     /// - Parameter id: The key ID to load
     /// - Returns: The private key as a variant type
@@ -1827,14 +1837,14 @@ class SSHKeyManager: ObservableObject {
         let needsAuth = authManager.needsAuthentication(for: savedKey)
         Self.logger.info("Needs authentication: \(needsAuth) (requirement: \(savedKey.authRequirement.rawValue))")
 
-        // If auth is needed, use deduplication to avoid multiple prompts for concurrent requests
+        // If auth is needed, queue behind any other prompt for this key
         let keyData: Data
         if needsAuth {
-            keyData = try await authManager.loadWithDeduplication(keyID: id) { [keychainManager, authManager] in
+            keyData = try await authManager.loadWithDeduplication(keyID: id, requirement: savedKey.authRequirement) { [keychainManager, authManager] in
                 // Create authentication context (must hop to MainActor since authManager is MainActor-isolated)
                 let reason = "Authenticate to use '\(savedKey.name)'"
                 let context = await MainActor.run {
-                    authManager.createContext(for: savedKey, reason: reason)
+                    authManager.createContext(reason: reason)
                 }
 
                 // Synchronizable Keychain items intentionally omit
@@ -1861,6 +1871,9 @@ class SSHKeyManager: ObservableObject {
                     // legacy-key migration can rewrite the item promptless.
                     await MainActor.run {
                         SSHKeyManager.shared.authenticatedLoadContexts[id] = context
+                        if savedKey.authRequirement == .perSession {
+                            authManager.recordAuthentication(for: id, context: context)
+                        }
                     }
                     return data
                 } catch let error as KeychainManager.KeychainError {
@@ -1874,19 +1887,16 @@ class SSHKeyManager: ObservableObject {
                     }
                 }
             }
-
-            // Record successful authentication for perSession
-            if savedKey.authRequirement == .perSession {
-                authManager.recordAuthentication(for: id)
-            }
         } else {
-            // No auth needed, load directly
+            // Already authenticated this session, or no auth required
+            let context = authManager.sessionContext(for: id)
             do {
                 keyData = try keychainManager.loadPrivateKey(
                     identifier: id.uuidString,
                     authRequirement: savedKey.authRequirement,
-                    context: nil
+                    context: context
                 )
+                authenticatedLoadContexts[id] = context
             } catch let error as KeychainManager.KeychainError {
                 switch error {
                 case .authenticationCancelled:
@@ -2009,7 +2019,7 @@ class SSHKeyManager: ObservableObject {
         let context: LAContext?
         if key.authRequirement != .none {
             let reason = String(localized: "Authenticate to update ‘\(key.name)’ security settings")
-            let auth = SSHKeyAuthManager.shared.createContext(for: key, reason: reason)
+            let auth = SSHKeyAuthManager.shared.createContext(reason: reason)
             context = auth
             if key.isHardwareKey || key.storageLevel == .iCloudSync {
                 do {
@@ -2883,7 +2893,7 @@ class SSHKeyManager: ObservableObject {
         var context: LAContext?
         if savedKey.authRequirement != .none {
             let reason = "Authenticate to unlock '\(savedKey.name)'"
-            let ctx = SSHKeyAuthManager.shared.createContext(for: savedKey, reason: reason)
+            let ctx = SSHKeyAuthManager.shared.createContext(reason: reason)
             if savedKey.storageLevel == .iCloudSync {
                 try await Self.evaluateDeviceOwnerAuthentication(on: ctx, reason: reason)
             }
