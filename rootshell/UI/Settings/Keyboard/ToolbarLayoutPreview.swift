@@ -935,7 +935,9 @@ extension ToolbarLayoutPreviewHostView: UIGestureRecognizerDelegate {
             return
         }
         let visible = row.convert(row.bounds, to: self)
-        let direction: CGFloat = point.x < visible.minX + 28 ? -1 : point.x > visible.maxX - 28 ? 1 : 0
+        // A narrow row keeps a middle that scrolls it neither way.
+        let edge = min(28, visible.width / 3)
+        let direction: CGFloat = point.x < visible.minX + edge ? -1 : point.x > visible.maxX - edge ? 1 : 0
         guard direction != 0 else { stopAutoscroll(); return }
         interaction.autoscrollRow = row
         interaction.autoscrollDirection = direction
