@@ -38,4 +38,14 @@ final class TerminalSwipeAreaTests: XCTestCase {
         let area = TerminalSwipeArea(at: .zero, in: .zero, grid: TerminalSwipeGrid(rows: 3, columns: 3))
         XCTAssertEqual([area.row, area.column], [0, 0])
     }
+
+    func testATabSlideCommitsByDistanceOrAFlick() {
+        XCTAssertEqual(AppTabSwipeMotion.threshold(width: 200), 120)
+        XCTAssertEqual(AppTabSwipeMotion.threshold(width: 400), 180)
+        XCTAssertEqual(AppTabSwipeMotion.threshold(width: 1000), 260)
+        XCTAssertTrue(AppTabSwipeMotion.commits(distance: 180, velocity: 0, width: 400))
+        XCTAssertFalse(AppTabSwipeMotion.commits(distance: 179, velocity: 900, width: 400))
+        XCTAssertTrue(AppTabSwipeMotion.commits(distance: 10, velocity: 901, width: 400))
+        XCTAssertFalse(AppTabSwipeMotion.commits(distance: 10, velocity: -2000, width: 400))
+    }
 }

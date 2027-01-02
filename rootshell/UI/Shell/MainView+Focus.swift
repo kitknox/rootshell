@@ -253,13 +253,8 @@ extension MainView {
         appTabSwipeState = state
 
         let distance = abs(state.clampedTranslationX)
-        let threshold = max(120, min(state.width * 0.45, 260))
-        let velocityCommits: Bool = switch state.direction {
-        case .left: velocity < -900
-        case .right: velocity > 900
-        }
-
-        let commits = (distance >= threshold || velocityCommits)
+        let commits = AppTabSwipeMotion.commits(
+            distance: distance, velocity: state.direction == .left ? -velocity : velocity, width: state.width)
             && tabsModel.navigationIndex(of: state.targetTabID) != nil
         LifecycleDebugLogger.shared.checkpoint("FG.appTabSwipe.end", ms: nil, [
             ("action", commits ? "commit" : "cancel"),

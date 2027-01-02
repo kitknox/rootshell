@@ -1582,7 +1582,7 @@ extension VNCPaneView: UIGestureRecognizerDelegate {
                 activeAppTabSwipeDirection = nil
                 return
             }
-            showSwipeArea(swipeStartArea(of: gesture), during: gesture)
+            followSwipeArea(swipeStartArea(of: gesture), direction: direction, pan: gesture)
         case .changed:
             guard activeAppTabSwipeAccepted else { return }
             postAppTabSwipeNotification(.appTabSwipeChanged, direction: direction, translationX: normalizedTranslation, velocityX: velocityX)

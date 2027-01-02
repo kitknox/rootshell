@@ -86,6 +86,18 @@ enum PaneSwipeMotion {
     }
 }
 
+/// When letting go commits a slide to another tab.
+enum AppTabSwipeMotion {
+    static func threshold(width: CGFloat) -> CGFloat {
+        max(120, min(width * 0.45, 260))
+    }
+
+    /// `distance` and `velocity` are along the swipe's direction.
+    static func commits(distance: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+        distance >= threshold(width: width) || velocity > 900
+    }
+}
+
 /// An even division of the tab, so swipes can act by where they start.
 struct TerminalSwipeGrid: Hashable, Codable {
     static let limits = 1...4

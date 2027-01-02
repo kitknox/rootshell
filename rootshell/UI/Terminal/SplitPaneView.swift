@@ -304,12 +304,51 @@ extension SplitPaneView {
         }
     }
 
-    /// Shows the swipe areas, if that is turned on: until `pan` ends, or briefly without one.
-    func showSwipeArea(_ area: TerminalSwipeArea?, during pan: UIPanGestureRecognizer? = nil) {
-        guard let area, !area.grid.areas.isEmpty, SwipeGestureManager.shared.showsAreas,
-              let host = enclosingSplitHost, let window = host.window else { return }
-        SwipeAreasOverlay.show(area, in: host.convert(host.decoratedBounds, to: window), of: window,
-                               color: host.resolvedBorderColor(), during: pan)
+    /// Shows the swipe areas and the action of a swipe that is already over, if that is
+    /// turned on. `triggered` is false when it had nothing to do.
+    func flashSwipeArea(_ area: TerminalSwipeArea?, direction: SwipeDirection, triggered: Bool) {
+        guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
+        SwipeAreasOverlay.flash(area, action: place.action, triggered: triggered,
+                                in: place.frame, of: place.window, color: place.color)
+    }
+
+    /// The same while `pan` moves, filling in as it nears the point that commits.
+    func followSwipeArea(_ area: TerminalSwipeArea?, direction: SwipeDirection, pan: UIPanGestureRecognizer) {
+        guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
+        let slidesTab = !drivesPaneSwipe
+            && interactivePreset(for: SwipeGestureManager.shared.binding(for: direction, area: area)) != nil
+        SwipeAreasOverlay.follow(pan, motion: { [weak self] in
+            self?.swipeMotion(translation: $0, velocity: $1, direction: direction, slidesTab: slidesTab) ?? (0, false)
+        }, from: area, action: place.action, in: place.frame, of: place.window, color: place.color)
+    }
+
+    private func swipeAreaPlace(
+        _ area: TerminalSwipeArea, direction: SwipeDirection
+    ) -> (action: String, frame: CGRect, window: UIWindow, color: UIColor)? {
+        guard !area.grid.areas.isEmpty, SwipeGestureManager.shared.showsAreas,
+              let host = enclosingSplitHost, let window = host.window else { return nil }
+        let binding = SwipeGestureManager.shared.binding(for: direction, area: area)
+        // What happens now: a pane swipe can switch tabs instead.
+        let action = interactivePreset(for: binding)?.displayName ?? binding.displaySummary
+        return ((direction == .left ? "\u{2190} " : "\u{2192} ") + action,
+                host.convert(host.decoratedBounds, to: window), window, host.resolvedBorderColor())
+    }
+
+    /// Where a swipe stands by the rule that decides it: the tab slide's, or the pane
+    /// swipe's for everything else.
+    func swipeMotion(
+        translation: CGFloat, velocity: CGFloat, direction: SwipeDirection, slidesTab: Bool
+    ) -> (toward: CGFloat, commits: Bool) {
+        let sign: CGFloat = direction == .left ? -1 : 1
+        if slidesTab {
+            let width = max(bounds.width, 1)
+            let distance = min(max(translation * sign, 0), width)
+            return (distance / AppTabSwipeMotion.threshold(width: width),
+                    AppTabSwipeMotion.commits(distance: distance, velocity: velocity * sign, width: width))
+        }
+        let width = enclosingSplitHost?.bounds.width ?? bounds.width
+        let progress = PaneSwipeMotion.progress(translation: translation, sign: sign, width: width)
+        return (progress / 0.5, PaneSwipeMotion.commits(progress: progress, velocity: velocity, sign: sign))
     }
 
     /// Ask the owning MainView to begin an app-tab swipe. Returns whether it

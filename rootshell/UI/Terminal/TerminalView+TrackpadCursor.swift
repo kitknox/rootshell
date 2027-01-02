@@ -423,7 +423,9 @@ final class TrackpadCursorController: NSObject {
     @objc private func handleTwoFingerSwipe(_ gesture: UISwipeGestureRecognizer) {
         guard isShowing, let terminal else { return }
         let direction: SwipeDirection = gesture.direction == .left ? .left : .right
-        terminal.performSwipeBinding(direction, area: terminal.swipeStartAreas[ObjectIdentifier(gesture)])
+        let area = terminal.swipeStartAreas[ObjectIdentifier(gesture)]
+        terminal.flashSwipeArea(area, direction: direction, triggered: true)
+        terminal.performSwipeBinding(direction, area: area)
     }
 }
 

@@ -639,21 +639,49 @@ extension Ghostty.TerminalView {
         presentTransientEditMenu(at: gesture.location(in: self), fullContextMenu: true)
     }
 
-    /// Handle left swipe — dispatches the user-configured binding via
-    /// SwipeGestureManager. Works in mouse-capture mode (the runtime guard
-    /// that previously blocked it has been removed; the swipe recognizer
-    /// uses delaysTouchesBegan so a successful swipe never leaks a partial
-    /// mouse drag to the captured app).
+    /// The trackpad cursor's two-finger swipes, which only report that they happened.
+    /// One-finger swipes follow the finger in `handleAppTabSwipePan`.
     @objc func handleTabSwipeLeft(_ gesture: UISwipeGestureRecognizer) {
-        performSwipeBinding(.left, area: swipeStartAreas[ObjectIdentifier(gesture)])
+        runSwipe(.left, gesture: gesture)
     }
 
-    /// Handle right swipe — see handleTabSwipeLeft.
     @objc func handleTabSwipeRight(_ gesture: UISwipeGestureRecognizer) {
-        performSwipeBinding(.right, area: swipeStartAreas[ObjectIdentifier(gesture)])
+        runSwipe(.right, gesture: gesture)
+    }
+
+    private func runSwipe(_ direction: SwipeDirection, gesture: UIGestureRecognizer) {
+        let area = swipeStartAreas[ObjectIdentifier(gesture)]
+        flashSwipeArea(area, direction: direction, triggered: true)
+        performSwipeBinding(direction, area: area)
+    }
+
+    /// An action that can't slide with the finger still waits for it to lift, and
+    /// dragging back calls it off.
+    private func handleActionSwipe(_ direction: SwipeDirection, gesture: UIPanGestureRecognizer) {
+        let area = swipeStartAreas[ObjectIdentifier(gesture)]
+        let motion = swipeMotion(translation: gesture.translation(in: self).x, velocity: gesture.velocity(in: self).x,
+                                 direction: direction, slidesTab: false)
+        switch gesture.state {
+        case .began:
+            followSwipeArea(area, direction: direction, pan: gesture)
+        case .changed:
+            let isArmed = motion.toward >= 1
+            #if !os(visionOS)
+            if isArmed, actionSwipe?.isArmed == false { UISelectionFeedbackGenerator().selectionChanged() }
+            #endif
+            actionSwipe?.isArmed = isArmed
+        case .ended:
+            actionSwipe = nil
+            if motion.commits { performSwipeBinding(direction, area: area) }
+        case .cancelled, .failed:
+            actionSwipe = nil
+        default:
+            break
+        }
     }
 
     @objc func handleAppTabSwipePan(_ gesture: UIPanGestureRecognizer) {
+        if let actionSwipe { return handleActionSwipe(actionSwipe.direction, gesture: gesture) }
         let direction: SwipeDirection
         if let active = activeAppTabSwipeDirection {
             direction = active
@@ -680,7 +708,7 @@ extension Ghostty.TerminalView {
                 activeAppTabSwipeDirection = nil
                 return
             }
-            showSwipeArea(swipeStartAreas[ObjectIdentifier(gesture)], during: gesture)
+            followSwipeArea(swipeStartAreas[ObjectIdentifier(gesture)], direction: direction, pan: gesture)
         case .changed:
             guard activeAppTabSwipeAccepted else { return }
             postAppTabSwipeNotification(.appTabSwipeChanged, direction: direction, translationX: normalizedTranslation, velocityX: velocityX, preset: preset)
@@ -3705,13 +3733,11 @@ final class TerminalNavigationGestures {
     /// and the two-finger tap is its right click.
     func update(scrollMode: Bool, trackpadCursor: Bool = false) {
         let bindings = SwipeGestureManager.shared.activeTouchBindings
-        let discrete = trackpadCursor
-            || (scrollMode && bindings.contains { !$0.isDisabled && !$0.drivesAppTabSwipe })
         left.numberOfTouchesRequired = trackpadCursor ? 2 : 1
         right.numberOfTouchesRequired = trackpadCursor ? 2 : 1
-        left.isEnabled = discrete
-        right.isEnabled = discrete
-        tabPan.isEnabled = scrollMode && !trackpadCursor && bindings.contains { $0.drivesAppTabSwipe }
+        left.isEnabled = trackpadCursor
+        right.isEnabled = trackpadCursor
+        tabPan.isEnabled = scrollMode && !trackpadCursor && bindings.contains { !$0.isDisabled }
         menu.isEnabled = scrollMode || trackpadCursor
         pinch.isEnabled = scrollMode
         let duration = TwoFingerLongPressSetting.storedDuration()
@@ -3900,8 +3926,6 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         if gestureRecognizer === navigation.left || gestureRecognizer === navigation.right {
             let direction: SwipeDirection = gestureRecognizer === navigation.left ? .left : .right
             let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
-            // Still show where a swipe without an action landed.
-            if binding.isDisabled { showSwipeArea(swipeStartAreas[ObjectIdentifier(gestureRecognizer)]) }
             #if !targetEnvironment(macCatalyst)
             // The cursor's two-finger swipes run every binding, tab switching included.
             if let cursor = trackpadCursor, cursor.isShowing {
@@ -3921,9 +3945,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
 
             let x = abs(velocity.x) >= abs(translation.x) ? velocity.x : translation.x
             let direction: SwipeDirection = x < 0 ? .left : .right
-            guard let preset = appTabSwipePreset(for: direction, gesture: gestureRecognizer) else {
-                return false
-            }
+            actionSwipe = nil
 
             // Preserve the window-level tab-sidebar edge pan. A left-edge
             // rightward drag should open the drawer, not switch app tabs.
@@ -3931,7 +3953,18 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
                 return false
             }
 
+            let area = swipeStartAreas[ObjectIdentifier(gestureRecognizer)]
+            guard let preset = appTabSwipePreset(for: direction, gesture: gestureRecognizer) else {
+                if SwipeGestureManager.shared.binding(for: direction, area: area).isDisabled {
+                    flashSwipeArea(area, direction: direction, triggered: false)
+                    return false
+                }
+                actionSwipe = (direction, false)
+                return true
+            }
+
             guard requestAppTabSwipeBegin(direction: direction, velocityX: velocity.x, preset: preset) else {
+                flashSwipeArea(area, direction: direction, triggered: false)
                 activeAppTabSwipeDirection = nil
                 activeAppTabSwipeAccepted = false
                 return false
