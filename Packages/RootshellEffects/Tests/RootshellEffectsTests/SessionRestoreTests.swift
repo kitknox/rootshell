@@ -2,81 +2,83 @@ import Testing
 import simd
 @testable import RootshellEffects
 
-@MainActor
-struct SessionRestoreTests {
-    private static let split = [
-        SessionRestoreSlot(center: SIMD2(0.28, 0.5), size: SIMD2(0.56, 1), cursor: SIMD4(0.1, 0.2, 0.02, 0.04)),
-        SessionRestoreSlot(center: SIMD2(0.78, 0.25), size: SIMD2(0.44, 0.5)),
-        SessionRestoreSlot(center: SIMD2(0.78, 0.75), size: SIMD2(0.44, 0.5)),
-    ]
+@Suite struct SessionRestoreTests {
+    private let frame: Float = 1 / 60
 
-    /// Steps at 60 fps and returns the last frame of a landing begun after `wait`.
-    private func landing(after wait: Float, on slots: [SessionRestoreSlot], aspect: Float,
-                         cue: (SessionRestoreMotion) -> Void = { _ in }) -> (SessionRestoreMotion, [SessionRestoreMotion.Slab]) {
-        let motion = SessionRestoreMotion(aspect: aspect)
-        var time: Float = 0
-        while time < wait {
-            if time >= wait / 2 { cue(motion) }
-            _ = motion.step(1 / 60, landed: 0)
-            time += 1 / 60
-        }
-        motion.land(on: slots)
-        return (motion, motion.step(1 / 60, landed: SessionRestoreMotion.landing))
+    /// The farthest any rounded corner of the icon reaches, as a fraction of the view.
+    private func reach(_ pose: SessionRestoreMotion.Pose) -> Float {
+        let corner = SIMD3<Float>(0.85, 0.85, SessionRestoreMotion.depth), signs: [Float] = [-1, 1]
+        var farthest: Float = 0
+        for x in signs { for y in signs { for z in signs {
+            let p = pose.center + pose.rotation.act(corner * SIMD3(x, y, z) * pose.scale)
+            let size = SessionRestoreMotion.cameraDistance / (SessionRestoreMotion.cameraDistance - p.z)
+            farthest = max(farthest, max(abs(p.x), abs(p.y)) * size / SessionRestoreMotion.field)
+        } } }
+        return farthest
     }
 
-    @Test(arguments: [0, 0.05, 0.4, 1.2, 2.6, 4.35, 9] as [Float])
-    func landsExactlyOnThePanesFromAnyMoment(wait: Float) {
-        for aspect in [0.46, 1.33, 2.4] as [Float] {
-            for count in 1...3 {
-                let slots = Array(Self.split.prefix(count))
-                let cues: [(SessionRestoreMotion) -> Void] = [{ _ in }, { $0.wake() }, { $0.gather(into: slots) }]
-                for cue in cues {
-                    let (motion, slabs) = landing(after: wait, on: slots, aspect: aspect, cue: cue)
-                    #expect(Set(slabs.map(\.slot)) == Set(slots.indices))
-                    #expect(slabs.count == count)
-                    for slab in slabs {
-                        let slot = slots[slab.slot], full = slot.size * motion.camera.halfField
-                        #expect(simd_distance(slab.center, motion.camera.point(slot.center)) < 0.001)
-                        #expect(simd_distance(SIMD2(slab.half.x, slab.half.y), full) < 0.001)
-                        #expect(slab.live == 1 && slab.eyeFade == 1 && slab.lamp < 0.001)
-                    }
-                }
+    @Test func keepsBouncingInsideItsView() {
+        let motion = SessionRestoreMotion()
+        var lowest: Float = 9, highest: Float = 0
+        for i in 0..<(60 * 120) {
+            let pose = motion.step(frame)
+            #expect(reach(pose) < 0.98)
+            #expect(pose.scale.min() >= 0 && abs(pose.bend.y) <= 0.5)
+            if i > 60 {
+                lowest = min(lowest, pose.center.z)
+                highest = max(highest, pose.center.z)
             }
         }
+        #expect(lowest < 0.3)
+        #expect(highest > 1.5)
     }
 
-    @Test func morePanesThanSlabsEachGetOne() {
-        let slots = (0..<12).map {
-            SessionRestoreSlot(center: SIMD2((Float($0 % 4) + 0.5) / 4, (Float($0 / 4) + 0.5) / 3), size: SIMD2(0.25, 1.0 / 3))
+    @Test func leavesPromptlyFromAnyMoment() {
+        for start in stride(from: 0, through: 360, by: 7) {
+            let motion = SessionRestoreMotion()
+            for _ in 0..<start { _ = motion.step(frame) }
+            motion.leave()
+            #expect(!motion.isGone)
+            var pose = motion.step(0)
+            for _ in 0..<27 {
+                pose = motion.step(frame)
+                #expect(reach(pose) < 1)
+            }
+            #expect(motion.isGone)
+            #expect(abs(pose.scale.x) < 0.01)
         }
-        let (_, slabs) = landing(after: 1, on: slots, aspect: 1.33)
-        #expect(slabs.map(\.slot).sorted() == Array(0..<SessionRestoreMotion.maximumSlabs))
     }
 
-    @Test func aLongWaitStaysFiniteAndOnTheFloor() {
-        let motion = SessionRestoreMotion(aspect: 0.46)
-        for frame in 0..<3600 {
-            let slabs = motion.step(1 / 60, landed: 0)
-            for slab in slabs {
-                #expect(slab.center.y.isFinite && abs(slab.center.x) < 2.5)
-                if frame > 300 { #expect(slab.center.y < 1) }
+    @Test func comesBackWithoutAJump() {
+        let landing: Float = 0.2
+        for start in stride(from: 1, through: 25, by: 3) {
+            let motion = SessionRestoreMotion()
+            for _ in 0..<90 { _ = motion.step(frame) }
+            motion.leave()
+            for _ in 0..<start { _ = motion.step(frame) }
+            let before = motion.step(0)
+            motion.arrive()
+            #expect(!motion.isGone)
+            let after = motion.step(1 / 240)
+            // No more than a landing moves it in the same time.
+            #expect(simd_distance(before.scale, after.scale) < landing)
+            #expect(simd_distance(before.center, after.center) < landing)
+            var pose = after
+            for _ in 0..<60 { pose = motion.step(frame) }
+            #expect(pose.scale.x > 0.85)
+        }
+    }
+
+    @Test func calmsDownOverALongWait() {
+        func rests(after seconds: Int) -> Int {
+            let motion = SessionRestoreMotion()
+            for _ in 0..<(60 * seconds) { _ = motion.step(frame) }
+            return (0..<(60 * 10)).count { _ in
+                _ = motion.step(frame)
+                return motion.isResting
             }
         }
-        #expect(motion.isDozing)
-    }
-
-    /// The square is the one `hashMark` leaves open in SessionRestore.metal.
-    @Test func theEyeStaysInsideTheHash() {
-        for aspect in [0.46, 1.33] as [Float] {
-            let motion = SessionRestoreMotion(aspect: aspect)
-            for frame in 0..<900 {
-                if frame == 600 { motion.wake() }
-                for slab in motion.step(1 / 60, landed: 0) {
-                    let square = SIMD2<Float>(0.108, 0.118) * (1.45 * min(slab.half.x, slab.half.y))
-                    #expect(abs(slab.eye.x) + slab.eye.z <= square.x * 1.001)
-                    #expect(abs(slab.eye.y) + slab.eye.w <= square.y * 1.001)
-                }
-            }
-        }
+        #expect(rests(after: 1) == 0)
+        #expect(rests(after: 120) > 60 * 4)
     }
 }

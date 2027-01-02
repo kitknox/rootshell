@@ -2393,7 +2393,7 @@ private struct TerminalSessionDiscoveryOverlayHost: View {
 /// Fast restores leave only the themed backdrop. A longer wait identifies
 /// the destination and then offers recovery without flashing destructive
 /// controls under a finger as the window opens. While the restore animation
-/// plays it says the first part, so the card comes later and sits below it.
+/// plays, the card comes in with it and sits below, without a spinner.
 struct RestoreStatus<Actions: View>: View {
     let title: String?
     let message: LocalizedStringKey
@@ -2408,10 +2408,10 @@ struct RestoreStatus<Actions: View>: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             if isAnimated {
-                Spacer(minLength: 0)
-                Spacer(minLength: 0)
+                // Clear of the icon at the top of its bounce.
+                ForEach(0..<4, id: \.self) { _ in Spacer(minLength: 0) }
             }
-            if visible, showActions || !isAnimated {
+            if visible || isAnimated {
                 VStack(spacing: 14) {
                     HStack(spacing: 12) {
                         if !isAnimated {
@@ -2444,7 +2444,7 @@ struct RestoreStatus<Actions: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             do {
-                // The animation starts at 450ms itself; give it the lead.
+                // The animation brings the card in; this is for when it can't play.
                 let lead = animates && !reduceMotion ? 600 : 300
                 try await Task.sleep(for: .milliseconds(lead))
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { visible = true }
