@@ -126735,6 +126735,9 @@
         }
       }
     },
+    "Area Color" : {
+
+    },
     "Arrow Down" : {
       "comment" : "Mod-tap key action: arrow down",
       "localizations" : {
@@ -131984,160 +131987,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "向 Mac 要求 20 至 60 Mbps。動態畫面最清晰，但需要快速、直接的網路連線。"
-          }
-        }
-      }
-    },
-    "Assign different actions to swipes starting in the top and bottom halves of the terminal. Turning this off restores the shared swipe actions. Trackpad swipes always use the shared actions." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عيّن إجراءات مختلفة للتمريرات التي تبدأ في النصفين العلوي والسفلي من الطرفية. ويؤدي إيقاف هذا الخيار إلى استعادة إجراءات التمرير المشتركة. وتستخدم تمريرات Trackpad الإجراءات المشتركة دائمًا."
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assigna accions diferents als lliscaments que comencen a la meitat superior i a la meitat inferior del terminal. Si ho desactives, es restauren les accions de lliscament compartides. Els lliscaments al trackpad sempre fan servir les accions compartides."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Přiřaďte různé akce přejetím, která začínají v horní a dolní polovině terminálu. Vypnutím se obnoví společné akce přejetí. Přejetí po trackpadu vždy používají společné akce."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tildel forskellige handlinger til stryg, der starter i den øverste og nederste halvdel af terminalen. Hvis du slår dette fra, gendannes de fælles strygehandlinger. Stryg på trackpadden bruger altid de fælles handlinger."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weisen Sie Wischgesten, die in der oberen und unteren Hälfte des Terminals beginnen, unterschiedliche Aktionen zu. Wenn Sie diese Option deaktivieren, gelten wieder die gemeinsamen Wischaktionen. Wischgesten auf dem Trackpad verwenden immer die gemeinsamen Aktionen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Asigna acciones distintas a los deslizamientos que empiezan en la mitad superior y en la mitad inferior del terminal. Si lo desactivas, se restauran las acciones de deslizamiento compartidas. Los deslizamientos en el trackpad siempre usan las acciones compartidas."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Määritä eri toiminnot pyyhkäisyille, jotka alkavat terminaalin ylä- tai alapuoliskosta. Kun laitat tämän pois päältä, yhteiset pyyhkäisytoiminnot palautuvat käyttöön. Trackpadin pyyhkäisyt käyttävät aina yhteisiä toimintoja."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attribuez des actions différentes aux balayages qui commencent dans la moitié supérieure et dans la moitié inférieure du terminal. Si cette option est désactivée, les actions de balayage communes sont rétablies. Les balayages sur le trackpad utilisent toujours les actions communes."
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "הקצה פעולות שונות להחלקות שמתחילות בחצי העליון ובחצי התחתון של המסוף. כיבוי האפשרות משחזר את פעולות ההחלקה המשותפות. החלקות במשטח המגע משתמשות תמיד בפעולות המשותפות."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rendeljen eltérő műveleteket a terminál felső és alsó feléből induló húzásokhoz. Kikapcsolásával visszaállnak a közös húzási műveletek. A trackpad-húzások mindig a közös műveleteket használják."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assegna azioni diverse agli scorrimenti che iniziano nella metà superiore e in quella inferiore del terminale. Se disattivi questa opzione, vengono ripristinate le azioni di scorrimento condivise. Gli scorrimenti sul trackpad usano sempre le azioni condivise."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ターミナルの上半分と下半分から始まるスワイプに、それぞれ異なる動作を割り当てます。オフにすると、共通のスワイプ動作に戻ります。トラックパッドのスワイプには常に共通の動作が使用されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "터미널의 상단 절반과 하단 절반에서 시작하는 스와이프에 각각 다른 동작을 지정합니다. 이 설정을 끄면 공통 스와이프 동작으로 복원됩니다. 트랙패드 스와이프는 항상 공통 동작을 사용합니다."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tilordne ulike handlinger til sveip som starter i den øvre og nedre halvdelen av terminalen. Hvis du slår av dette, gjenopprettes de felles sveiphandlingene. Sveip på styreflaten bruker alltid de felles handlingene."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wijs verschillende acties toe aan veegbewegingen die in de bovenste en onderste helft van de terminal beginnen. Als je dit uitzet, worden de gedeelde veegacties hersteld. Veegbewegingen op het trackpad gebruiken altijd de gedeelde acties."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Przypisz różne czynności gestom rozpoczynanym w górnej i dolnej połowie terminala. Wyłączenie tej opcji przywraca wspólne czynności gestów. Gesty na gładziku zawsze używają wspólnych czynności."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atribua ações diferentes aos gestos de deslizar que começam nas metades superior e inferior do terminal. Desativar esta opção restaura as ações de gesto compartilhadas. Os gestos no trackpad sempre usam as ações compartilhadas."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atribua ações diferentes aos deslizes que começam nas metades superior e inferior do terminal. Desativar esta opção repõe as ações de deslize partilhadas. Os deslizes no trackpad usam sempre as ações partilhadas."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atribuie acțiuni diferite gesturilor de glisare care încep în jumătatea de sus și în cea de jos a terminalului. Dezactivarea opțiunii restabilește acțiunile de glisare comune. Gesturile pe trackpad folosesc întotdeauna acțiunile comune."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Potezam, ki se začnejo v zgornji ali spodnji polovici terminala, dodelite različna dejanja. Če to izklopite, se obnovijo skupna dejanja potez. Poteze po sledilni ploščici vedno uporabljajo skupna dejanja."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tilldela olika åtgärder till svep som börjar i terminalens övre och nedre halva. Om du stänger av detta återställs de gemensamma svepåtgärderna. Svep på styrplattan använder alltid de gemensamma åtgärderna."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Призначте різні дії для свайпів, що починаються у верхній і нижній половинах термінала. Якщо вимкнути цей параметр, відновляться спільні дії свайпів. Свайпи на трекпаді завжди використовують спільні дії."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gán các thao tác khác nhau cho những lần vuốt bắt đầu ở nửa trên và nửa dưới của terminal. Tắt tùy chọn này sẽ khôi phục các thao tác vuốt dùng chung. Vuốt trên trackpad luôn dùng các thao tác dùng chung."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "为从终端上半部分和下半部分开始的滑动分配不同的操作。关闭后将恢复共用的滑动操作。触控板滑动始终使用共用操作。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "為從終端機上半部與下半部開始的滑動指定不同的動作。關閉後會還原為共用的滑動動作。Trackpad 滑動一律使用共用動作。"
           }
         }
       }
@@ -164461,160 +164310,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "底部"
-          }
-        }
-      }
-    },
-    "Bottom Half" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "النصف السفلي"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meitat inferior"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dolní polovina"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nederste halvdel"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untere Hälfte"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mitad inferior"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alapuolisko"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moitié inférieure"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "החצי התחתון"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alsó fél"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metà inferiore"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下半分"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "하단 절반"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nedre halvdel"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Onderste helft"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dolna połowa"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metade Inferior"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metade Inferior"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jumătatea de jos"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spodnja polovica"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nedre halvan"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нижня половина"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nửa dưới"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下半部分"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下半部"
           }
         }
       }
@@ -339425,6 +339120,9 @@
           }
         }
       }
+    },
+    "Divides the tab evenly, whichever panes are in it. Swipes act by the area they start in. Tap an action to change it or the area’s color. Trackpad swipes always use the shared actions." : {
+
     },
     "DNS (SSHFP)" : {
       "localizations" : {
@@ -842649,159 +842347,8 @@
         }
       }
     },
-    "Restore left swipe to Next Tab and right swipe to Previous Tab for all areas, and turn off separate top and bottom swipes." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة التمرير لليسار إلى «علامة التبويب التالية» والتمرير لليمين إلى «علامة التبويب السابقة» في جميع المناطق، وإيقاف فصل تمريرات الأعلى والأسفل."
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restaura el lliscament esquerre a Pestanya següent i el dret a Pestanya anterior per a totes les zones, i desactiva la separació dels lliscaments de dalt i de baix."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Obnovit přejetí vlevo na Další kartu a přejetí vpravo na Předchozí kartu pro všechny oblasti a vypnout oddělení přejetí nahoře a dole."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gendan venstre stryg til Næste fane og højre stryg til Forrige fane for alle områder, og slå separate stryg øverst og nederst fra."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Linkes Wischen auf „Nächster Tab“ und rechtes Wischen auf „Vorheriger Tab“ für alle Bereiche zurücksetzen und getrennte Wischgesten für oben und unten deaktivieren."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restaurar el deslizamiento izquierdo a Siguiente pestaña y el derecho a Pestaña anterior en todas las zonas, y desactivar la separación de los deslizamientos de arriba y abajo."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Palauta vasen pyyhkäisy toimintoon Seuraava välilehti ja oikea pyyhkäisy toimintoon Edellinen välilehti kaikilla alueilla ja poista erilliset ylä- ja alapyyhkäisyt käytöstä."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rétablir le balayage gauche sur Onglet suivant et le balayage droit sur Onglet précédent pour toutes les zones, et désactiver la séparation des balayages du haut et du bas."
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "שחזרו את ההחלקה שמאלה ללשונית הבאה ואת ההחלקה ימינה ללשונית הקודמת בכל האזורים, וכבו את ההחלקות הנפרדות למעלה ולמטה."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A balra húzás visszaállítása a Következő lapra és a jobbra húzás visszaállítása az Előző lapra minden területen, valamint a külön felső és alsó húzások kikapcsolása."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ripristina lo scorrimento a sinistra su Scheda successiva e quello a destra su Scheda precedente per tutte le aree, e disattiva la separazione degli scorrimenti in alto e in basso."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての領域で左スワイプを「次のタブ」、右スワイプを「前のタブ」に戻し、上下のスワイプの個別設定をオフにします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모든 영역에서 왼쪽 스와이프를 ‘다음 탭’으로, 오른쪽 스와이프를 ‘이전 탭’으로 복원하고, 상단 및 하단 스와이프 구분을 끕니다."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tilbakestill venstre sveip til Neste fane og høyre sveip til Forrige fane for alle områder, og slå av separate sveip øverst og nederst."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veeg naar links voor alle gebieden terugzetten op 'Volgend tabblad' en veeg naar rechts op 'Vorig tabblad', en aparte veegbewegingen boven en onder uitzetten."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Przywróć gest w lewo do Następnej karty, a gest w prawo do Poprzedniej karty we wszystkich obszarach i wyłącz osobne gesty dla górnej i dolnej połowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restaurar o gesto para a esquerda como Próxima Aba e o gesto para a direita como Aba Anterior em todas as áreas e desativar a separação dos gestos superiores e inferiores."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restaurar o deslize para a esquerda como Separador Seguinte e o deslize para a direita como Separador Anterior em todas as áreas e desativar a separação dos deslizes superiores e inferiores."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restabilește gestul stânga la Fila următoare și gestul dreapta la Tabul anterior pentru toate zonele și dezactivează separarea gesturilor de sus și de jos."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Obnovite potezo v levo na Naslednji zavihek in potezo v desno na Prejšnji zavihek za vsa območja ter izklopite ločevanje potez zgoraj in spodaj."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Återställ vänster svep till Nästa flik och höger svep till Föregående flik för alla områden, och stäng av separata svep överst och nederst."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Відновити свайп ліворуч до «Наступна вкладка», а свайп праворуч до «Попередня вкладка» для всіх областей і вимкнути окремі свайпи зверху й знизу."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Khôi phục vuốt trái thành Tab tiếp theo và vuốt phải thành Tab Trước cho mọi khu vực, đồng thời tắt tách riêng vuốt nửa trên và nửa dưới."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将所有区域的向左滑动恢复为“下一个标签页”，向右滑动恢复为“上一个标签页”，并关闭上下半部分的单独滑动设置。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "將所有區域的向左滑動還原為「下一個標籤頁」，向右滑動還原為「上一個分頁」，並關閉上下半部的個別滑動設定。"
-          }
-        }
-      }
+    "Restore left swipe to Next Tab and right swipe to Previous Tab everywhere, and use a single swipe area." : {
+
     },
     "Restore Local Shell History" : {
       "comment" : "Setting title",
@@ -860727,6 +860274,12 @@
           }
         }
       }
+    },
+    "Row %lld, Column %lld" : {
+
+    },
+    "Rows" : {
+
     },
     "RSA 2048" : {
       "comment" : "SSH key generation: short label for RSA 2048",
@@ -906426,160 +905979,6 @@
         }
       }
     },
-    "Separate Top and Bottom Swipes" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فصل تمريرات الأعلى والأسفل"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separa els lliscaments de dalt i de baix"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oddělit přejetí nahoře a dole"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separate stryg øverst og nederst"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Getrennte Wischgesten für oben und unten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separar los deslizamientos de arriba y abajo"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erilliset ylä- ja alapyyhkäisyt"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Séparer les balayages du haut et du bas"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "החלקות נפרדות למעלה ולמטה"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Külön felső és alsó húzások"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separa gli scorrimenti in alto e in basso"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上下のスワイプを個別に設定"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "상단 및 하단 스와이프 구분"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separate sveip øverst og nederst"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aparte veegbewegingen boven en onder"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Osobne gesty dla górnej i dolnej połowy"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separar Gestos Superiores e Inferiores"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separar Deslizes Superiores e Inferiores"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separă gesturile de sus și de jos"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loči poteze zgoraj in spodaj"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Separata svep överst och nederst"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Окремі свайпи зверху й знизу"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tách riêng vuốt nửa trên và nửa dưới"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "区分上下半部分滑动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "區分上下半部滑動"
-          }
-        }
-      }
-    },
     "Separate Window" : {
       "comment" : "AI Agent presentation mode: dedicated window",
       "localizations" : {
@@ -926368,6 +925767,12 @@
           }
         }
       }
+    },
+    "Show All Areas" : {
+
+    },
+    "Show Areas While Swiping" : {
+
     },
     "Show “%@” and create it if needed." : {
       "localizations" : {
@@ -999949,6 +999354,9 @@
           }
         }
       }
+    },
+    "Swipe Areas" : {
+
     },
     "Swipe Between Pages" : {
       "localizations" : {
@@ -1127404,160 +1126812,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "頂部"
-          }
-        }
-      }
-    },
-    "Top Half" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "النصف العلوي"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meitat superior"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Horní polovina"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Øverste halvdel"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Obere Hälfte"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mitad superior"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yläpuolisko"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moitié supérieure"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "החצי העליון"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Felső fél"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metà superiore"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上半分"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "상단 절반"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Øvre halvdel"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bovenste helft"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Górna połowa"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metade Superior"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metade Superior"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jumătatea de sus"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zgornja polovica"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Övre halvan"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Верхня половина"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nửa trên"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上半部分"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上半部"
           }
         }
       }

@@ -296,9 +296,69 @@ extension SplitPaneView {
         KeyboardTracker.previewModifierFlags.contains(.shift)
     }
 
-    /// The half where `pan` started, matching the terminal's area-specific swipes.
+    /// The part of the tab at `location`, whichever pane is there.
+    func swipeArea(at location: (UIView) -> CGPoint) -> TerminalSwipeArea {
+        let grid = SwipeGestureManager.shared.grid
+        guard let host = enclosingSplitHost else { return TerminalSwipeArea(at: location(self), in: bounds, grid: grid) }
+        return TerminalSwipeArea(at: location(host), in: host.decoratedBounds, grid: grid)
+    }
+
+    /// The area where `pan` started, matching the terminal's area-specific swipes.
     func swipeStartArea(of pan: UIPanGestureRecognizer) -> TerminalSwipeArea {
-        pan.location(in: self).y - pan.translation(in: self).y < bounds.midY ? .top : .bottom
+        swipeArea { view in
+            let point = pan.location(in: view), moved = pan.translation(in: view)
+            return CGPoint(x: point.x - moved.x, y: point.y - moved.y)
+        }
+    }
+
+    /// Shows the swipe areas and the action of a swipe that is already over, if that is
+    /// turned on. `triggered` is false when it had nothing to do.
+    func flashSwipeArea(_ area: TerminalSwipeArea?, direction: SwipeDirection, triggered: Bool) {
+        guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
+        SwipeAreasOverlay.flash(area, direction: direction, action: place.action, triggered: triggered,
+                                in: place.frame, of: place.window)
+    }
+
+    /// The same while `pan` moves, filling in as it nears the point that commits. The
+    /// haptic there plays whether or not the areas show.
+    func followSwipeArea(_ area: TerminalSwipeArea?, direction: SwipeDirection, pan: UIPanGestureRecognizer) {
+        let slidesTab = !drivesPaneSwipe
+            && interactivePreset(for: SwipeGestureManager.shared.binding(for: direction, area: area)) != nil
+        let motion: SwipeAreasOverlay.Motion = { [weak self] in
+            self?.swipeMotion(translation: $0, velocity: $1, direction: direction, slidesTab: slidesTab) ?? (0, false)
+        }
+        SwipeCommitHaptic.follow(pan, motion: motion)
+        guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
+        SwipeAreasOverlay.follow(pan, motion: motion, from: area, direction: direction, action: place.action,
+                                 in: place.frame, of: place.window)
+    }
+
+    private func swipeAreaPlace(
+        _ area: TerminalSwipeArea, direction: SwipeDirection
+    ) -> (action: String, frame: CGRect, window: UIWindow)? {
+        guard !area.grid.areas.isEmpty, SwipeGestureManager.shared.showsAreas,
+              let host = enclosingSplitHost, let window = host.window else { return nil }
+        let binding = SwipeGestureManager.shared.binding(for: direction, area: area)
+        // What happens now: a pane swipe can switch tabs instead.
+        let action = interactivePreset(for: binding)?.displayName ?? binding.displaySummary
+        return (action, host.convert(host.decoratedBounds, to: window), window)
+    }
+
+    /// Where a swipe stands by the rule that decides it: the tab slide's, or the pane
+    /// swipe's for everything else.
+    func swipeMotion(
+        translation: CGFloat, velocity: CGFloat, direction: SwipeDirection, slidesTab: Bool
+    ) -> (toward: CGFloat, commits: Bool) {
+        let sign: CGFloat = direction == .left ? -1 : 1
+        if slidesTab {
+            let width = max(bounds.width, 1)
+            let distance = min(max(translation * sign, 0), width)
+            return (distance / AppTabSwipeMotion.threshold(width: width),
+                    AppTabSwipeMotion.commits(distance: distance, velocity: velocity * sign, width: width))
+        }
+        let width = enclosingSplitHost?.bounds.width ?? bounds.width
+        let progress = PaneSwipeMotion.progress(translation: translation, sign: sign, width: width)
+        return (progress / 0.5, PaneSwipeMotion.commits(progress: progress, velocity: velocity, sign: sign))
     }
 
     /// Ask the owning MainView to begin an app-tab swipe. Returns whether it

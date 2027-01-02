@@ -17,6 +17,12 @@ struct SwipeGesturesSettingsView: View {
     @State private var toolbarManager = KeyboardToolbarManager.shared
     @State private var showingResetConfirmation = false
     @State private var swapTrigger = 0
+    @State private var editing: AreaSwipe?
+
+    private struct AreaSwipe: Hashable {
+        let area: TerminalSwipeArea
+        let direction: SwipeDirection
+    }
     #if !targetEnvironment(macCatalyst)
     @Setting(Settings.Gestures.scrollMode) private var scrollModeEnabled
     #endif
@@ -85,30 +91,31 @@ struct SwipeGesturesSettingsView: View {
                 }
             }
             #endif
-            if !manager.separateAreasEnabled {
+            if manager.grid.areas.isEmpty {
                 quickSetupSection
                 directionsSection
             }
             #if targetEnvironment(macCatalyst)
-            if manager.separateAreasEnabled {
+            if !manager.grid.areas.isEmpty {
                 directionsSection
             }
             #endif
             Section {
-                Toggle("Separate Top and Bottom Swipes", isOn: $manager.separateAreasEnabled)
-                    .themedRow()
+                countPicker("Rows", selection: $manager.grid.rows)
+                countPicker("Columns", selection: $manager.grid.columns)
+                if !manager.grid.areas.isEmpty {
+                    areaGrid
+                    Toggle("Show Areas While Swiping", isOn: $manager.showsAreas)
+                        .themedRow()
+                    if manager.showsAreas {
+                        Toggle("Show All Areas", isOn: $manager.showsAllAreas)
+                            .themedRow()
+                    }
+                }
+            } header: {
+                Text("Swipe Areas")
             } footer: {
-                Text("Assign different actions to swipes starting in the top and bottom halves of the terminal. Turning this off restores the shared swipe actions. Trackpad swipes always use the shared actions.")
-            }
-            if manager.separateAreasEnabled {
-                Section("Top Half") {
-                    directionRow(.left, area: .top)
-                    directionRow(.right, area: .top)
-                }
-                Section("Bottom Half") {
-                    directionRow(.left, area: .bottom)
-                    directionRow(.right, area: .bottom)
-                }
+                Text("Divides the tab evenly, whichever panes are in it. Swipes act by the area they start in. Tap an action to change it or the area’s color. Trackpad swipes always use the shared actions.")
             }
             captureModeNoteSection
             if manager.isCustomized {
@@ -126,16 +133,93 @@ struct SwipeGesturesSettingsView: View {
             #endif
             SettingsScreenPinMenu(groups: [.gestures])
         }
+        .navigationDestination(item: $editing) { swipe in
+            SwipeBindingPickerView(
+                direction: swipe.direction,
+                current: manager.binding(for: swipe.direction, area: swipe.area),
+                onSelect: { manager.setBinding($0, for: swipe.direction, area: swipe.area) },
+                areaColor: Binding(
+                    get: { manager.color(for: swipe.area) },
+                    set: { manager.setColor($0, for: swipe.area) }
+                )
+            )
+            .settingsCloseItem()
+        }
         .confirmationDialog("Reset to Defaults?", isPresented: $showingResetConfirmation) {
             Button("Reset", role: .destructive) {
                 manager.resetToDefaults()
             }
         } message: {
-            Text("Restore left swipe to Next Tab and right swipe to Previous Tab for all areas, and turn off separate top and bottom swipes.")
+            Text("Restore left swipe to Next Tab and right swipe to Previous Tab everywhere, and use a single swipe area.")
         }
     }
 
     // MARK: - Sections
+
+    private func countPicker(_ title: LocalizedStringKey, selection: Binding<Int>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(TerminalSwipeGrid.limits, id: \.self) { Text($0, format: .number) }
+        }
+        .themedRow()
+    }
+
+    /// The tab in miniature, each area showing its actions.
+    private var areaGrid: some View {
+        Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+            ForEach(0..<manager.grid.rows, id: \.self) { row in
+                GridRow {
+                    ForEach(0..<manager.grid.columns, id: \.self) { column in
+                        areaCell(TerminalSwipeArea(grid: manager.grid, row: row, column: column))
+                    }
+                }
+            }
+        }
+        // The same sides as on screen, in every language.
+        .environment(\.layoutDirection, .leftToRight)
+        .padding(.vertical, 4)
+        .themedRow()
+        .settingContextMenu(Settings.Gestures.swipeBindings)
+    }
+
+    private func areaCell(_ area: TerminalSwipeArea) -> some View {
+        let color = manager.color(for: area)
+        return VStack(spacing: 0) {
+            areaButton(.left, area: area)
+            Divider()
+            areaButton(.right, area: area)
+        }
+        .background(color.opacity(0.2), in: .rect(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8).strokeBorder(color.opacity(0.6))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Row \(area.row + 1), Column \(area.column + 1)"))
+    }
+
+    private func areaButton(_ direction: SwipeDirection, area: TerminalSwipeArea) -> some View {
+        let binding = manager.binding(for: direction, area: area)
+        return Button {
+            editing = AreaSwipe(area: area, direction: direction)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: direction == .left ? "arrow.left" : "arrow.right")
+                    .foregroundStyle(.secondary)
+                Text(binding.displaySummary)
+                    .foregroundStyle(binding.isDisabled ? .secondary : .primary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(.rect)
+        }
+        // Plain, so the list row does not press every button at once.
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(direction == .left ? "Left Swipe" : "Right Swipe"))
+        .accessibilityValue(Text(binding.displaySummary))
+    }
 
     private var quickSetupSection: some View {
         Section {
@@ -235,13 +319,13 @@ struct SwipeGesturesSettingsView: View {
         }
     }
 
-    private func directionRow(_ direction: SwipeDirection, area: TerminalSwipeArea? = nil) -> some View {
+    private func directionRow(_ direction: SwipeDirection) -> some View {
         NavigationLink {
             SwipeBindingPickerView(
                 direction: direction,
-                current: manager.binding(for: direction, area: area),
+                current: manager.binding(for: direction),
                 onSelect: { binding in
-                    manager.setBinding(binding, for: direction, area: area)
+                    manager.setBinding(binding, for: direction)
                 }
             )
             .settingsCloseItem()
@@ -254,7 +338,7 @@ struct SwipeGesturesSettingsView: View {
                             .foregroundStyle(.primary)
                         SettingPinTag(Settings.Gestures.swipeBindings.erased)
                     }
-                    Text(manager.binding(for: direction, area: area).displaySummary)
+                    Text(manager.binding(for: direction).displaySummary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -301,6 +385,8 @@ private struct SwipeBindingPickerView: View {
     let direction: SwipeDirection
     let current: SwipeGestureBinding
     let onSelect: (SwipeGestureBinding) -> Void
+    /// The color of the area the swipe starts in, if it is for one.
+    var areaColor: Binding<Color>?
 
     @State private var toolbarManager = KeyboardToolbarManager.shared
 
@@ -312,6 +398,12 @@ private struct SwipeBindingPickerView: View {
 
     var body: some View {
         List {
+            if let areaColor {
+                Section {
+                    ColorPicker("Area Color", selection: areaColor, supportsOpacity: false)
+                        .themedRow()
+                }
+            }
             appPresetsSection
             panePresetsSection
             tmuxPresetsSection
@@ -331,7 +423,7 @@ private struct SwipeBindingPickerView: View {
 
     private var appPresetsSection: some View {
         Section {
-            ForEach([SwipeGesturePreset.none, .nextTab, .previousTab]) { preset in
+            ForEach([SwipeGesturePreset.none, .nextTab, .previousTab, .nextGroup, .previousGroup, .togglePaneZoom]) { preset in
                 presetRow(preset)
             }
         } header: {
@@ -530,6 +622,9 @@ extension SwipeGesturePreset {
         case .tmuxNextSession: return "macwindow.badge.plus"
         case .tmuxPreviousSession: return "macwindow"
         case .toggleTrackpadCursor: return "cursorarrow.motionlines"
+        case .nextGroup: return "chevron.right.2"
+        case .previousGroup: return "chevron.left.2"
+        case .togglePaneZoom: return "arrow.up.left.and.arrow.down.right"
         }
     }
 }

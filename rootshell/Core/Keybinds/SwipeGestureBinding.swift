@@ -142,6 +142,9 @@ nonisolated enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable
     case zellijNextTab
     case zellijPreviousTab
     case toggleTrackpadCursor
+    case nextGroup
+    case previousGroup
+    case togglePaneZoom
 
     var id: String { rawValue }
 
@@ -171,6 +174,12 @@ nonisolated enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable
             return String(localized: "Zellij: Previous Tab", comment: "Swipe preset: enter zellij tab mode and move to previous tab")
         case .toggleTrackpadCursor:
             return String(localized: "Toggle Trackpad Cursor", comment: "Swipe preset: turn the trackpad cursor on or off")
+        case .nextGroup:
+            return String(localized: "Next Group", comment: "Swipe preset: switch to the next tab group")
+        case .previousGroup:
+            return String(localized: "Previous Group", comment: "Swipe preset: switch to the previous tab group")
+        case .togglePaneZoom:
+            return String(localized: "Toggle Pane Zoom", comment: "Swipe preset: zoom the focused split pane, or show them all")
         }
     }
 
@@ -197,6 +206,9 @@ nonisolated enum SwipeGesturePreset: String, Codable, CaseIterable, Identifiable
         switch self {
         case .nextTab: return .nextTab
         case .previousTab: return .previousTab
+        case .nextGroup: return .nextGroup
+        case .previousGroup: return .previousGroup
+        case .togglePaneZoom: return .toggleSplitZoom
         default: return nil
         }
     }

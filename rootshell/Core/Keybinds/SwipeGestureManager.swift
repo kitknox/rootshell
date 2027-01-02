@@ -12,10 +12,6 @@ import SwiftUI
 import Observation
 import os
 
-enum TerminalSwipeArea {
-    case top, bottom
-}
-
 @MainActor
 @Observable
 final class SwipeGestureManager {
@@ -35,26 +31,47 @@ final class SwipeGestureManager {
     /// When true, didSet skips `save()` so a batch update can save once at the end.
     private var isBatching = false
 
-    var separateAreasEnabled = false {
+    /// How the tab is divided. A new division starts with the actions each spot had.
+    var grid = TerminalSwipeGrid() {
+        didSet {
+            guard !isBatching, grid != oldValue else { return }
+            isBatching = true
+            let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+            for area in grid.areas where areaBindings[area] == nil {
+                let frame = area.frame(in: unit)
+                let old = TerminalSwipeArea(at: CGPoint(x: frame.midX, y: frame.midY), in: unit, grid: oldValue)
+                areaBindings[area] = AreaBindings(left: binding(for: .left, area: old),
+                                                  right: binding(for: .right, area: old))
+            }
+            isBatching = false
+            save()
+        }
+    }
+    /// Lights up the area a swipe started in and names its action.
+    var showsAreas = false {
         didSet { if !isBatching { save() } }
     }
-    private(set) var topLeftBinding: SwipeGestureBinding = SwipeGestureManager.defaultLeftBinding {
+    /// Shows the other areas faintly too.
+    var showsAllAreas = false {
         didSet { if !isBatching { save() } }
     }
-    private(set) var topRightBinding: SwipeGestureBinding = SwipeGestureManager.defaultRightBinding {
-        didSet { if !isBatching { save() } }
+
+    struct AreaBindings: Codable, Equatable {
+        var left = SwipeGestureManager.defaultLeftBinding
+        var right = SwipeGestureManager.defaultRightBinding
+        /// Hex. Nil is the area's own hue.
+        var color: String?
     }
-    private(set) var bottomLeftBinding: SwipeGestureBinding = SwipeGestureManager.defaultLeftBinding {
-        didSet { if !isBatching { save() } }
-    }
-    private(set) var bottomRightBinding: SwipeGestureBinding = SwipeGestureManager.defaultRightBinding {
+
+    /// Every division used so far, so going back to one restores it.
+    private var areaBindings: [TerminalSwipeArea: AreaBindings] = [:] {
         didSet { if !isBatching { save() } }
     }
 
     var activeTouchBindings: [SwipeGestureBinding] {
-        separateAreasEnabled
-            ? [topLeftBinding, topRightBinding, bottomLeftBinding, bottomRightBinding]
-            : [leftBinding, rightBinding]
+        grid.areas.isEmpty
+            ? [leftBinding, rightBinding]
+            : grid.areas.flatMap { [binding(for: .left, area: $0), binding(for: .right, area: $0)] }
     }
 
     private(set) var leftBinding: SwipeGestureBinding {
@@ -66,9 +83,9 @@ final class SwipeGestureManager {
     }
 
     var isCustomized: Bool {
-        separateAreasEnabled || leftBinding != Self.defaultLeftBinding || rightBinding != Self.defaultRightBinding
-            || topLeftBinding != Self.defaultLeftBinding || topRightBinding != Self.defaultRightBinding
-            || bottomLeftBinding != Self.defaultLeftBinding || bottomRightBinding != Self.defaultRightBinding
+        grid != TerminalSwipeGrid() || showsAreas || showsAllAreas
+            || leftBinding != Self.defaultLeftBinding || rightBinding != Self.defaultRightBinding
+            || areaBindings.values.contains { $0 != AreaBindings() }
     }
 
     // MARK: - Init
@@ -104,13 +121,16 @@ final class SwipeGestureManager {
     /// KeyboardToolbarManager. Called whenever the toolbar layout changes.
     private func clearOrphanedReferences() {
         let manager = KeyboardToolbarManager.shared
-        for area in [TerminalSwipeArea.top, .bottom] {
-            for direction in [SwipeDirection.left, .right] {
-                if case .customKeyRef(let id) = areaBinding(for: direction, area: area), manager.customKey(for: id) == nil {
-                    setBinding(.preset(.none), for: direction, area: area)
-                }
+        var areas = areaBindings
+        for (area, bindings) in areas {
+            if case .customKeyRef(let id) = bindings.left, manager.customKey(for: id) == nil {
+                areas[area]?.left = .preset(.none)
+            }
+            if case .customKeyRef(let id) = bindings.right, manager.customKey(for: id) == nil {
+                areas[area]?.right = .preset(.none)
             }
         }
+        if areas != areaBindings { areaBindings = areas }
         if case .customKeyRef(let id) = leftBinding, manager.customKey(for: id) == nil {
             leftBinding = .preset(.none)
         }
@@ -122,29 +142,20 @@ final class SwipeGestureManager {
     // MARK: - Public API
 
     func binding(for direction: SwipeDirection, area: TerminalSwipeArea? = nil) -> SwipeGestureBinding {
-        if separateAreasEnabled, let area { return areaBinding(for: direction, area: area) }
+        if let area, let bindings = areaBindings[area] {
+            return direction == .left ? bindings.left : bindings.right
+        }
         switch direction {
         case .left: return leftBinding
         case .right: return rightBinding
         }
     }
 
-    func areaBinding(for direction: SwipeDirection, area: TerminalSwipeArea) -> SwipeGestureBinding {
-        switch (area, direction) {
-        case (.top, .left): return topLeftBinding
-        case (.top, .right): return topRightBinding
-        case (.bottom, .left): return bottomLeftBinding
-        case (.bottom, .right): return bottomRightBinding
-        }
-    }
-
     func setBinding(_ binding: SwipeGestureBinding, for direction: SwipeDirection, area: TerminalSwipeArea? = nil) {
         if let area {
-            switch (area, direction) {
-            case (.top, .left): topLeftBinding = binding
-            case (.top, .right): topRightBinding = binding
-            case (.bottom, .left): bottomLeftBinding = binding
-            case (.bottom, .right): bottomRightBinding = binding
+            switch direction {
+            case .left: areaBindings[area, default: AreaBindings()].left = binding
+            case .right: areaBindings[area, default: AreaBindings()].right = binding
             }
             return
         }
@@ -152,6 +163,15 @@ final class SwipeGestureManager {
         case .left: leftBinding = binding
         case .right: rightBinding = binding
         }
+    }
+
+    func color(for area: TerminalSwipeArea) -> Color {
+        areaBindings[area]?.color.flatMap { Color(hex: $0) }
+            ?? Color(hue: area.hue, saturation: 0.75, brightness: 1)
+    }
+
+    func setColor(_ color: Color, for area: TerminalSwipeArea) {
+        areaBindings[area, default: AreaBindings()].color = color.hexString
     }
 
     /// Set both bindings in one operation. Saves and posts the change
@@ -186,18 +206,42 @@ final class SwipeGestureManager {
         let left: SwipeGestureBinding
         let right: SwipeGestureBinding
         var separateAreasEnabled: Bool?
+        // The half, then the swipe's direction. Builds without a grid read only these.
         var topLeft: SwipeGestureBinding?
         var topRight: SwipeGestureBinding?
         var bottomLeft: SwipeGestureBinding?
         var bottomRight: SwipeGestureBinding?
+        var grid: TerminalSwipeGrid?
+        var areas: [StoredArea]?
+        var showsAreas: Bool?
+        var showsAllAreas: Bool?
     }
 
+    private struct StoredArea: Codable {
+        let area: TerminalSwipeArea
+        let bindings: AreaBindings
+    }
+
+    private static let halves = TerminalSwipeGrid(rows: 2, columns: 1)
+
     private func restoreAreas(_ stored: StoredBindings?) {
-        separateAreasEnabled = stored?.separateAreasEnabled ?? false
-        topLeftBinding = stored?.topLeft ?? stored?.left ?? Self.defaultLeftBinding
-        topRightBinding = stored?.topRight ?? stored?.right ?? Self.defaultRightBinding
-        bottomLeftBinding = stored?.bottomLeft ?? stored?.left ?? Self.defaultLeftBinding
-        bottomRightBinding = stored?.bottomRight ?? stored?.right ?? Self.defaultRightBinding
+        grid = stored?.grid ?? (stored?.separateAreasEnabled == true ? Self.halves : TerminalSwipeGrid())
+        let limits = TerminalSwipeGrid.limits
+        grid.rows = min(max(grid.rows, limits.lowerBound), limits.upperBound)
+        grid.columns = min(max(grid.columns, limits.lowerBound), limits.upperBound)
+        showsAreas = stored?.showsAreas ?? false
+        showsAllAreas = stored?.showsAllAreas ?? false
+        if let areas = stored?.areas {
+            areaBindings = Dictionary(areas.map { ($0.area, $0.bindings) }, uniquingKeysWith: { $1 })
+        } else if let stored, stored.separateAreasEnabled != nil {
+            let halves = Self.halves.areas
+            areaBindings = [
+                halves[0]: AreaBindings(left: stored.topLeft ?? stored.left, right: stored.topRight ?? stored.right),
+                halves[1]: AreaBindings(left: stored.bottomLeft ?? stored.left, right: stored.bottomRight ?? stored.right),
+            ]
+        } else {
+            areaBindings = [:]
+        }
     }
 
     /// Re-reads owned keys after an external batch (iCloud, restore, config file).
@@ -213,9 +257,13 @@ final class SwipeGestureManager {
     }
 
     private func save() {
+        let top = grid.areas.first.flatMap { areaBindings[$0] }
+        let bottom = grid.areas.last.flatMap { areaBindings[$0] }
         let stored = StoredBindings(left: leftBinding, right: rightBinding,
-            separateAreasEnabled: separateAreasEnabled, topLeft: topLeftBinding,
-            topRight: topRightBinding, bottomLeft: bottomLeftBinding, bottomRight: bottomRightBinding)
+            separateAreasEnabled: grid.rows > 1,
+            topLeft: top?.left, topRight: top?.right, bottomLeft: bottom?.left, bottomRight: bottom?.right,
+            grid: grid, areas: areaBindings.map { StoredArea(area: $0.key, bindings: $0.value) },
+            showsAreas: showsAreas, showsAllAreas: showsAllAreas)
         do {
             let data = try JSONEncoder().encode(stored)
             SettingsStore.shared.set(Settings.Gestures.swipeBindings, data)
