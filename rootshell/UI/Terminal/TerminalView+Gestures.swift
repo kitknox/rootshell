@@ -664,12 +664,6 @@ extension Ghostty.TerminalView {
         switch gesture.state {
         case .began:
             followSwipeArea(area, direction: direction, pan: gesture)
-        case .changed:
-            let isArmed = motion.toward >= 1
-            #if !os(visionOS)
-            if isArmed, actionSwipe?.isArmed == false { UISelectionFeedbackGenerator().selectionChanged() }
-            #endif
-            actionSwipe?.isArmed = isArmed
         case .ended:
             actionSwipe = nil
             if motion.commits { performSwipeBinding(direction, area: area) }
@@ -681,7 +675,7 @@ extension Ghostty.TerminalView {
     }
 
     @objc func handleAppTabSwipePan(_ gesture: UIPanGestureRecognizer) {
-        if let actionSwipe { return handleActionSwipe(actionSwipe.direction, gesture: gesture) }
+        if let actionSwipe { return handleActionSwipe(actionSwipe, gesture: gesture) }
         let direction: SwipeDirection
         if let active = activeAppTabSwipeDirection {
             direction = active
@@ -3959,7 +3953,7 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
                     flashSwipeArea(area, direction: direction, triggered: false)
                     return false
                 }
-                actionSwipe = (direction, false)
+                actionSwipe = direction
                 return true
             }
 

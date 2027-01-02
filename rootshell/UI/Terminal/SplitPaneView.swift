@@ -312,14 +312,17 @@ extension SplitPaneView {
                                 in: place.frame, of: place.window, color: place.color)
     }
 
-    /// The same while `pan` moves, filling in as it nears the point that commits.
+    /// The same while `pan` moves, filling in as it nears the point that commits. The
+    /// haptic there plays whether or not the areas show.
     func followSwipeArea(_ area: TerminalSwipeArea?, direction: SwipeDirection, pan: UIPanGestureRecognizer) {
-        guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
         let slidesTab = !drivesPaneSwipe
             && interactivePreset(for: SwipeGestureManager.shared.binding(for: direction, area: area)) != nil
-        SwipeAreasOverlay.follow(pan, motion: { [weak self] in
+        let motion: SwipeAreasOverlay.Motion = { [weak self] in
             self?.swipeMotion(translation: $0, velocity: $1, direction: direction, slidesTab: slidesTab) ?? (0, false)
-        }, from: area, action: place.action, in: place.frame, of: place.window, color: place.color)
+        }
+        SwipeCommitHaptic.follow(pan, motion: motion)
+        guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
+        SwipeAreasOverlay.follow(pan, motion: motion, from: area, action: place.action, in: place.frame, of: place.window, color: place.color)
     }
 
     private func swipeAreaPlace(

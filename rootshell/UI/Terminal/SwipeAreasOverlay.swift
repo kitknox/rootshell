@@ -151,3 +151,44 @@ final class SwipeAreasOverlay: UIView {
         if newWindow == nil { pan?.removeTarget(self, action: nil) }
     }
 }
+
+/// Ticks when a swipe reaches the point where letting go commits, as the overlay's
+/// label inverts.
+final class SwipeCommitHaptic: NSObject {
+    /// Gesture recognizers don't keep their targets.
+    private static var current: SwipeCommitHaptic?
+
+    private let motion: SwipeAreasOverlay.Motion
+    private var isArmed = false
+    #if !os(visionOS) && !targetEnvironment(macCatalyst)
+    private let feedback = UISelectionFeedbackGenerator()
+    #endif
+
+    static func follow(_ pan: UIPanGestureRecognizer, motion: @escaping SwipeAreasOverlay.Motion) {
+        let haptic = SwipeCommitHaptic(motion: motion)
+        current = haptic
+        pan.addTarget(haptic, action: #selector(panChanged(_:)))
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        haptic.feedback.prepare()
+        #endif
+    }
+
+    private init(motion: @escaping SwipeAreasOverlay.Motion) {
+        self.motion = motion
+    }
+
+    @objc private func panChanged(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began, .changed:
+            let wasArmed = isArmed
+            isArmed = motion(pan.translation(in: pan.view?.window).x, 0).toward >= 1
+            guard isArmed, !wasArmed else { return }
+            #if !os(visionOS) && !targetEnvironment(macCatalyst)
+            feedback.selectionChanged()
+            #endif
+        default:
+            pan.removeTarget(self, action: nil)
+            if Self.current === self { Self.current = nil }
+        }
+    }
+}

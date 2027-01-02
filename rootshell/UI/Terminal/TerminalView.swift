@@ -1419,7 +1419,7 @@ extension Ghostty {
         let navigationGestures = TerminalNavigationGestures()
         var swipeStartAreas: [ObjectIdentifier: TerminalSwipeArea] = [:]
         /// A swipe whose action runs once, when the finger lifts past the point that commits.
-        var actionSwipe: (direction: SwipeDirection, isArmed: Bool)?
+        var actionSwipe: SwipeDirection?
         /// Physical direction chosen when the current app-tab pan began.
         var activeAppTabSwipeDirection: SwipeDirection?
         /// True when MainView accepted the current direct-finger app-tab pan.
