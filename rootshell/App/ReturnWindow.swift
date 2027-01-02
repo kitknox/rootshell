@@ -8,17 +8,24 @@
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
 
+import Foundation
+
 #if targetEnvironment(macCatalyst)
-import UIKit
+import CoreGraphics
+import QuartzCore
 
 @MainActor
 enum ReturnWindow {
     private static weak var last: NSObject?
+    private static var resignedAt: CFTimeInterval = 0
     private static var observers: [NSObjectProtocol] = []
 
     static func install() {
         guard observers.isEmpty else { return }
-        observe("NSApplicationWillResignActiveNotification") { last = $0.value(forKey: "keyWindow") as? NSObject }
+        observe("NSApplicationWillResignActiveNotification") { application in
+            last = application.value(forKey: "keyWindow") as? NSObject
+            resignedAt = CACurrentMediaTime()
+        }
         observe("NSApplicationDidBecomeActiveNotification", perform: restore)
     }
 
@@ -32,22 +39,54 @@ enum ReturnWindow {
     }
 
     private static func restore(_ application: NSObject) {
-        guard let window = last, window !== application.value(forKey: "keyWindow") as? NSObject,
-              cameFromKeyboard,
+        guard let window = last else { return }
+        last = nil
+
+        // Only correct the cross-display choice. Leave an explicit same-screen
+        // selection or an activation without a key window alone.
+        guard let current = application.value(forKey: "keyWindow") as? NSObject, current !== window,
+              let previousScreen = window.value(forKey: "screen") as? NSObject,
+              let currentScreen = current.value(forKey: "screen") as? NSObject,
+              !previousScreen.isEqual(currentScreen),
               window.value(forKey: "visible") as? Bool == true,
-              // Never switch Spaces.
-              window.value(forKey: "onActiveSpace") as? Bool == true else { return }
+              window.value(forKey: "onActiveSpace") as? Bool == true,
+              likelyAppSwitch else { return }
         _ = window.perform(NSSelectorFromString("makeKeyAndOrderFront:"), with: nil)
     }
 
-    /// ⌘Tab ends with the release of ⌘. A click, in Mission Control or on a
-    /// window or the Dock, chose its own window.
-    private static var cameFromKeyboard: Bool {
+    private static var likelyAppSwitch: Bool {
         func age(_ type: CGEventType) -> CFTimeInterval {
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
         }
-        let modifier = age(.flagsChanged)
-        return modifier < age(.leftMouseDown) && modifier < age(.leftMouseUp)
+        return ReturnWindowPolicy.matchesAppSwitch(
+            inactiveFor: CACurrentMediaTime() - resignedAt,
+            commandIsDown: CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand),
+            mouseButtonAge: min(age(.leftMouseDown), age(.leftMouseUp),
+                                age(.rightMouseDown), age(.rightMouseUp),
+                                age(.otherMouseDown), age(.otherMouseUp)),
+            keyDownAge: age(.keyDown),
+            modifierAge: age(.flagsChanged)
+        )
     }
 }
 #endif
+
+/// Quartz exposes event ages without identifying the keys. A likely ⌘Tab has
+/// a key press while inactive followed by a recent modifier release. A later
+/// press (e.g. Return in App Exposé) or a click takes precedence. Ignore key-up
+/// because a quick switch can release Tab after ⌘.
+nonisolated enum ReturnWindowPolicy {
+    static func matchesAppSwitch(
+        inactiveFor: TimeInterval,
+        commandIsDown: Bool,
+        mouseButtonAge: TimeInterval,
+        keyDownAge: TimeInterval,
+        modifierAge: TimeInterval
+    ) -> Bool {
+        !commandIsDown
+            && (0...0.5).contains(modifierAge)
+            && modifierAge < keyDownAge
+            && keyDownAge < inactiveFor
+            && keyDownAge < mouseButtonAge
+    }
+}
