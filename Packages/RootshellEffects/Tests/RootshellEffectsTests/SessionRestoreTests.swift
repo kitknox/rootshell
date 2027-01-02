@@ -6,13 +6,13 @@ import simd
     private let frame: Float = 1 / 60
 
     /// The farthest any rounded corner of the icon reaches, as a fraction of the view.
-    private func reach(_ pose: SessionRestoreMotion.Pose) -> Float {
+    private func reach(_ pose: SessionRestoreMotion.Pose, field: Float = SessionRestoreMotion().field) -> Float {
         let corner = SIMD3<Float>(0.85, 0.85, SessionRestoreMotion.depth), signs: [Float] = [-1, 1]
         var farthest: Float = 0
         for x in signs { for y in signs { for z in signs {
             let p = pose.center + pose.rotation.act(corner * SIMD3(x, y, z) * pose.scale)
             let size = SessionRestoreMotion.cameraDistance / (SessionRestoreMotion.cameraDistance - p.z)
-            farthest = max(farthest, max(abs(p.x), abs(p.y)) * size / SessionRestoreMotion.field)
+            farthest = max(farthest, max(abs(p.x), abs(p.y)) * size / field)
         } } }
         return farthest
     }
@@ -80,5 +80,21 @@ import simd
         }
         #expect(rests(after: 1) == 0)
         #expect(rests(after: 120) > 60 * 4)
+    }
+
+    @Test func restsOnShowUntilPoked() {
+        let motion = SessionRestoreMotion(.showcase)
+        for _ in 0..<180 { #expect(reach(motion.step(frame), field: motion.field) < 1) }
+        #expect(motion.isResting)
+        for _ in 0..<(60 * 30) { #expect(motion.step(frame).center.z < 0.3) }
+        // Poked at every stage of a leap, including the full turn.
+        var highest: Float = 0
+        for i in 0..<900 {
+            if i % 37 == 0 { motion.poke() }
+            let pose = motion.step(frame)
+            highest = max(highest, pose.center.z)
+            #expect(reach(pose, field: motion.field) < 1)
+        }
+        #expect(highest > 0.8)
     }
 }

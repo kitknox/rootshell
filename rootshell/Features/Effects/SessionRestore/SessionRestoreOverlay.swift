@@ -22,7 +22,7 @@ struct SessionRestoreOverlay: View {
 
     var body: some View {
         if isOn, !reduceMotion, !isExposed {
-            Stage(tabsModel: tabsModel, moment: moment, isLight: isLight)
+            Stage(tabsModel: tabsModel, moment: moment, icon: AppIconManager.shared.selectedVariant.restoreIcon, isLight: isLight)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -48,6 +48,7 @@ struct SessionRestoreOverlay: View {
     private struct Stage: UIViewRepresentable {
         let tabsModel: TabsModel
         let moment: Moment
+        let icon: SessionRestoreIcon
         let isLight: Bool
 
         func makeUIView(context: Context) -> SessionRestoreView {
@@ -60,6 +61,7 @@ struct SessionRestoreOverlay: View {
         }
 
         func updateUIView(_ view: SessionRestoreView, context: Context) {
+            view.icon = icon
             view.isLight = isLight
             switch moment {
             case .waiting: view.wait()

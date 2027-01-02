@@ -4,6 +4,13 @@ import simd
 /// The app icon bouncing off the screen toward you. Units are half an icon;
 /// the screen is the plane z = 0. No view code, so tests can run it.
 nonisolated final class SessionRestoreMotion {
+    enum Manner {
+        /// Keeps leaping until told to leave.
+        case waiting
+        /// Bounces in, then rests until it is poked.
+        case showcase
+    }
+
     struct Pose {
         var center: SIMD3<Float>
         var rotation: simd_quatf
@@ -12,17 +19,16 @@ nonisolated final class SessionRestoreMotion {
         var bend: SIMD2<Float>
         /// Light running up the roots after a landing.
         var pulse: Float
+        /// Of a cursor, for icons that have one.
+        var blink: Float
     }
 
     static let cameraDistance: Float = 5
-    /// Half the view's side, measured on the screen plane.
-    static let field: Float = 2.5
     static let depth: Float = 0.25
     static let arrival: Float = 0.55
     static let departure: Float = 0.42
 
     private static let gravity: Float = 20
-    private static let leap: Float = 7.9
     private static let crouch: Float = 0.17
     private static let tick: Float = 1 / 240
     /// Yaw, pitch and roll at the top of each leap. One in four is a full turn.
@@ -30,6 +36,11 @@ nonisolated final class SessionRestoreMotion {
         SIMD3(0.50, -0.20, -0.10), SIMD3(-0.52, 0.10, 0.12), SIMD3(0, -0.16, 0), SIMD3(0.34, 0.24, 0.14),
     ]
     private static let turning = 2
+
+    /// Half the view's side, measured on the screen plane.
+    let field: Float
+    private let manner: Manner
+    private let leap: Float
 
     private(set) var age: Float = 0
     private var unspent: Float = 0
@@ -50,7 +61,14 @@ nonisolated final class SessionRestoreMotion {
     /// Nothing moves but the slow sway.
     var isResting: Bool { airtime == 0 && ground > 0.4 && !isLeaving }
 
-    init() { jump() }
+    init(_ manner: Manner = .waiting) {
+        self.manner = manner
+        (field, leap) = manner == .waiting ? (2.5, 7.9) : (1.75, 5.4)
+        jump()
+    }
+
+    /// Another leap, unless it is already well off the screen.
+    func poke() { if !isLeaving, height < 0.2 { jump() } }
 
     func arrive() {
         guard isLeaving else { return }
@@ -78,7 +96,7 @@ nonisolated final class SessionRestoreMotion {
     private func jump() {
         isTurning = leaps % Self.leans.count == Self.turning
         leaps += 1
-        take(off: Self.leap)
+        take(off: leap)
     }
 
     private func take(off speed: Float) {
@@ -133,7 +151,7 @@ nonisolated final class SessionRestoreMotion {
             velocity = 0
             airtime = 0
             // A server that stays away gets a calmer icon.
-            ground = 0.30 + min(max(0, age - 12) * 0.12, 5)
+            ground = manner == .showcase ? .infinity : 0.30 + min(max(0, age - 12) * 0.12, 5)
         }
     }
 
@@ -146,7 +164,7 @@ nonisolated final class SessionRestoreMotion {
     private var lean: SIMD3<Float> {
         guard airtime > 0 else { return .zero }
         let phase = min(1, air / airtime)
-        return Self.leans[(leaps - 1) % Self.leans.count] * sin(.pi * phase) * (airtime * Self.gravity / (2 * Self.leap))
+        return Self.leans[(leaps - 1) % Self.leans.count] * sin(.pi * phase) * (airtime * Self.gravity / (2 * leap))
     }
 
     private var pose: Pose {
@@ -164,7 +182,8 @@ nonisolated final class SessionRestoreMotion {
         let pulse = simd_smoothstep(0, 0.1, sinceLanding) * exp(-sinceLanding * 2.6)
         return Pose(
             center: SIMD3(0, 0, height * min(max(presence, 0), 1) + Self.depth * scale.z), rotation: rotation, scale: scale,
-            bend: SIMD2(min(max(bendX.x, -0.25), 0.25), bendZ.x), pulse: pulse)
+            bend: SIMD2(min(max(bendX.x, -0.25), 0.25), bendZ.x), pulse: pulse,
+            blink: simd_smoothstep(-0.25, 0.25, cos(age * 2 * .pi / 1.06)))
     }
 
     private static func easeOutBack(_ x: Float) -> Float {

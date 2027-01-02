@@ -9,6 +9,13 @@ struct AppIconSettingsView: View {
     var body: some View {
         List {
             Section {
+                AppIconShowcase(variant: iconManager.selectedVariant)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+
+            Section {
                 AppIconGrid(variants: AppIconManager.AppIconVariant.standardVariants)
             } header: {
                 Text(String(
