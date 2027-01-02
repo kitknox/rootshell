@@ -921,7 +921,7 @@ extension HerdrController {
         let acquired = view.reassertFirstResponderIfFocused()
         if acquired { view.shouldBecomeFirstResponderWhenReady = false }
         if let previous, previous !== view {
-            previous.focusDidChange(false, skipResign: acquired)
+            previous.focusDidChange(false, skipResign: acquired || view.awaitsWindowForFocus)
         }
         armFocusWatchdog(for: view, tab: tab)
     }

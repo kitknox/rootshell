@@ -97,6 +97,13 @@ class SplitPaneView: UIView, Identifiable {
     @discardableResult
     func focusDidChange(_ focused: Bool, skipResign: Bool = false) -> Bool { false }
 
+    /// A terminal given the focus before it is in the window, as when a zoom
+    /// moves to it, takes first responder once attached. Until then the old pane
+    /// must keep it: resigning would hide and rebuild the keyboard and toolbar,
+    /// and resize the terminal twice. Terminals only: a remote screen waits for
+    /// its connection, and the old keyboard would show until then.
+    var awaitsWindowForFocus: Bool { asTerminal != nil && window == nil }
+
     /// Visibility (occlusion) state: `false` pauses rendering/session work
     /// for panes in hidden tabs.
     func setOcclusion(_ visible: Bool) {}

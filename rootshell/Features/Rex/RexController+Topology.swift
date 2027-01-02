@@ -302,7 +302,7 @@ extension RexController {
         let acquired = view.reassertFirstResponderIfFocused()
         if acquired { view.shouldBecomeFirstResponderWhenReady = false }
         if let previous, previous !== view {
-            _ = previous.focusDidChange(false, skipResign: acquired)
+            _ = previous.focusDidChange(false, skipResign: acquired || view.awaitsWindowForFocus)
         }
     }
 

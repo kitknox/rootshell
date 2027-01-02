@@ -77,7 +77,7 @@ final class PaneSwipeController {
             tree: tree, source: source, target: target,
             hostSize: host.bounds.size, color: host.resolvedBorderColor(),
             isLight: host.floatingTheme.theme.isLight)
-        // On the window: a zoom change replaces the host before this fades.
+        // On the window: a change to the splits replaces the host before this fades.
         minimap.center = host.convert(CGPoint(x: host.bounds.midX, y: host.bounds.midY), to: window)
         window.addSubview(minimap)
         self.minimap = minimap

@@ -121,7 +121,8 @@ extension MainView {
                     currentTerminal.resignFirstResponder()
                 }
             } else {
-                current.focusDidChange(false, skipResign: newFocusAcquired)
+                current.focusDidChange(
+                    false, skipResign: newFocusAcquired || pane?.awaitsWindowForFocus == true)
             }
             current.isLogicallyFocused = false
         }

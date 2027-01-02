@@ -1560,7 +1560,7 @@ final class TmuxController {
 
         if let previous, previous !== view {
             if previous.surface != nil {
-                previous.focusDidChange(false, skipResign: acquired)
+                previous.focusDidChange(false, skipResign: acquired || view.awaitsWindowForFocus)
             } else if previous.isFirstResponder {
                 previous.resignFirstResponder()
             }
