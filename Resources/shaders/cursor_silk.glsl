@@ -1,4 +1,5 @@
 // rootshell: cursor-trail
+// rootshell: cursor-local ribbon
 // Silk: a fine, theme-colored ribbon with a soft pearlescent edge.
 // Keep this literal declaration: Ghostty reads it to schedule a finite animation.
 const float DURATION = 0.24;
@@ -10,7 +11,11 @@ const float PEARL_OPACITY = 0.32;
 const float GLOW_OPACITY = 0.08;
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #else
     fragColor = texture(iChannel0, fragCoord / iResolution.xy);
+    #endif
 
     float age = iTime - iTimeCursorChange;
     if (age < 0.0 || age >= DURATION ||
@@ -34,8 +39,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     vec2 p = fragCoord - center;
     vec2 cursorDistance = abs(p) - halfSize;
-    // Preserve the entire cursor rectangle, including text and hollow interiors.
-    if (max(cursorDistance.x, cursorDistance.y) <= 0.0) return;
 
     float unit = max(iCurrentCursor.z, iCurrentCursor.w);
     vec2 along = delta / distanceMoved;
@@ -64,6 +67,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float bend = min(unit * CURVATURE, ribbonLength * 0.20) * strength;
     float margin = halfWidth + bend + glowRadius + aa;
     if (x < -margin || x > ribbonLength + margin || abs(y) > margin) return;
+
+    // Preserve the entire cursor rectangle, including text and hollow interiors.
+    if (max(cursorDistance.x, cursorDistance.y) <= 0.0) return;
 
     float t = clamp(x / ribbonLength, 0.0, 1.0);
     // A single arch, tangent-controlled at the head and tapering to a fine tip.

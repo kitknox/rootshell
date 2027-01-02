@@ -1,11 +1,16 @@
 // rootshell: cursor-trail
+// rootshell: cursor-local strip
 // Adapted from KroneCorylus/ghostty-shader-playground @ 7295ebf, public/shaders/cursor_smear_gradient.glsl
 // MIT, see GhosttyShaderPlayground-LICENSE.txt
 // Original gradient contribution by PremModhaOfficial (https://github.com/PremModhaOfficial).
 const float DURATION = 0.25;
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #else
     fragColor = texture(iChannel0, fragCoord / iResolution.xy);
+    #endif
     float age = iTime - iTimeCursorChange;
     if (age < 0.0 || age >= DURATION ||
         min(iCurrentCursor.z, iCurrentCursor.w) <= 0.0 ||
@@ -18,7 +23,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 halfSize = 0.5 * iCurrentCursor.zw;
     vec2 p = fragCoord - iCurrentCursor.xy - vec2(halfSize.x, -halfSize.y);
     vec2 outside = abs(p) - halfSize;
-    if (max(outside.x, outside.y) <= 0.0) return; // Keep the glyph and cursor intact.
 
     float unit = max(iCurrentCursor.z, iCurrentCursor.w);
     float remaining = 1.0 - age / DURATION;
@@ -31,6 +35,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 bounds = abs(p - extent) - abs(extent) - halfSize;
 
     if (max(bounds.x, bounds.y) >= 1.0) return;
+    if (max(outside.x, outside.y) <= 0.0) return; // Keep the glyph and cursor intact.
     // A swept rectangle is the intersection of its bounds and a diagonal strip.
     // This also handles axial moves without any zero-length polygon edges.
     vec2 normal = vec2(-axis.y, axis.x);

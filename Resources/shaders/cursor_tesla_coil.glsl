@@ -1,4 +1,5 @@
 // rootshell: cursor-overlay
+// rootshell: cursor-local arc
 // https://gist.githubusercontent.com/krank56/212c1d1ffbfd1c0b1d878a59da2177a5/raw/60be8720d3b3fefd1cfff63fb23d61709115b959/tesla_coil.glsl
 
 // ============================================================================
@@ -48,33 +49,6 @@ float getSdfCursor(in vec2 p, in vec2 xy, in vec2 b) {
     return getSdfRectangle(p, xy, b - r) - r;
 }
 
-// Based on Inigo Quilez's 2D distance functions article: https://iquilezles.org/articles/distfunctions2d/
-float seg(in vec2 p, in vec2 a, in vec2 b, inout float s, float d) {
-    vec2 e = b - a;
-    vec2 w = p - a;
-    vec2 proj = a + e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
-    float segd = dot(p - proj, p - proj);
-    d = min(d, segd);
-    float c0 = step(0.0, p.y - a.y);
-    float c1 = 1.0 - step(0.0, p.y - b.y);
-    float c2 = 1.0 - step(0.0, e.x * w.y - e.y * w.x);
-    float allCond = c0 * c1 * c2;
-    float noneCond = (1.0 - c0) * (1.0 - c1) * (1.0 - c2);
-    float flip = mix(1.0, -1.0, step(0.5, allCond + noneCond));
-    s *= flip;
-    return d;
-}
-
-float getSdfParallelogram(in vec2 p, in vec2 v0, in vec2 v1, in vec2 v2, in vec2 v3) {
-    float s = 1.0;
-    float d = dot(p - v0, p - v0);
-    d = seg(p, v0, v3, s, d);
-    d = seg(p, v1, v0, s, d);
-    d = seg(p, v2, v1, s, d);
-    d = seg(p, v3, v2, s, d);
-    return s * sqrt(d);
-}
-
 vec2 normalize(vec2 value, float isPosition) {
     return (value * 2.0 - (iResolution.xy * isPosition)) / iResolution.y;
 }
@@ -82,16 +56,6 @@ vec2 normalize(vec2 value, float isPosition) {
 float blend(float t) {
     float sqr = t * t;
     return sqr / (2.0 * (sqr - t) + 1.0);
-}
-
-float antialising(float distance) {
-    return 1. - smoothstep(0., normalize(vec2(2., 2.), 0.).x, distance);
-}
-
-float determineStartVertexFactor(vec2 a, vec2 b) {
-    float condition1 = step(b.x, a.x) * step(a.y, b.y);
-    float condition2 = step(a.x, b.x) * step(b.y, a.y);
-    return 1.0 - max(condition1, condition2);
 }
 
 vec2 getRectangleCenter(vec4 rectangle) {
@@ -126,10 +90,8 @@ float fbm(vec2 p) {
 }
 
 // Function to create electric arc effect
-float electricArc(vec2 p, vec2 a, vec2 b, float time, float progress) {
-     vec2 dir = normalize(b - a);
+float electricArc(vec2 p, vec2 a, vec2 dir, float dist, float time, float progress) {
      vec2 perp = vec2(-dir.y, dir.x);
-     float dist = distance(a, b);
      
      // Base arc with noise for tesla coil effect
      float t = clamp(dot(p - a, dir) / dist, 0.0, 1.0);
@@ -157,8 +119,10 @@ const float OPACITY = .001;
 const float TAIL_EXTENSION = 1.5;
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    #if !defined(WEB)
-    fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #elif !defined(WEB)
+    fragColor = texture(iChannel0, fragCoord / iResolution.xy);
     #endif
     // No cursor to charge.
     if (min(iCurrentCursor.z, iCurrentCursor.w) <= 0.0) return;
@@ -188,14 +152,24 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
 
     float distanceToEnd = distance(vu.xy, centerCC);
-    float alphaModifier = min(distanceToEnd / (lineLength * easedProgress), 1.0);
+    // Four octaves of noise stay in [0, 1]. The branch has a smaller
+    // excursion. Outside this strip only the stationary cursor tint remains.
+    vec2 dir = normalize(centerCP_new - centerCC);
+    float lateral = abs(dot(vu - centerCC, vec2(-dir.y, dir.x)));
+    float margin = max(0.5 * ARC_OFFSET_AMPLITUDE, BRANCH_OFFSET_AMPLITUDE) * easedProgress
+                 + ARC_THICKNESS_BASE + ARC_THICKNESS_PULSE;
+    if (distanceToEnd >= lineLength * easedProgress || lateral > margin) {
+        fragColor = mix(fragColor, CURRENT_CURSOR_COLOR, cursorAlpha * CURSOR_OPACITY);
+        return;
+    }
+    float alphaModifier = distanceToEnd / (lineLength * easedProgress);
 
     // Enhanced tapering with smoothstep for smoother opacity falloff towards tail end
     float trailOpacity = 1.0 - smoothstep(0.0, 1.0, alphaModifier);
     
      // Create electric arc effect
      float arcThickness = ARC_THICKNESS_BASE + ARC_THICKNESS_PULSE * sin(iTime * ARC_PULSE_SPEED);
-     float arc = electricArc(vu, centerCC, centerCP_new, iTime, easedProgress);
+     float arc = electricArc(vu, centerCC, dir, lineLength, iTime, easedProgress);
      float arcAlpha = 1.0 - smoothstep(arcThickness * 0.5, arcThickness, arc);
      
      // Add glow effect

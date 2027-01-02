@@ -11,8 +11,15 @@ import UIKit
 
 // MARK: - Options
 
+private func benchError(_ message: String) -> Never {
+    print("BENCH-ERROR \(message)")
+    fflush(stdout)
+    exit(1)
+}
+
 struct Options {
-    var scenarios: [String] = []
+    var scenarios = Scenario.all
+    var cursorEffect: String?
     var seconds: Double = 8
     var panes: Int = 1
     var flags: UInt32 = 0
@@ -28,7 +35,11 @@ struct Options {
         var it = arguments.dropFirst().makeIterator()
         while let arg = it.next() {
             switch arg {
-            case "--scenarios": scenarios = (it.next() ?? "").split(separator: ",").map(String.init)
+            case "--scenarios":
+                scenarios = (it.next() ?? "").split(separator: ",", omittingEmptySubsequences: false).map { name in
+                    guard let scenario = Scenario.named(String(name)) else { benchError("unknown scenario '\(name)'") }
+                    return scenario
+                }
             case "--seconds": seconds = Double(it.next() ?? "") ?? seconds
             case "--panes": panes = max(1, Int(it.next() ?? "") ?? 1)
             case "--flags": flags = UInt32(it.next() ?? "") ?? 0
@@ -36,16 +47,28 @@ struct Options {
             case "--contrast": improveTextContrast = true
             case "--blending":
                 guard let mode = it.next(), ["native", "linear", "linear-corrected"].contains(mode) else {
-                    fatalError("Expected native, linear or linear-corrected for --blending")
+                    benchError("Expected native, linear or linear-corrected for --blending")
                 }
                 blending = mode
             case "--font-size": fontSize = Double(it.next() ?? "") ?? fontSize
             case "--label": label = it.next() ?? ""
+            case "--cursor-effect":
+                #if HAS_CURSOR_PASS_COUNTERS
+                guard cursorEffect == nil else { benchError("Specify only one --cursor-effect") }
+                guard let name = it.next(),
+                      name != "aurora_template",
+                      let path = Bundle.main.path(forResource: "cursor_\(name)", ofType: "glsl") else {
+                    benchError("Expected a bundled cursor effect such as tesla_coil or aurora")
+                }
+                cursorEffect = name
+                config.append("custom-shader = \(path)")
+                #else
+                benchError("--cursor-effect requires a GhosttyKit build with cursor pass counters")
+                #endif
             case "--config": if let line = it.next() { config.append(line) }
             default: break
             }
         }
-        if scenarios.isEmpty { scenarios = Scenario.all.map(\.name) }
     }
 }
 
@@ -74,6 +97,8 @@ struct Scenario: Sendable {
     var flickSeconds = 0.0
     /// Wait this long after setup, for the terminal to compress its history.
     var restSeconds = 0.0
+    /// Terminal output that must be presented before setup replaces it.
+    var prelude: String? = nil
 
     static let esc = "\u{1b}"
     static let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -310,6 +335,36 @@ struct Scenario: Sendable {
                      }
                      return [out]
                  }),
+        // Short typing steps, axial jumps, diagonals and a pause to let
+        // even Tesla's 800 ms animation finish. No cell contents change.
+        Scenario(name: "cursor-moves", interval: 0.15,
+                 setup: { agentScreen(rows: $0, cols: $1, cursorVisible: true) },
+                 tick: { n, rows, cols in
+                     let x = max(1, cols / 4), y = max(1, rows / 4)
+                     switch n % 16 {
+                     case 0: return [at(y, x)]
+                     case 1: return [at(y, x + 1)]
+                     case 2: return [at(y, 3 * x)]
+                     case 3: return [at(3 * y, 3 * x)]
+                     case 4: return [at(1, 1)]
+                     case 5: return [at(rows, cols)]
+                     case 6: return [at(2 * y, 2 * x)]
+                     case 7: return [at(2 * y, x)]
+                     case 8: return [at(3 * y, 2 * x)]
+                     default: return []
+                     }
+                 }),
+        // Helix paints its own cursor with reverse video and leaves the
+        // terminal cursor hidden, even after positioning it on each update.
+        Scenario(name: "cursor-hidden", interval: 0.05,
+                 setup: { _, _ in "\(esc)[?1049h\(esc)[2J\(esc)[?25l" },
+                 tick: { n, rows, _ in
+                     let lines = max(1, rows - 2)
+                     let line = 1 + n % lines
+                     let clear = at(1 + (n + lines - 1) % lines) + " "
+                     return [clear + at(line) + "\(esc)[7mx\(esc)[0m" + at(rows) + "NOR \(n)" + at(line) + "\(esc)[?25l"]
+                 },
+                 prelude: at(3, 20) + "\(esc)[2 q\(esc)[?25h"),
         // A cursor resting on letters, for looking at cursor settings.
         Scenario(name: "cursor", interval: 0,
                  setup: { rows, cols in
@@ -655,12 +710,11 @@ final class BenchViewController: UIViewController {
         ghostty_app_set_focus(app, true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [self] in
             Task { @MainActor in
-                for name in options.scenarios {
-                    guard let scenario = Scenario.named(name) else {
-                        print("BENCH-ERROR unknown scenario \(name)")
-                        continue
-                    }
+                for scenario in options.scenarios {
                     await run(scenario)
+                }
+                if let effect = options.cursorEffect, options.flags & 16 != 0, !verifiedCursor {
+                    benchError("No verified framebuffer-fetch draws for \(effect). Use --catalyst and --scenarios cursor-moves")
                 }
                 print("BENCH-DONE")
                 fflush(stdout)
@@ -668,6 +722,8 @@ final class BenchViewController: UIViewController {
             }
         }
     }
+
+    private var verifiedCursor = false
 
     private func sumStats() -> [String: UInt64] {
         var total: [String: UInt64] = [:]
@@ -682,6 +738,14 @@ final class BenchViewController: UIViewController {
                 ("verify_frames", s.verify_frames), ("verify_mismatches", s.verify_mismatches),
             ]
             for (key, value) in fields { total[key, default: 0] += value }
+            #if HAS_CURSOR_PASS_COUNTERS
+            if let surface = pane.surface {
+                var fetch: UInt64 = 0, texture: UInt64 = 0
+                ghostty_surface_cursor_passes(surface, &fetch, &texture)
+                total["cursor_fetch_passes", default: 0] += fetch
+                total["cursor_texture_passes", default: 0] += texture
+            }
+            #endif
             if s.verify_mismatches > 0 {
                 total["verify_bad_x"] = s.verify_bad_x
                 total["verify_bad_y"] = s.verify_bad_y
@@ -696,11 +760,17 @@ final class BenchViewController: UIViewController {
     }
 
     private func run(_ scenario: Scenario) async {
+        // A full reset first, so a scenario never inherits modes, an
+        // alternate screen or images from the one before it.
+        var reset = "\u{1b}c"
+        if let prelude = scenario.prelude {
+            for pane in panes { pane.write(reset + prelude) }
+            await sleep(0.3)
+            reset = ""
+        }
         for pane in panes {
             let (rows, cols) = pane.grid
-            // A full reset first, so a scenario never inherits modes, an
-            // alternate screen or images from the one before it.
-            pane.write("\u{1b}c" + scenario.setup(rows, cols))
+            pane.write(reset + scenario.setup(rows, cols))
         }
         await sleep(1.2 + scenario.restSeconds)
         let scroller = scenario.scrolls ? ScrollDriver(panes: panes, scenario: scenario) : nil
@@ -776,7 +846,24 @@ final class BenchViewController: UIViewController {
         result["task_gpu_ms_per_s"] = ((processAfter.gpuSeconds - processBefore.gpuSeconds) / elapsed * 1000 * 100).rounded() / 100
         result["energy_mw"] = ((processAfter.energyJoules - processBefore.energyJoules) / elapsed * 1000 * 10).rounded() / 10
         result["wakeups_per_s"] = (Double(processAfter.wakeups &- processBefore.wakeups) / elapsed).rounded()
-        result["verify_frames"] = statsSettled["verify_frames", default: 0] &- statsBefore["verify_frames", default: 0]
+        let verified = statsSettled["verify_frames", default: 0] &- statsBefore["verify_frames", default: 0]
+        result["verify_frames"] = verified
+        #if HAS_CURSOR_PASS_COUNTERS
+        let fetch = statsAfter["cursor_fetch_passes", default: 0] &- statsBefore["cursor_fetch_passes", default: 0]
+        let texture = statsAfter["cursor_texture_passes", default: 0] &- statsBefore["cursor_texture_passes", default: 0]
+        result["cursor_fetch_passes"] = fetch
+        result["cursor_texture_passes"] = texture
+        if let effect = options.cursorEffect {
+            result["cursor_effect"] = effect
+            if scenario.name == "cursor-moves", fetch == 0 && texture == 0 {
+                benchError("\(effect) produced no cursor draws in cursor-moves")
+            }
+            if scenario.name == "cursor-hidden", fetch != 0 || texture != 0 {
+                benchError("\(effect) drew a hidden cursor (\(fetch) fetch, \(texture) texture)")
+            }
+            if fetch > 0 && verified > 0 { verifiedCursor = true }
+        }
+        #endif
         result["verify_mismatches"] = statsSettled["verify_mismatches", default: 0] &- statsBefore["verify_mismatches", default: 0]
         result["tail_link_ticks"] = statsSettled["link_ticks", default: 0] &- statsAfter["link_ticks", default: 0]
         result["tail_frames"] = statsSettled["frames", default: 0] &- statsAfter["frames", default: 0]
@@ -795,11 +882,12 @@ final class BenchViewController: UIViewController {
             result["verify_bad"] = "x=\(x) y=\(y) rows=\(rows)"
         }
 
-        if let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]),
-           let line = String(data: data, encoding: .utf8) {
-            print("BENCH \(line)")
-            fflush(stdout)
+        guard let data = try? JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]),
+              let line = String(data: data, encoding: .utf8) else {
+            benchError("Could not encode results for \(scenario.name)")
         }
+        print("BENCH \(line)")
+        fflush(stdout)
     }
 }
 

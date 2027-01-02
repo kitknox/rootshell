@@ -1,4 +1,5 @@
 // rootshell: cursor-trail
+// rootshell: cursor-local bloom
 // Aurora: Theme-aware glow with color-shifting trail
 // Colors are injected from the active theme palette at generation time.
 // -- CONFIGURATION --
@@ -95,8 +96,10 @@ float noise(vec2 p) {
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    #if !defined(WEB)
-    fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #elif !defined(WEB)
+    fragColor = texture(iChannel0, fragCoord / iResolution.xy);
     #endif
     if (iTime - iTimeCursorChange >= DURATION) return;
 
@@ -127,39 +130,45 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float isVertical = step(delta.x, threshold);
         float isStraightMove = max(isHorizontal, isVertical);
 
-        // Parallelogram SDF (diagonal moves)
-        float topVertexFlag = getTopVertexFlag(currentCursor.xy, previousCursor.xy);
-        float bottomVertexFlag = 1.0 - topVertexFlag;
-        vec2 v0 = vec2(currentCursor.x + currentCursor.z * topVertexFlag, currentCursor.y - currentCursor.w);
-        vec2 v1 = vec2(currentCursor.x + currentCursor.z * bottomVertexFlag, currentCursor.y);
-        vec2 v2_full = vec2(previousCursor.x + currentCursor.z * bottomVertexFlag, previousCursor.y);
-        vec2 v3_full = vec2(previousCursor.x + currentCursor.z * topVertexFlag, previousCursor.y - previousCursor.w);
+        float margin = BLUR * 2.0 / iResolution.y;
+        float glowScale = 1.0 - shrinkFactor * 0.7;
+        margin = max(margin, GLOW_RADIUS_3 * glowScale);
+        float sdfTrail;
+        if (isStraightMove > 0.5) {
+            vec2 min_center = min(centerCP, centerCC);
+            vec2 max_center = max(centerCP, centerCC);
 
-        vec2 v2_start = mix(v1, v2_full, TRAIL_LENGTH);
-        vec2 v3_start = mix(v0, v3_full, TRAIL_LENGTH);
-        vec2 v2_anim = mix(v2_start, v1, shrinkFactor);
-        vec2 v3_anim = mix(v3_start, v0, shrinkFactor);
+            vec2 bBoxSize_full = (max_center - min_center) + currentCursor.zw;
+            vec2 bBoxCenter_full = (min_center + max_center) * 0.5;
 
-        float sdfTrail_diag = getSdfParallelogram(vu, v0, v1, v2_anim, v3_anim);
+            vec2 bBoxSize_start = mix(currentCursor.zw, bBoxSize_full, TRAIL_LENGTH);
+            vec2 bBoxCenter_start = mix(centerCC, bBoxCenter_full, TRAIL_LENGTH);
 
-        // Rectangle SDF (straight moves)
-        vec2 min_center = min(centerCP, centerCC);
-        vec2 max_center = max(centerCP, centerCC);
+            vec2 animSize = mix(bBoxSize_start, currentCursor.zw, shrinkFactor);
+            vec2 animCenter = mix(bBoxCenter_start, centerCC, shrinkFactor);
+            sdfTrail = getSdfRectangle(vu, animCenter, animSize * 0.5);
+        } else {
+            float topVertexFlag = getTopVertexFlag(currentCursor.xy, previousCursor.xy);
+            float bottomVertexFlag = 1.0 - topVertexFlag;
+            vec2 v0 = vec2(currentCursor.x + currentCursor.z * topVertexFlag, currentCursor.y - currentCursor.w);
+            vec2 v1 = vec2(currentCursor.x + currentCursor.z * bottomVertexFlag, currentCursor.y);
+            vec2 v2_full = vec2(previousCursor.x + currentCursor.z * bottomVertexFlag, previousCursor.y);
+            vec2 v3_full = vec2(previousCursor.x + currentCursor.z * topVertexFlag, previousCursor.y - previousCursor.w);
 
-        vec2 bBoxSize_full = (max_center - min_center) + currentCursor.zw;
-        vec2 bBoxCenter_full = (min_center + max_center) * 0.5;
+            vec2 v2_start = mix(v1, v2_full, TRAIL_LENGTH);
+            vec2 v3_start = mix(v0, v3_full, TRAIL_LENGTH);
+            vec2 v2_anim = mix(v2_start, v1, shrinkFactor);
+            vec2 v3_anim = mix(v3_start, v0, shrinkFactor);
 
-        vec2 bBoxSize_start = mix(currentCursor.zw, bBoxSize_full, TRAIL_LENGTH);
-        vec2 bBoxCenter_start = mix(centerCC, bBoxCenter_full, TRAIL_LENGTH);
-
-        vec2 animSize = mix(bBoxSize_start, currentCursor.zw, shrinkFactor);
-        vec2 animCenter = mix(bBoxCenter_start, centerCC, shrinkFactor);
-
-        float sdfTrail_rect = getSdfRectangle(vu, animCenter, animSize * 0.5);
-
-        // Select trail SDF
-        float sdfTrail = mix(sdfTrail_diag, sdfTrail_rect, isStraightMove);
-
+            // Cull before evaluating the four segment distances.
+            vec2 lo = min(min(v0, v1), min(v2_anim, v3_anim));
+            vec2 hi = max(max(v0, v1), max(v2_anim, v3_anim));
+            vec2 pixel = fragCoord * 2.0 - iResolution.xy;
+            if (any(lessThan(pixel, (lo - margin) * iResolution.y)) ||
+                any(greaterThan(pixel, (hi + margin) * iResolution.y))) return;
+            sdfTrail = getSdfParallelogram(vu, v0, v1, v2_anim, v3_anim);
+        }
+        if (sdfTrail >= margin) return;
         float d = max(sdfTrail, 0.0);
 
         // Spatial color gradient: primary near cursor, secondary toward tail
@@ -174,7 +183,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         vec4 trailColor = mix(COLOR_A, COLOR_B, colorMix);
 
         // Glow parameters
-        float glowScale = 1.0 - ease(progress) * 0.7;
         float fadeOut = 1.0 - progress;
 
         // Core trail fill
@@ -187,7 +195,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
         // Layer 2: medium bloom with shimmer
         float glow2 = smoothstep(GLOW_RADIUS_2 * glowScale, 0.0, d) * GLOW_INTENSITY_2 * fadeOut;
-        float shimmerNoise = noise(vu * SHIMMER_SCALE + vec2(iTime * SHIMMER_SPEED, iTime * SHIMMER_SPEED * 0.7));
+        float shimmerNoise = 0.0;
+        if (d > GLOW_RADIUS_1 * glowScale && d < GLOW_RADIUS_3 * glowScale) {
+            vec2 shimmerCoord = (fragCoord * 2.0 - iResolution.xy) * (SHIMMER_SCALE / iResolution.y);
+            shimmerNoise = noise(shimmerCoord + vec2(iTime * SHIMMER_SPEED, iTime * SHIMMER_SPEED * 0.7));
+        }
         float edgeMask = smoothstep(GLOW_RADIUS_1 * glowScale, GLOW_RADIUS_2 * glowScale, d)
                        * (1.0 - smoothstep(GLOW_RADIUS_2 * glowScale, GLOW_RADIUS_3 * glowScale, d));
         float shimmer = shimmerNoise * edgeMask * SHIMMER_INTENSITY * fadeOut;

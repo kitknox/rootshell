@@ -1,10 +1,15 @@
 // rootshell: cursor-trail
+// rootshell: cursor-local strip
 // Adapted from KroneCorylus/ghostty-shader-playground @ 7295ebf, public/shaders/cursor_blaze_tapered.glsl
 // MIT, see GhosttyShaderPlayground-LICENSE.txt
 const float DURATION = 0.30;
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #else
     fragColor = texture(iChannel0, fragCoord / iResolution.xy);
+    #endif
     float age = iTime - iTimeCursorChange;
     if (age < 0.0 || age >= DURATION ||
         min(iCurrentCursor.z, iCurrentCursor.w) <= 0.0 ||
@@ -17,7 +22,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 halfSize = 0.5 * iCurrentCursor.zw;
     vec2 p = fragCoord - iCurrentCursor.xy - vec2(halfSize.x, -halfSize.y);
     vec2 outside = abs(p) - halfSize;
-    if (max(outside.x, outside.y) <= 0.0) return; // Keep the glyph and cursor intact.
 
     float unit = max(iCurrentCursor.z, iCurrentCursor.w);
     float remaining = 1.0 - age / DURATION;
@@ -31,6 +35,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     float radius = max(2.0, 0.24 * unit);
     if (max(bounds.x, bounds.y) >= radius) return;
+    if (max(outside.x, outside.y) <= 0.0) return; // Keep the glyph and cursor intact.
     vec2 normal = vec2(-axis.y, axis.x);
     float width = dot(halfSize, abs(normal));
 

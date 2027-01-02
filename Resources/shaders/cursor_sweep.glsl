@@ -1,4 +1,5 @@
 // rootshell: cursor-trail
+// rootshell: cursor-local quad
 // -- CONFIGURATION ---
 vec4 TRAIL_COLOR = iCurrentCursorColor; // can change to eg: vec4(0.2, 0.6, 1.0, 0.5);
 const float DURATION = 0.2; // in seconds
@@ -142,17 +143,18 @@ vec2 getRectangleCenter(vec4 rectangle) {
     return vec2(rectangle.x + (rectangle.z / 2.), rectangle.y - (rectangle.w / 2.));
 }
 
-
 void mainImage(out vec4 fragColor, in vec2 fragCoord){
-    #if !defined(WEB)
-    fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #elif !defined(WEB)
+    fragColor = texture(iChannel0, fragCoord / iResolution.xy);
     #endif
     if (iTime - iTimeCursorChange >= DURATION) return;
 
     // normalization & setup(-1, 1 coords)
     vec2 vu = normalize(fragCoord, 1.);
     vec2 offsetFactor = vec2(-.5, 0.5);
-    
+
     vec4 currentCursor = vec4(normalize(iCurrentCursor.xy, 1.), normalize(iCurrentCursor.zw, 0.));
     vec4 previousCursor = vec4(normalize(iPreviousCursor.xy, 1.), normalize(iPreviousCursor.zw, 0.));
 
@@ -160,16 +162,16 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
     vec2 centerCP = previousCursor.xy - (previousCursor.zw * offsetFactor);
 
     float sdfCurrentCursor = getSdfCursor(vu, centerCC, currentCursor.zw * 0.5);
-    
-     float lineLength = distance(centerCC, centerCP);
-	
-     vec4 newColor = vec4(fragColor);
-	
-     float minDist = currentCursor.w * 1.5;
-     float progress = clamp((iTime - iTimeCursorChange) / DURATION, 0.0, 1.0);
-     if (lineLength > minDist) {
-         // --- Animation Logic ---
-         float shrinkFactor = ease(progress);
+
+    float lineLength = distance(centerCC, centerCP);
+
+    vec4 newColor = vec4(fragColor);
+
+    float minDist = currentCursor.w * 1.5;
+    float progress = clamp((iTime - iTimeCursorChange) / DURATION, 0.0, 1.0);
+    if (lineLength > minDist) {
+        // --- Animation Logic ---
+        float shrinkFactor = ease(progress);
 
         // detect straight moves
         vec2 delta = abs(centerCC - centerCP);
@@ -178,38 +180,43 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
         float isVertical = step(delta.x, threshold);
         float isStraightMove = max(isHorizontal, isVertical);
 
-        // -- Making parallelogram sdf (diagonal moves) ---
-        float topVertexFlag = getTopVertexFlag(currentCursor.xy, previousCursor.xy);
-        float bottomVertexFlag = 1.0 - topVertexFlag;
-        vec2 v0 = vec2(currentCursor.x + currentCursor.z * topVertexFlag, currentCursor.y - currentCursor.w);
-        vec2 v1 = vec2(currentCursor.x + currentCursor.z * bottomVertexFlag, currentCursor.y);
-        vec2 v2_full = vec2(previousCursor.x + currentCursor.z * bottomVertexFlag, previousCursor.y);
-        vec2 v3_full = vec2(previousCursor.x + currentCursor.z * topVertexFlag, previousCursor.y - previousCursor.w);
+        float margin = BLUR * 2.0 / iResolution.y;
+        float sdfTrail;
+        if (isStraightMove > 0.5) {
+            vec2 min_center = min(centerCP, centerCC);
+            vec2 max_center = max(centerCP, centerCC);
 
-        vec2 v2_start = mix(v1, v2_full, TRAIL_LENGTH);
-        vec2 v3_start = mix(v0, v3_full, TRAIL_LENGTH);
-        vec2 v2_anim = mix(v2_start, v1, shrinkFactor);
-        vec2 v3_anim = mix(v3_start, v0, shrinkFactor);
-        
-        float sdfTrail_diag = getSdfParallelogram(vu, v0, v1, v2_anim, v3_anim);
+            vec2 bBoxSize_full = (max_center - min_center) + currentCursor.zw;
+            vec2 bBoxCenter_full = (min_center + max_center) * 0.5;
 
-        // --- Making rectangle sdf (straight moves) ---
-        vec2 min_center = min(centerCP, centerCC);
-        vec2 max_center = max(centerCP, centerCC);
+            vec2 bBoxSize_start = mix(currentCursor.zw, bBoxSize_full, TRAIL_LENGTH);
+            vec2 bBoxCenter_start = mix(centerCC, bBoxCenter_full, TRAIL_LENGTH);
 
-        vec2 bBoxSize_full = (max_center - min_center) + currentCursor.zw;
-        vec2 bBoxCenter_full = (min_center + max_center) * 0.5;
+            vec2 animSize = mix(bBoxSize_start, currentCursor.zw, shrinkFactor);
+            vec2 animCenter = mix(bBoxCenter_start, centerCC, shrinkFactor);
+            sdfTrail = getSdfRectangle(vu, animCenter, animSize * 0.5);
+        } else {
+            float topVertexFlag = getTopVertexFlag(currentCursor.xy, previousCursor.xy);
+            float bottomVertexFlag = 1.0 - topVertexFlag;
+            vec2 v0 = vec2(currentCursor.x + currentCursor.z * topVertexFlag, currentCursor.y - currentCursor.w);
+            vec2 v1 = vec2(currentCursor.x + currentCursor.z * bottomVertexFlag, currentCursor.y);
+            vec2 v2_full = vec2(previousCursor.x + currentCursor.z * bottomVertexFlag, previousCursor.y);
+            vec2 v3_full = vec2(previousCursor.x + currentCursor.z * topVertexFlag, previousCursor.y - previousCursor.w);
 
-        vec2 bBoxSize_start = mix(currentCursor.zw, bBoxSize_full, TRAIL_LENGTH);
-        vec2 bBoxCenter_start = mix(centerCC, bBoxCenter_full, TRAIL_LENGTH);
+            vec2 v2_start = mix(v1, v2_full, TRAIL_LENGTH);
+            vec2 v3_start = mix(v0, v3_full, TRAIL_LENGTH);
+            vec2 v2_anim = mix(v2_start, v1, shrinkFactor);
+            vec2 v3_anim = mix(v3_start, v0, shrinkFactor);
 
-        vec2 animSize = mix(bBoxSize_start, currentCursor.zw, shrinkFactor);
-        vec2 animCenter = mix(bBoxCenter_start, centerCC, shrinkFactor);
-
-        float sdfTrail_rect = getSdfRectangle(vu, animCenter, animSize * 0.5);
-
-        // -- Selecting and drawing the trail sdf --
-        float sdfTrail = mix(sdfTrail_diag, sdfTrail_rect, isStraightMove);
+            // Cull before evaluating the four segment distances.
+            vec2 lo = min(min(v0, v1), min(v2_anim, v3_anim));
+            vec2 hi = max(max(v0, v1), max(v2_anim, v3_anim));
+            vec2 pixel = fragCoord * 2.0 - iResolution.xy;
+            if (any(lessThan(pixel, (lo - margin) * iResolution.y)) ||
+                any(greaterThan(pixel, (hi + margin) * iResolution.y))) return;
+            sdfTrail = getSdfParallelogram(vu, v0, v1, v2_anim, v3_anim);
+        }
+        if (sdfTrail >= margin) return;
 
         vec4 trail = TRAIL_COLOR;
         float trailAlpha = antialising(sdfTrail);
@@ -218,7 +225,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord){
         // Punch hole
         newColor = mix(newColor, fragColor, step(sdfCurrentCursor, 0.));
     }
-
 
     fragColor = newColor;
 }

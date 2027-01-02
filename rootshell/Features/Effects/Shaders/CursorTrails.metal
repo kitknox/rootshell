@@ -24,6 +24,8 @@ struct CursorTrailContext {
     float4 colorB;
     // iCursorRadius: the current cursor's corner radius, in pixels.
     float radius;
+    // The pane overlay accumulates RGB coverage in alpha, starting at zero.
+    bool overlay;
 };
 
 typedef thread const CursorTrailContext &Ctx;
@@ -53,6 +55,14 @@ static float sdRect(float2 p, float2 center, float2 halfSize) {
 static float sdCursor(float2 p, float2 center, float2 halfSize, Ctx c) {
     float r = min(c.radius * 2.0 / c.res.y, min(halfSize.x, halfSize.y));
     return sdRect(p, center, halfSize - r) - r;
+}
+
+static bool outsideQuad(float2 pixel, float2 res, float2 a, float2 b, float2 c, float2 d, float margin) {
+    float2 lo = min(min(a, b), min(c, d));
+    float2 hi = max(max(a, b), max(c, d));
+    // Test in pixel space to avoid changing rounding at the cursor edge.
+    float2 p = pixel * 2.0 - res;
+    return any(p < (lo - margin) * res.y) || any(p > (hi + margin) * res.y);
 }
 
 static float seg(float2 p, float2 a, float2 b, thread float &s, float d) {
@@ -224,12 +234,13 @@ static float4 warp(float2 fragCoord, float4 fragColor, Ctx c) {
         float2 vBR = mix(cpBR, ccBR, progBR);
         float2 vBL = mix(cpBL, ccBL, progBL);
 
+        if (outsideQuad(fragCoord, c.res, vTL, vTR, vBR, vBL, BLUR * 2.0 / c.res.y)) return fragColor;
         float sdfTrail = sdConvexQuad(vu, vTL, vTR, vBR, vBL);
         // The source's diagonal-only blur shadows itself, so BLUR always applies.
         float shapeAlpha = 1.0 - sstep(0.0, ndc(float2(BLUR), 0.0, c.res).x, sdfTrail);
         float finalAlpha = c.cursorColor.a * shapeAlpha;
 
-        newColor = mix(newColor, float4(c.cursorColor.rgb, newColor.a), finalAlpha);
+        newColor = mix(newColor, float4(c.cursorColor.rgb, c.overlay ? 1.0 : newColor.a), finalAlpha);
         newColor = mix(newColor, fragColor, step(sdfCurrentCursor, 0.0));
     }
     return newColor;
@@ -239,11 +250,23 @@ static float4 warp(float2 fragCoord, float4 fragColor, Ctx c) {
 
 // The shrinking sweep these three share: parallelogram for diagonal moves,
 // box for straight ones.
-static float sweepTrail(float2 vu, float4 currentCursor, float4 previousCursor,
-                        float2 centerCC, float2 centerCP, float shrinkFactor, float trailLength) {
+static float sweepTrail(float2 fragCoord, Ctx c, float2 vu, float4 currentCursor, float4 previousCursor,
+                        float2 centerCC, float2 centerCP, float shrinkFactor, float trailLength, float margin) {
     float2 delta = abs(centerCC - centerCP);
     float threshold = 0.001;
     float isStraightMove = max(step(delta.y, threshold), step(delta.x, threshold));
+
+    if (isStraightMove > 0.5) {
+        float2 minCenter = min(centerCP, centerCC);
+        float2 maxCenter = max(centerCP, centerCC);
+        float2 boxSizeFull = (maxCenter - minCenter) + currentCursor.zw;
+        float2 boxCenterFull = (minCenter + maxCenter) * 0.5;
+        float2 boxSizeStart = mix(currentCursor.zw, boxSizeFull, trailLength);
+        float2 boxCenterStart = mix(centerCC, boxCenterFull, trailLength);
+        float2 animSize = mix(boxSizeStart, currentCursor.zw, shrinkFactor);
+        float2 animCenter = mix(boxCenterStart, centerCC, shrinkFactor);
+        return sdRect(vu, animCenter, animSize * 0.5);
+    }
 
     float topFlag = topVertexFlag(currentCursor.xy, previousCursor.xy);
     float bottomFlag = 1.0 - topFlag;
@@ -253,19 +276,8 @@ static float sweepTrail(float2 vu, float4 currentCursor, float4 previousCursor,
     float2 v3Full = float2(previousCursor.x + currentCursor.z * topFlag, previousCursor.y - previousCursor.w);
     float2 v2Anim = mix(mix(v1, v2Full, trailLength), v1, shrinkFactor);
     float2 v3Anim = mix(mix(v0, v3Full, trailLength), v0, shrinkFactor);
-    float sdfDiagonal = sdParallelogram(vu, v0, v1, v2Anim, v3Anim);
-
-    float2 minCenter = min(centerCP, centerCC);
-    float2 maxCenter = max(centerCP, centerCC);
-    float2 boxSizeFull = (maxCenter - minCenter) + currentCursor.zw;
-    float2 boxCenterFull = (minCenter + maxCenter) * 0.5;
-    float2 boxSizeStart = mix(currentCursor.zw, boxSizeFull, trailLength);
-    float2 boxCenterStart = mix(centerCC, boxCenterFull, trailLength);
-    float2 animSize = mix(boxSizeStart, currentCursor.zw, shrinkFactor);
-    float2 animCenter = mix(boxCenterStart, centerCC, shrinkFactor);
-    float sdfRect = sdRect(vu, animCenter, animSize * 0.5);
-
-    return mix(sdfDiagonal, sdfRect, isStraightMove);
+    if (outsideQuad(fragCoord, c.res, v0, v1, v2Anim, v3Anim, margin)) return margin;
+    return sdParallelogram(vu, v0, v1, v2Anim, v3Anim);
 }
 
 static float4 sweep(float2 fragCoord, float4 fragColor, Ctx c) {
@@ -287,10 +299,12 @@ static float4 sweep(float2 fragCoord, float4 fragColor, Ctx c) {
     float progress = clamp((c.time - c.change) / DURATION, 0.0, 1.0);
 
     if (lineLength > minDist) {
-        float sdfTrail = sweepTrail(vu, currentCursor, previousCursor, centerCC, centerCP,
-                                    easeOutCubic(progress), TRAIL_LENGTH);
+        float margin = BLUR * 2.0 / c.res.y;
+        float sdfTrail = sweepTrail(fragCoord, c, vu, currentCursor, previousCursor, centerCC, centerCP,
+                                    easeOutCubic(progress), TRAIL_LENGTH, margin);
+        if (sdfTrail >= margin) return fragColor;
         float trailAlpha = 1.0 - sstep(0.0, ndc(float2(BLUR), 0.0, c.res).x, sdfTrail);
-        newColor = mix(newColor, c.cursorColor, trailAlpha);
+        newColor = mix(newColor, c.overlay ? float4(c.cursorColor.rgb, 1.0) : c.cursorColor, trailAlpha);
         newColor = mix(newColor, fragColor, step(sdfCurrentCursor, 0.0));
     }
     return newColor;
@@ -323,8 +337,11 @@ static float4 neonGlow(float2 fragCoord, float4 fragColor, Ctx c, bool aurora) {
 
     if (lineLength > minDist) {
         float shrinkFactor = easeOutCirc(progress);
-        float sdfTrail = sweepTrail(vu, currentCursor, previousCursor, centerCC, centerCP,
-                                    shrinkFactor, TRAIL_LENGTH);
+        float glowScale = 1.0 - shrinkFactor * 0.7;
+        float margin = max(BLUR * 2.0 / c.res.y, glowRadius3 * glowScale);
+        float sdfTrail = sweepTrail(fragCoord, c, vu, currentCursor, previousCursor, centerCC, centerCP,
+                                    shrinkFactor, TRAIL_LENGTH, margin);
+        if (sdfTrail >= margin) return fragColor;
         float d = max(sdfTrail, 0.0);
 
         float4 trailColor;
@@ -338,7 +355,6 @@ static float4 neonGlow(float2 fragCoord, float4 fragColor, Ctx c, bool aurora) {
             trailColor = mix(float4(0.0, 1.0, 1.0, 1.0), float4(1.0, 0.0, 1.0, 1.0), 0.5 + 0.5 * sin(c.time * 6.0));
         }
 
-        float glowScale = 1.0 - easeOutCirc(progress) * 0.7;
         float fadeOut = 1.0 - progress;
 
         float coreAlpha = 1.0 - sstep(0.0, ndc(float2(BLUR), 0.0, c.res).x, sdfTrail);
@@ -348,8 +364,9 @@ static float4 neonGlow(float2 fragCoord, float4 fragColor, Ctx c, bool aurora) {
         newColor = mix(newColor, trailColor, glow1);
 
         float glow2 = sstep(glowRadius2 * glowScale, 0.0, d) * glowIntensity2 * fadeOut;
-        if (aurora) {
-            float shimmerNoise = valueNoise(vu * 40.0 + float2(c.time * 12.0, c.time * 12.0 * 0.7));
+        if (aurora && d > glowRadius1 * glowScale && d < glowRadius3 * glowScale) {
+            float2 shimmerCoord = (fragCoord * 2.0 - c.res) * (40.0 / c.res.y);
+            float shimmerNoise = valueNoise(shimmerCoord + float2(c.time * 12.0, c.time * 12.0 * 0.7));
             float edgeMask = sstep(glowRadius1 * glowScale, glowRadius2 * glowScale, d)
                            * (1.0 - sstep(glowRadius2 * glowScale, glowRadius3 * glowScale, d));
             glow2 += shimmerNoise * edgeMask * 0.15 * fadeOut;
@@ -397,27 +414,31 @@ static float4 tail(float2 fragCoord, float4 fragColor, Ctx c) {
         float threshold = 0.001;
         float isStraightMove = max(step(deltaAbs.y, threshold), step(deltaAbs.x, threshold));
 
-        float2 headTL = mix(previousCursor.xy, currentCursor.xy, headEased);
-        float2 tailTL = mix(previousCursor.xy, currentCursor.xy, tailEased);
-        float isTopRightLeading = topVertexFlag(currentCursor.xy, previousCursor.xy);
-        float isBottomLeftLeading = 1.0 - isTopRightLeading;
-        float2 v0 = float2(headTL.x + currentCursor.z * isTopRightLeading, headTL.y - currentCursor.w);
-        float2 v1 = float2(headTL.x + currentCursor.z * isBottomLeftLeading, headTL.y);
-        float2 v2 = float2(tailTL.x + currentCursor.z * isBottomLeftLeading, tailTL.y);
-        float2 v3 = float2(tailTL.x + currentCursor.z * isTopRightLeading, tailTL.y - previousCursor.w);
-        float sdfDiagonal = sdParallelogram(vu, v0, v1, v2, v3);
-
-        float2 headCenter = mix(centerCP, centerCC, headEased);
-        float2 tailCenter = mix(centerCP, centerCC, tailEased);
-        float2 minCenter = min(headCenter, tailCenter);
-        float2 maxCenter = max(headCenter, tailCenter);
-        float2 boxSize = (maxCenter - minCenter) + currentCursor.zw;
-        float2 boxCenter = (minCenter + maxCenter) * 0.5;
-        float sdfRect = sdRect(vu, boxCenter, boxSize * 0.5);
-
-        float sdfTrail = mix(sdfDiagonal, sdfRect, isStraightMove);
+        float margin = BLUR * 2.0 / c.res.y;
+        float sdfTrail;
+        if (isStraightMove > 0.5) {
+            float2 headCenter = mix(centerCP, centerCC, headEased);
+            float2 tailCenter = mix(centerCP, centerCC, tailEased);
+            float2 minCenter = min(headCenter, tailCenter);
+            float2 maxCenter = max(headCenter, tailCenter);
+            float2 boxSize = (maxCenter - minCenter) + currentCursor.zw;
+            float2 boxCenter = (minCenter + maxCenter) * 0.5;
+            sdfTrail = sdRect(vu, boxCenter, boxSize * 0.5);
+        } else {
+            float2 headTL = mix(previousCursor.xy, currentCursor.xy, headEased);
+            float2 tailTL = mix(previousCursor.xy, currentCursor.xy, tailEased);
+            float isTopRightLeading = topVertexFlag(currentCursor.xy, previousCursor.xy);
+            float isBottomLeftLeading = 1.0 - isTopRightLeading;
+            float2 v0 = float2(headTL.x + currentCursor.z * isTopRightLeading, headTL.y - currentCursor.w);
+            float2 v1 = float2(headTL.x + currentCursor.z * isBottomLeftLeading, headTL.y);
+            float2 v2 = float2(tailTL.x + currentCursor.z * isBottomLeftLeading, tailTL.y);
+            float2 v3 = float2(tailTL.x + currentCursor.z * isTopRightLeading, tailTL.y - previousCursor.w);
+            if (outsideQuad(fragCoord, c.res, v0, v1, v2, v3, margin)) return fragColor;
+            sdfTrail = sdParallelogram(vu, v0, v1, v2, v3);
+        }
+        if (sdfTrail >= margin) return fragColor;
         float trailAlpha = 1.0 - sstep(0.0, ndc(float2(BLUR), 0.0, c.res).x, sdfTrail);
-        newColor = mix(newColor, c.cursorColor, trailAlpha);
+        newColor = mix(newColor, c.overlay ? float4(c.cursorColor.rgb, 1.0) : c.cursorColor, trailAlpha);
         newColor = mix(newColor, fragColor, step(sdfCurrentCursor, 0.0));
     }
     return newColor;
@@ -458,7 +479,9 @@ static float4 blaze(float2 fragCoord, float4 fragColor, Ctx c) {
 
     if (lineLength > DRAW_THRESHOLD * cursorSize) {
         float distanceToEnd = distance(vu, centerCC);
-        float alphaModifier = min(distanceToEnd / (lineLength * easedProgress), 1.0);
+        float reach = lineLength * easedProgress;
+        if (distanceToEnd >= reach) return fragColor;
+        float alphaModifier = distanceToEnd / reach;
 
         float sdfCursor = sdCursor(vu, currentCursor.xy - (currentCursor.zw * offsetFactor), currentCursor.zw * 0.5, c);
         float sdfTrail = sdParallelogram(vu, v0, v1, v2, v3);
@@ -484,10 +507,8 @@ static float fbm(float2 p) {
     return value;
 }
 
-static float electricArc(float2 p, float2 a, float2 b, float time, float progress) {
-    float2 dir = normalize(b - a);
+static float electricArc(float2 p, float2 a, float2 dir, float dist, float time, float progress) {
     float2 perp = float2(-dir.y, dir.x);
-    float dist = distance(a, b);
     float t = clamp(dot(p - a, dir) / dist, 0.0, 1.0);
     float2 projected = a + dir * t * dist;
     float2 offset = perp * (fbm(float2(t * 8.0, time * 3.0)) - 0.5) * 0.08 * progress;
@@ -529,11 +550,17 @@ static float4 teslaCoil(float2 fragCoord, float4 fragColor, Ctx c) {
     }
 
     float distanceToEnd = distance(vu, centerCC);
-    float alphaModifier = min(distanceToEnd / (lineLength * easedProgress), 1.0);
+    float2 dir = normalize(centerCPNew - centerCC);
+    float lateral = abs(dot(vu - centerCC, float2(-dir.y, dir.x)));
+    // Maximum noise displacement plus peak arc thickness.
+    if (distanceToEnd >= lineLength * easedProgress || lateral > 0.04 * easedProgress + 0.008) {
+        return mix(fragColor, TRAIL_COLOR, cursorAlpha * CURSOR_OPACITY);
+    }
+    float alphaModifier = distanceToEnd / (lineLength * easedProgress);
     float trailOpacity = 1.0 - sstep(0.0, 1.0, alphaModifier);
 
     float arcThickness = 0.005 + 0.003 * sin(c.time * 30.0);
-    float arc = electricArc(vu, centerCC, centerCPNew, c.time, easedProgress);
+    float arc = electricArc(vu, centerCC, dir, lineLength, c.time, easedProgress);
     float arcAlpha = 1.0 - sstep(arcThickness * 0.5, arcThickness, arc);
     float glow = 1.0 - sstep(arcThickness, arcThickness * 2.0, arc);
 
@@ -541,7 +568,9 @@ static float4 teslaCoil(float2 fragCoord, float4 fragColor, Ctx c) {
     if (arcAlpha > 0.0) {
         float4 arcColor = mix(ELECTRIC_COLOR, TRAIL_COLOR_ACCENT, 0.5 + 0.5 * sin(c.time * 20.0));
         newColor = mix(newColor, arcColor, arcAlpha * trailOpacity);
-        newColor = mix(newColor, ELECTRIC_COLOR * 0.5, glow * trailOpacity * GLOW_INTENSITY);
+        float4 glowColor = ELECTRIC_COLOR * 0.5;
+        if (c.overlay) glowColor.a = 1.0;
+        newColor = mix(newColor, glowColor, glow * trailOpacity * GLOW_INTENSITY);
     }
     return mix(newColor, TRAIL_COLOR, cursorAlpha * CURSOR_OPACITY);
 }
@@ -624,9 +653,11 @@ static float4 silk(float2 fragCoord, float4 fragColor, Ctx c) {
     float3 color = clamp(c.cursorColor.rgb, 0.0, 1.0);
     float3 pearlColor = mix(color, float3(1.0), 0.22);
     float opacity = clamp(c.cursorColor.a, 0.0, 1.0) * envelope;
-    fragColor.rgb = mix(fragColor.rgb, color * fragColor.a, glow * opacity);
-    fragColor.rgb = mix(fragColor.rgb, color * fragColor.a, body * opacity);
-    fragColor.rgb = mix(fragColor.rgb, pearlColor * fragColor.a, pearl * opacity);
+    float alpha = c.overlay ? 1.0 : fragColor.a;
+    float4 tint = float4(color * alpha, alpha);
+    fragColor = mix(fragColor, tint, glow * opacity);
+    fragColor = mix(fragColor, tint, body * opacity);
+    fragColor = mix(fragColor, float4(pearlColor * alpha, alpha), pearl * opacity);
     return fragColor;
 }
 
@@ -711,15 +742,41 @@ static float4 swept(float2 fragCoord, float4 fragColor, Ctx c, int kind) {
         }
     }
 
-    fragColor.rgb = mix(fragColor.rgb, color * fragColor.a, opacity * c.cursorColor.a);
+    float alpha = c.overlay ? 1.0 : fragColor.a;
+    fragColor = mix(fragColor, float4(color * alpha, alpha), opacity * c.cursorColor.a);
     return fragColor;
 }
 
 // MARK: - Entry point
 
 static float4 drawTrail(float2 fragCoord, float4 base, float effect, Ctx c) {
+    // Most pixels in a gallery tile or split host are untouched. Keep this
+    // test outside the switch so the common path only needs the input pixel.
+    int index = int(effect + 0.5);
+    float2 a = rectCenter(c.cur);
+    float2 b = rectCenter(c.prev);
+    float size = max(max(c.cur.z, c.cur.w), max(c.prev.z, c.prev.w));
+    float pad = size + 3.0;
+    if (index == 4) {
+        // Blaze has a radial accent beyond the trail.
+        pad += distance(a, b);
+        b = a;
+    } else if (index == 10) {
+        b += (b - a) * 1.5;
+        pad += 0.025 * c.res.y;
+    } else if (index == 11 || index == 12) {
+        pad += 0.03 * c.res.y;
+    } else if (index >= 5 && index <= 9) {
+        // Swept rectangles use origin displacement even on a shape change.
+        float2 move = c.prev.xy - c.cur.xy;
+        b = index == 6 ? a : a + move * min(1.0, 8.0 * size / max(0.5, length(move)));
+    } else if (index == 13) {
+        pad += max(2.0, 0.5 * size);
+    }
+    if (any(abs(fragCoord - (a + b) * 0.5) > abs(b - a) * 0.5 + pad)) return base;
+
     float4 result;
-    switch (int(effect + 0.5)) {
+    switch (index) {
         case 1: result = warp(fragCoord, base, c); break;
         case 2: result = sweep(fragCoord, base, c); break;
         case 3: result = tail(fragCoord, base, c); break;
@@ -746,22 +803,20 @@ static float4 drawTrail(float2 fragCoord, float4 base, float effect, Ctx c) {
                                    float4 current, float4 previous,
                                    float4 cursorColor, float4 colorA, float4 colorB) {
     float4 base = float4(layer.sample(position));
-    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB, frame.w};
+    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB, frame.w, false};
     float2 fragCoord = float2(position.x * frame.y, frame.x - position.y * frame.y);
 
     return half4(drawTrail(fragCoord, base, effect, c));
 }
 
 // A focus change spans independent terminal surfaces. Recover the trail's
-// premultiplied color and coverage without sampling either surface. The RGB
-// difference over white and black is the fraction of background left visible.
+// premultiplied color and coverage without sampling either surface. Each
+// mix writes its coverage to alpha in the same pass as its RGB contribution.
 [[ stitchable ]] half4 paneCursorTrail(float2 position, float effect, float4 frame, float2 clock,
                                        float4 current, float4 previous,
                                        float4 cursorColor, float4 colorA, float4 colorB) {
-    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB, frame.w};
+    CursorTrailContext c = {float2(frame.z), clock.x, clock.y, current, previous, cursorColor, colorA, colorB, frame.w, true};
     float2 point = float2(position.x * frame.y, frame.x - position.y * frame.y);
-    float3 ink = saturate(drawTrail(point, float4(0, 0, 0, 1), effect, c).rgb);
-    float3 paper = saturate(drawTrail(point, float4(1), effect, c).rgb);
-    float alpha = saturate(1.0 - dot(paper - ink, float3(1.0 / 3.0)));
-    return half4(float4(min(ink, float3(alpha)), alpha));
+    float4 ink = saturate(drawTrail(point, float4(0.0), effect, c));
+    return half4(float4(min(ink.rgb, ink.aaa), ink.a));
 }

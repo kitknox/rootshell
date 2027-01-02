@@ -1,4 +1,5 @@
 // rootshell: cursor-trail
+// rootshell: cursor-local radial
 // Based on https://gist.github.com/chardskarth/95874c54e29da6b5a36ab7b50ae2d088
 float ease(float x) {
     return pow(1.0 - x, 10.0);
@@ -93,8 +94,10 @@ const bool HIDE_TRAILS_ON_THE_SAME_LINE = false;
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord)
 {
-    #if !defined(WEB)
-    fragColor = texture(iChannel0, fragCoord.xy / iResolution.xy);
+    #ifdef ROOTSHELL_CURSOR_PIXEL
+    fragColor = ROOTSHELL_CURSOR_PIXEL;
+    #elif !defined(WEB)
+    fragColor = texture(iChannel0, fragCoord / iResolution.xy);
     #endif
     if (iTime - iTimeCursorChange >= DURATION) return;
     //Normalization for fragCoord to a space of -1 to 1;
@@ -133,11 +136,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     bool isOnSeparateLine = HIDE_TRAILS_ON_THE_SAME_LINE ? currentCursor.y != previousCursor.y : true;
     if (isFarEnough && isOnSeparateLine) {
         float distanceToEnd = distance(vu.xy, centerCC);
-        float alphaModifier = distanceToEnd / (lineLength * (easedProgress));
-
-        if (alphaModifier > 1.0) { // this change fixed it for me.
-            alphaModifier = 1.0;
-        }
+        // The accent extends beyond the quad, but both layers fade to zero here.
+        float reach = lineLength * easedProgress;
+        if (distanceToEnd >= reach) return;
+        float alphaModifier = distanceToEnd / reach;
 
         float sdfCursor = getSdfCursor(vu, currentCursor.xy - (currentCursor.zw * offsetFactor), currentCursor.zw * 0.5);
         float sdfTrail = getSdfParallelogram(vu, v0, v1, v2, v3);
