@@ -338,6 +338,21 @@ extension MainView {
     }
     #endif
 
+    /// Above the whole content area, so it carries on from an empty window to
+    /// its tabs, but only as wide as the terminal column.
+    var sessionRestoreAnimation: some View {
+        GeometryReader { geometry in
+            let columns = terminals.isEmpty ? nil : terminalRowColumns(width: geometry.size.width)
+            let inset = columns == nil || !roundedPanes ? 0 : PaneCardStyle.gap
+            SessionRestoreOverlay(
+                tabsModel: tabsModel, isRestoringWindow: restorationInFlight, isExposed: tabExpose.isActive,
+                colors: effectiveThemeColors)
+                .frame(width: max(0, columns?.terminal ?? geometry.size.width))
+                .padding(.leading, (columns?.docked ?? 0) + inset)
+        }
+        .allowsHitTesting(false)
+    }
+
     /// Keep the surrounding chrome interactive. Password and retry
     /// prompts take precedence over passive progress for a carrying shell.
     @ViewBuilder
@@ -345,7 +360,7 @@ extension MainView {
         if let tab = tabsModel.selectedTab,
            tab.focusedTerminal?.state.showsReconnectionOverlay != true {
             if tab.awaitingTmuxReconcile {
-                RestoreStatus(title: tab.title, message: "Reconnecting tmux…") {
+                RestoreStatus(title: tab.title, message: "Reconnecting tmux…", isAnimated: tabsModel.showsRestoreAnimation) {
                     if tab.splitTree.isEmpty {
                         tmuxReconnectActionButtons(for: tab, gatewayAvailable: tmuxReconnectGatewayTab(for: tab) != nil)
                     }
@@ -354,7 +369,7 @@ extension MainView {
                 .allowsHitTesting(tab.splitTree.isEmpty)
             } else if tabsModel.displayedTabID == nil,
                       tabsModel.pendingProjection != nil {
-                RestoreStatus(title: tab.title, message: "Restoring session…") { EmptyView() }
+                RestoreStatus(title: tab.title, message: "Restoring session…", isAnimated: tabsModel.showsRestoreAnimation) { EmptyView() }
                     .id(tab.id)
                     .allowsHitTesting(false)
             }
@@ -2377,21 +2392,31 @@ private struct TerminalSessionDiscoveryOverlayHost: View {
 
 /// Fast restores leave only the themed backdrop. A longer wait identifies
 /// the destination and then offers recovery without flashing destructive
-/// controls under a finger as the window opens.
+/// controls under a finger as the window opens. While the restore animation
+/// plays, the card comes in with it and sits below, without a spinner.
 struct RestoreStatus<Actions: View>: View {
     let title: String?
     let message: LocalizedStringKey
+    var isAnimated = false
     @ViewBuilder let actions: () -> Actions
+    @Setting(Settings.SessionRestore.animation) private var animates
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
     @State private var showActions = false
 
     var body: some View {
-        ZStack {
-            if visible {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if isAnimated {
+                // Clear of the icon at the top of its bounce.
+                ForEach(0..<4, id: \.self) { _ in Spacer(minLength: 0) }
+            }
+            if visible || isAnimated {
                 VStack(spacing: 14) {
                     HStack(spacing: 12) {
-                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                        if !isAnimated {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                        }
                         VStack(alignment: .leading, spacing: 3) {
                             if let title, !title.isEmpty {
                                 Text(verbatim: title)
@@ -2414,13 +2439,16 @@ struct RestoreStatus<Actions: View>: View {
                 .padding(.horizontal, 12)
                 .transition(.opacity)
             }
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
             do {
-                try await Task.sleep(for: .milliseconds(300))
+                // The animation brings the card in; this is for when it can't play.
+                let lead = animates && !reduceMotion ? 600 : 300
+                try await Task.sleep(for: .milliseconds(lead))
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { visible = true }
-                try await Task.sleep(for: .milliseconds(1200))
+                try await Task.sleep(for: .milliseconds(1500 - lead))
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { showActions = true }
             } catch { return }
         }

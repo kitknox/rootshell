@@ -558,9 +558,9 @@ struct MainView: View {
                                     : 0
                             )
                         } else if restorationInFlight, terminals.isEmpty {
-                            RestoreStatus(title: nil, message: "Restoring tabs…") { EmptyView() }
+                            RestoreStatus(title: nil, message: "Restoring tabs…", isAnimated: tabsModel.showsRestoreAnimation) { EmptyView() }
                         } else if ghosttyApp.readiness == .ready, tabsModel.awaitsServerTabs {
-                            RestoreStatus(title: nil, message: "This window's tabs return when their server reconnects.") {
+                            RestoreStatus(title: nil, message: "This window's tabs return when their server reconnects.", isAnimated: tabsModel.showsRestoreAnimation) {
                                 HStack(spacing: 20) {
                                     if let session = TabPlacement.unopenedWindow {
                                         Button("Open Other Window") { TabPlacement.open(session) }
@@ -587,6 +587,7 @@ struct MainView: View {
                     .overlay {
                         TabCloseEffectOverlay(tabsModel: tabsModel, isExposed: tabExpose.isActive)
                     }
+                    .overlay { sessionRestoreAnimation }
                     .overlay(alignment: .top) {
                         if ghosttyApp.readiness == .ready {
                             muxDetachBannerOverlay.padding(workspace.terminalControlInsets)

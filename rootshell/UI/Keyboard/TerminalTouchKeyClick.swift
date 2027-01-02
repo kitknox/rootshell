@@ -10,7 +10,7 @@ final class TerminalTouchKeyClick {
     static let shared = TerminalTouchKeyClick()
 
     enum Profile: String, CaseIterable {
-        case tick, thock, strike, clack, blip, zap, chirp
+        case tick, thock, strike, clack, blip, zap, chirp, bottom
     }
 
     private static let version = 1
@@ -59,9 +59,10 @@ final class TerminalTouchKeyClick {
         case .blip: 0.05
         case .zap: 0.08
         case .chirp: 0.05
+        case .bottom: 0.09
         }
         var noise = Noise()
-        var lowpass: Float = 0
+        var lowpass: Float = 0, body: Float = 0
         return (0..<Int(duration * sampleRate)).map { index in
             let t = Double(index) / sampleRate
             func tone(_ frequency: Double, decay: Double) -> Double { sin(2 * .pi * frequency * t) * exp(-t / decay) }
@@ -89,6 +90,14 @@ final class TerminalTouchKeyClick {
             case .chirp:
                 let square: Double = sin(2 * .pi * (t < 0.015 ? 1800 : 2700) * t) >= 0 ? 1 : -1
                 value = 0.18 * square * min(1, t / 0.001) * exp(-t / 0.012)
+            case .bottom:
+                // A damped linear switch: the slider's soft tick, then the cap landing and the case's low answer.
+                lowpass += 0.34 * (Float(n) - lowpass)
+                body += 0.10 * (Float(n) - body)
+                let landed = max(0, t - 0.004), lands = t < 0.004 ? 0 : 1 - exp(-landed / 0.0006)
+                value = 0.16 * Double(lowpass) * exp(-t / 0.0016)
+                    + lands * (1.5 * Double(body) * exp(-landed / 0.007) + 0.42 * sin(2 * .pi * 138 * landed) * exp(-landed / 0.024)
+                               + 0.24 * sin(2 * .pi * 312 * landed) * exp(-landed / 0.013) + 0.10 * sin(2 * .pi * 905 * landed) * exp(-landed / 0.005))
             }
             return Float(max(-1, min(1, value)))
         }
@@ -122,6 +131,7 @@ extension TerminalTouchKeyboardModel.Style {
         switch self {
         case .flat: .tick
         case .sculpted: .thock
+        case .mechanical: .bottom
         case .steampunk: .strike
         case .beigeBox: .clack
         case .phosphor: .blip

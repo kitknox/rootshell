@@ -470,6 +470,9 @@ struct SettingsTerminalSection: View {
             SettingToggle(Settings.SessionRestore.sessionPersistence, title: "Restore Sessions on Launch", icon: "arrow.counterclockwise")
                 .themedRow()
 
+            SettingToggle(Settings.SessionRestore.animation, title: "Animate Returning Sessions", icon: "arrow.up.and.down.and.sparkles")
+                .themedRow()
+
             SettingToggle(Settings.SessionRestore.scrollbackPersistence, title: "Persist Scrollback History", icon: "clock.arrow.circlepath") { newValue in
                 if !newValue {
                     ScrollbackPersistenceManager.shared.removeAllScrollbackFiles()

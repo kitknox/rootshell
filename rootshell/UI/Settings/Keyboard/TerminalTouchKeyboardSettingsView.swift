@@ -9,6 +9,9 @@ struct TerminalTouchKeyboardSettingsView: View {
     @Setting(Settings.Keyboard.touchThemeAware) private var themeAware
     @Setting(Settings.Keyboard.touchPhosphorColor) private var phosphorColor
     @Setting(Settings.Keyboard.touchNeonBrightness) private var neonBrightness
+    @Setting(Settings.Keyboard.touchHaptics) private var hapticsEnabled
+    @Setting(Settings.Keyboard.touchHapticStrength) private var hapticStrength
+    @State private var hapticSample = TerminalTouchHaptics(strength: .light)
     @Setting(Settings.Keyboard.touchHeight) private var keyboardHeight
     @Setting(Settings.Keyboard.touchHeightDuoFront) private var frontKeyboardHeight
     @Setting(Settings.Keyboard.touchWidthDuoFront) private var frontKeyboardWidth
@@ -38,6 +41,18 @@ struct TerminalTouchKeyboardSettingsView: View {
         Binding(
             get: { Model.neonBrightness(neonBrightness) },
             set: { neonBrightness = $0 }
+        )
+    }
+
+    /// Choosing a strength plays it.
+    private var sampledHapticStrength: Binding<Model.HapticStrength> {
+        Binding(
+            get: { hapticStrength },
+            set: {
+                hapticStrength = $0
+                hapticSample.strength = $0
+                hapticSample.play()
+            }
         )
     }
 
@@ -361,6 +376,21 @@ struct TerminalTouchKeyboardSettingsView: View {
             .themedRow()
             SettingToggle(Settings.Keyboard.touchHaptics, title: "Haptic Feedback")
                 .themedRow()
+            if hapticsEnabled {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Haptic Strength")
+                        .settingRow(Settings.Keyboard.touchHapticStrength)
+                    Picker("Haptic Strength", selection: sampledHapticStrength) {
+                        ForEach(Model.HapticStrength.allCases, id: \.self) { strength in
+                            Text(strength.displayName).tag(strength)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                .disabled(SettingFileLock.isReadOnly(Settings.Keyboard.touchHapticStrength.name))
+                .themedRow()
+            }
             SettingDescribedToggle(
                 Settings.Keyboard.touchClickSound,
                 title: "Key Click Sounds",
@@ -555,7 +585,7 @@ struct TerminalTouchKeyboardSettingsView: View {
 private extension TerminalTouchKeyboardModel.Style {
     var isAnimated: Bool {
         switch self {
-        case .steampunk, .beigeBox, .neonGrid, .circuitBoard: true
+        case .mechanical, .steampunk, .beigeBox, .neonGrid, .circuitBoard: true
         case .flat, .sculpted, .phosphor: false
         }
     }

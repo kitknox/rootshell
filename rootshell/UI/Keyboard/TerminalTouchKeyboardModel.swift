@@ -157,7 +157,7 @@ nonisolated struct ToolbarHostBarGeometry: Equatable {
 nonisolated enum TerminalTouchKeyboardModel {
     /// Stable persisted identifiers; rendering implementations live in the style files.
     enum Style: String, CaseIterable, Sendable {
-        case flat, sculpted, steampunk, phosphor
+        case flat, sculpted, mechanical, steampunk, phosphor
         case beigeBox = "beige-box"
         case neonGrid = "neon-grid"
         case circuitBoard = "circuit-board"
@@ -166,6 +166,7 @@ nonisolated enum TerminalTouchKeyboardModel {
             switch self {
             case .flat: String(localized: "Flat")
             case .sculpted: String(localized: "Sculpted")
+            case .mechanical: String(localized: "Mechanical")
             case .steampunk: String(localized: "Steampunk")
             case .phosphor: String(localized: "Phosphor")
             case .beigeBox: String(localized: "Beige Box")
@@ -173,6 +174,9 @@ nonisolated enum TerminalTouchKeyboardModel {
             case .circuitBoard: String(localized: "Circuit Board")
             }
         }
+
+        /// Keys that move like real ones stay down for exactly as long as a finger is on them.
+        var keysFollowFingers: Bool { self == .mechanical || self == .beigeBox }
     }
 
     enum PhosphorColor: String, CaseIterable, Sendable {
@@ -295,6 +299,20 @@ nonisolated enum TerminalTouchKeyboardModel {
     /// Config files can supply values outside the slider's range.
     static func floatingGlassTintOpacity(_ value: Double) -> Double {
         value.isFinite ? min(1, max(0, value)) : 0.25
+    }
+
+    /// How hard a key press taps back, on every keyboard style.
+    enum HapticStrength: String, CaseIterable, Sendable {
+        case subtle, light, medium, strong
+
+        var displayName: String {
+            switch self {
+            case .subtle: String(localized: "Subtle", comment: "Terminal keyboard haptic strength")
+            case .light: String(localized: "Light", comment: "Terminal keyboard haptic strength")
+            case .medium: String(localized: "Medium", comment: "Terminal keyboard haptic strength")
+            case .strong: String(localized: "Strong", comment: "Terminal keyboard haptic strength")
+            }
+        }
     }
 
     static let neonBrightnessRange = 0.2...1.0

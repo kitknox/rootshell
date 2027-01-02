@@ -416,8 +416,8 @@
 		58C561D6471D9A73F6449307 /* Release-AppStore.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 47511ACF2EDF598900696C18 /* Release-AppStore.xcconfig */; };
 		5C28DA23DDA19BB1EBBB266C /* AppIconRadicalSolarizedDark.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A1000A2F9D0BCD009B5D30 /* AppIconRadicalSolarizedDark.icon */; };
 		5CA4177B6C62B09F54BB0A99 /* Base.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 47511ACA2EDF598900696C18 /* Base.xcconfig */; };
-		5EB10E7C2FD60000C0DE0003 /* rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB10E7C2FD60000C0DE0004 /* rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift */; };
 		5EB10E7C2FD60000C0DE0001 /* rootshell/Features/SSH/Keys/SecureEnclaveBiometricKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB10E7C2FD60000C0DE0002 /* rootshell/Features/SSH/Keys/SecureEnclaveBiometricKey.swift */; };
+		5EB10E7C2FD60000C0DE0003 /* rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB10E7C2FD60000C0DE0004 /* rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift */; };
 		634E1E48B09AF882843F1E3D /* SessionActivityWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47LA00022F360000AABB0002 /* SessionActivityWidgetExtension.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		662CF0D376DF52830CF03170 /* HelixKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47HLX0012FD00000AABB0001 /* HelixKit */; };
 		6732145A59984DB4A3E5F3DD /* joe in CopyFiles */ = {isa = PBXBuildFile; fileRef = 992A6D1173F54B70A4EDBA3E /* joe */; platformFilters = (ios, xros, ); };
@@ -1027,8 +1027,8 @@
 		5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexScreenPaths.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D6 /* rootshell/Features/Rex/Protocol/RexKeyBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexKeyBindings.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000F1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift; sourceTree = SOURCE_ROOT; };
-		5EB10E7C2FD60000C0DE0004 /* rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift"; sourceTree = SOURCE_ROOT; };
 		5EB10E7C2FD60000C0DE0002 /* rootshell/Features/SSH/Keys/SecureEnclaveBiometricKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/SecureEnclaveBiometricKey.swift; sourceTree = SOURCE_ROOT; };
+		5EB10E7C2FD60000C0DE0004 /* rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Features/SSH/Keys/ByteBuffer+SSHWire.swift"; sourceTree = SOURCE_ROOT; };
 		6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift; sourceTree = SOURCE_ROOT; };
 		863ACE57000000000000C7BD /* rootshell/Features/VNC/Views/VNCPictureLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/VNC/Views/VNCPictureLifecycle.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
