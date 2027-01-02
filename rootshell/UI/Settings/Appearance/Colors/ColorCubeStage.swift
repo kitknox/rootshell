@@ -44,11 +44,8 @@ final class ColorCubeStage {
     @ObservationIgnored private var enteredAt: TimeInterval?
     @ObservationIgnored private var opening = (from: 0.0, start: -100.0)
     @ObservationIgnored private var glow: [Int: Track] = [:]
-    @ObservationIgnored private var spotlight = Track(from: 0, to: 0, start: 0, duration: 1)
-    /// Stays on the screen while the lights come back up.
-    @ObservationIgnored private var lastChosen: Int?
 
-    private static let coast = 0.3, landTime = 0.95, linger = 0.9, openTime = 1.5, wave = 0.75, dye = 0.4
+    private static let coast = 0.3, landTime = 0.95, openTime = 1.5, wave = 0.75, dye = 0.4
 
     nonisolated private static func ease(_ t: Double) -> Double { let t = min(1, max(0, t)); return t * t * (3 - 2 * t) }
 
@@ -73,7 +70,7 @@ final class ColorCubeStage {
         if next.improvesContrast != look.improvesContrast {
             improved = look.improvesContrast
             sweep = (now, reduceMotion ? 0.01 : quickly ? 0.5 : 1.1)
-            wake(now, for: sweep.duration + Self.linger)
+            wake(now, for: sweep.duration)
         }
         if next.palette != look.palette {
             origin = shown
@@ -126,11 +123,9 @@ final class ColorCubeStage {
         if let chosen { glow[chosen] = Track(from: glow[chosen]?.at(now) ?? 1, to: 0, start: now, duration: 0.3) }
         if let index {
             glow[index] = Track(from: glow[index]?.at(now) ?? 0, to: 1, start: now, duration: 0.16)
-            lastChosen = index
         }
         glow = glow.filter { $0.value.to == 1 || now - $0.value.start < $0.value.duration }
         chosen = index
-        spotlight = Track(from: spotlight.at(now), to: index == nil ? 0 : 1, start: now, duration: 0.3)
         wake(now, for: 0.35)
     }
 
@@ -176,8 +171,6 @@ final class ColorCubeStage {
         let open = openness(at: now), age = enteredAt.map { now - $0 } ?? 100
         let arriving = age < 1.7 ? 1.5 * exp(-age * 3.4) * (1 - Self.ease((age - 1.2) / 0.5)) : 0
         frame.pose = ColorCubePose(turn: Self.rotation([0, arriving, 0]) * turn(at: now), open: open)
-        let light = spotlight.at(now)
-        frame.dim = light * (0.5 - 0.2 * open)
 
         let isDyeing = now - dyedAt < Self.wave + Self.dye && !reduceMotion
         for index in 0..<240 {
@@ -194,13 +187,9 @@ final class ColorCubeStage {
         for (index, track) in glow where index >= 16 {
             frame.sizes[index - 16] *= 1 + (ColorCubeScene.chosen - 1) * track.at(now)
         }
-        // With a color chosen the other text is dim. It comes up while the light crosses, or there
-        // would be nothing to see the change on, and then steps back again.
-        let crossing = now - sweep.start
-        let lift = min(Self.ease(crossing / 0.2), 1 - Self.ease((crossing - sweep.duration - Self.linger + 0.4) / 0.4))
         frame.terminal = .init(
             improves: look.improvesContrast, improved: improved, sweep: min(1, max(0, (now - sweep.start) / sweep.duration)),
-            chosen: light > 0 ? lastChosen : nil, spotlight: light * (1 - lift), brightness: 1 - Self.ease(open / 0.85), host: look.host)
+            brightness: 1 - Self.ease(open / 0.85), host: look.host)
         return frame
     }
 }

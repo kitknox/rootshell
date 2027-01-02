@@ -34,10 +34,6 @@ nonisolated struct ColorCubeTerminal {
         var improved = true
         /// How far the light has crossed, 0...1.
         var sweep = 1.0
-        /// The color picked in the scene; the terminal prints something in it.
-        var chosen: Int?
-        /// How far the rest of the text has stepped back for it.
-        var spotlight = 0.0
         /// Falls to nothing behind the open chart, so no words show between its blocks.
         var brightness = 1.0
         /// The server whose tint is showing.
@@ -54,7 +50,7 @@ nonisolated struct ColorCubeTerminal {
     private var rows: [[Run]] {
         let prompt = state.host.map { [Run(" \($0) ", .index(15), on: .index(4))] }
             ?? [Run(" ~/site ", .index(15), on: .index(4)), Run(" main ", .index(15), on: .index(2))]
-        var rows: [[Run]] = [
+        return [
             prompt + [Run(" npm test")],
             [Run(" PASS ", .index(15), on: .index(2)), Run(" api.test", .index(6)), Run("   5 ms", .index(8))],
             [Run(" FAIL ", .index(15), on: .index(1)), Run(" login.test", .index(3)), Run(" 2 s", .index(8))],
@@ -64,11 +60,6 @@ nonisolated struct ColorCubeTerminal {
             prompt + [Run(" ls")],
             [Run(" EDIT ", .index(15), on: .index(5)), Run(" login.test ", .index(7), on: .index(8)), Run("", on: .index(8))],
         ]
-        if let chosen = state.chosen {
-            rows[4] = [Run("❯ ", .index(2)), Run("printf '\\e[38;5;"), Run("\(chosen)", .index(chosen)), Run("m…'")]
-            rows[5] = [Run("Hello from color \(chosen)", .index(chosen))]
-        }
-        return rows
     }
 
     private func color(_ ink: Ink) -> PreviewRGB {
@@ -77,26 +68,6 @@ nonisolated struct ColorCubeTerminal {
         case .foreground: palette.foreground
         case .index(let i): palette.colors[i]
         }
-    }
-
-    /// What the text at a point is printed in, or sits on when the text itself is plain.
-    func index(at point: CGPoint) -> Int? {
-        let rows = rows
-        // The margin above the first line, as `text` sets it.
-        let margin = 0.8 * Self.inset / (360 / Self.aspect)
-        let row = rows[min(rows.count - 1, max(0, Int((point.y - margin) / (1 - 2 * margin) * Double(rows.count))))]
-        let column = Int((point.x * 360 - Self.inset) / (360 - 2 * Self.inset) * Double(Self.columns))
-        var start = 0
-        for run in row {
-            let end = run.text.isEmpty ? Int.max : start + run.text.count
-            if column < end {
-                if case .index(let index) = run.ink { return index }
-                if case .index(let index) = run.fill { return index }
-                return nil
-            }
-            start = end
-        }
-        return nil
     }
 
     private static let inset = 11.0
@@ -150,16 +121,14 @@ nonisolated struct ColorCubeTerminal {
             for run in runs {
                 let x = Self.inset + Double(column) * advance
                 let fill = color(run.fill)
-                let isChosen = state.chosen.map { run.ink == .index($0) || run.fill == .index($0) } ?? false
-                let back = 1 - (isChosen ? 1 : 1 - state.spotlight * 0.45) * state.brightness
                 // An empty run fills the rest of the line, edge to edge.
                 let end = run.text.isEmpty ? width : x + Double(run.text.count) * advance
                 if run.fill != .background {
-                    sheet.fill(Path(CGRect(x: column == 0 ? 0 : x, y: y, width: end - (column == 0 ? 0 : x), height: line)), with: .color(palette.background.mix(fill, 1 - back).color()))
+                    sheet.fill(Path(CGRect(x: column == 0 ? 0 : x, y: y, width: end - (column == 0 ? 0 : x), height: line)), with: .color(palette.background.mix(fill, state.brightness).color()))
                 }
                 if !run.text.isEmpty {
                     let ink = improves ? TerminalPalette.readable(color(run.ink), on: fill) : color(run.ink)
-                    sheet.draw(Text(verbatim: run.text).font(font).foregroundColor(palette.background.mix(ink, 1 - back).color()), at: CGPoint(x: x, y: y + line / 2), anchor: .leading)
+                    sheet.draw(Text(verbatim: run.text).font(font).foregroundColor(palette.background.mix(ink, state.brightness).color()), at: CGPoint(x: x, y: y + line / 2), anchor: .leading)
                 }
                 column += run.text.count
             }

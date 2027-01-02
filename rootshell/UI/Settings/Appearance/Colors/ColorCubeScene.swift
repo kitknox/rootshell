@@ -24,10 +24,8 @@ nonisolated struct ColorCubePose: Equatable, Sendable {
 nonisolated struct ColorCubeFrame: Equatable, Sendable {
     var pose = ColorCubePose()
     var palette: TerminalPalette
-    /// One for each of the 240 blocks. Past 1 a block also glows.
+    /// One for each of the 240 blocks. Past 1 a block is also outlined.
     var sizes = [Double](repeating: 1, count: 240)
-    /// How far the lights are down on everything but the chosen color.
-    var dim = 0.0
     var terminal = ColorCubeTerminal.State()
 }
 
@@ -107,7 +105,7 @@ nonisolated struct ColorCubeScene: Sendable {
             .float2(size), .float4(Self.eye.x, Self.eye.y, Self.eye.z, focal),
             .float4(Self.pitch, displayScale, light, Double(samples)), .float2(centre),
             .float4(panel.foot.x, panel.foot.y, panel.foot.z, panel.tilt),
-            .float4(panel.size.width, panel.size.height, frame.dim, Self.ease(frame.pose.open / 0.7)),
+            .float3(panel.size.width, panel.size.height, Self.ease(frame.pose.open / 0.7)),
             .float4(ramp.left, ramp.front, ramp.width, ramp.depth),
             .float4(middle.x, middle.y, middle.z, radius),
             .float4(art.terminal.minX, art.terminal.minY, art.terminal.width, art.terminal.height),
@@ -125,7 +123,7 @@ nonisolated struct ColorCubeScene: Sendable {
         return hypot(point.x - centre.x - p.x * scale, point.y - centre.y + simd_dot(p, Self.up) * scale) < 5.6 * scale
     }
 
-    /// The color under a point: a block, a gray step, or whatever a word on the screen is printed in.
+    /// The color under a point: a block or a gray step. The terminal only shows colors, it never picks one.
     func index(at point: CGPoint) -> Int? {
         let x = (point.x - centre.x) / focal, y = (point.y - centre.y) / focal
         let ray = simd_normalize(Self.forward + [x, 0, 0] - Self.up * y)
@@ -153,21 +151,7 @@ nonisolated struct ColorCubeScene: Sendable {
             let half = SIMD3(ramp.width / 2, tall / 2 + 0.25, ramp.depth / 2 + 0.2)
             if let t = box(Self.eye - middle, ray, half), t < best { best = t; found = 232 + step }
         }
-        if found == nil, frame.pose.open == 0, let uv = glass(Self.eye, ray) {
-            return ColorCubeTerminal(palette: frame.palette, state: frame.terminal).index(at: uv)
-        }
         return found
-    }
-
-    /// Where a ray meets the screen, as a fraction of it.
-    private func glass(_ origin: SIMD3<Double>, _ ray: SIMD3<Double>) -> CGPoint? {
-        let turn = simd_quatd(angle: -Self.panel.tilt, axis: [1, 0, 0])
-        let o = turn.act(origin - Self.panel.foot), d = turn.act(ray)
-        guard d.z > 0 else { return nil }
-        let p = o + d * ((-0.16 - o.z) / d.z)
-        let inner = Self.glassSize
-        let uv = CGPoint(x: p.x / inner.width + 0.5, y: 0.5 - (p.y - Self.panel.size.height / 2) / inner.height)
-        return CGRect(x: 0, y: 0, width: 1, height: 1).contains(uv) ? uv : nil
     }
 
     /// The part of the card the open chart covers; the rest still scrolls the page.

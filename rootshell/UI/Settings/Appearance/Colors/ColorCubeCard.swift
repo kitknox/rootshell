@@ -2,8 +2,9 @@
 //  ColorCubeCard.swift
 //  rootshell
 //
-//  The live header of Settings → Colors. Drag to turn the cube, tap a color
-//  for its number and hex, or open the cube into a chart and slide over it.
+//  The live header of Settings → Colors. Drag to turn the cube, tap a color to
+//  see its text with and without Improve Text Contrast, or open the cube into a
+//  chart and slide over it.
 //
 
 import SwiftUI
@@ -181,12 +182,12 @@ struct ColorCubeCard: View {
     private var controls: some View {
         HStack(spacing: 8) {
             if let chosen = stage.chosen {
-                ColorCubeReadout(index: chosen, color: look.palette.colors[chosen], background: look.palette.background) {
+                ColorCubeReadout(index: chosen, palette: look.palette, improves: look.improvesContrast) {
                     stage.choose(nil, at: now)
                 }
                 .transition(.opacity)
             } else {
-                Text(stage.isOpen ? "Slide over the colors" : "Drag to turn, tap a color")
+                Text(stage.isOpen ? "Slide to compare contrast" : "Drag to turn, tap to compare contrast")
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 12)
                     .frame(height: 32)
@@ -225,24 +226,35 @@ struct ColorCubeCard: View {
 
     private func spoken(_ index: Int) -> String {
         let color = look.palette.colors[index]
-        let ratio = color.contrast(with: look.palette.background).formatted(.number.precision(.fractionLength(1)))
-        return String(localized: "Color \(index), \(color.hex), contrast \(ratio) to 1", comment: "VoiceOver: one of the 256 terminal colors, its hex value, and its contrast with the background")
+        let background = look.palette.background, ratio = color.contrastText(with: background)
+        let improved = TerminalPalette.readable(color, on: background)
+        if improved == color {
+            return String(localized: "Color \(index), \(color.hex), contrast \(ratio) to 1, easy to read", comment: "VoiceOver: one of the 256 terminal colors, its hex value, and its contrast with the background")
+        }
+        return String(localized: "Color \(index), \(color.hex), contrast \(ratio) to 1, improved to \(improved.contrastText(with: background)) to 1", comment: "VoiceOver: one of the 256 terminal colors, its hex value, and its contrast with the background before and after Improve Text Contrast")
     }
 }
 
 // MARK: - Readout
 
-/// The chosen color's number, hex and contrast, and ways to copy it.
+private extension PreviewRGB {
+    func contrastText(with background: PreviewRGB) -> String {
+        contrast(with: background).formatted(.number.precision(.fractionLength(1)))
+    }
+}
+
+/// The chosen color as text, without and with Improve Text Contrast. The one in use is ringed.
 private struct ColorCubeReadout: View {
     let index: Int
-    let color: PreviewRGB
-    let background: PreviewRGB
+    let palette: TerminalPalette
+    let improves: Bool
     let onClear: () -> Void
 
     @State private var copied = 0
     @State private var showsCheck = false
 
     var body: some View {
+        let color = palette.colors[index], improved = TerminalPalette.readable(color, on: palette.background)
         MenuWithIcons {
             Button { copy(color.hex) } label: { Label("Copy \(color.hex)", systemImage: "number") }
             Button { copy("\\e[38;5;\(index)m") } label: { Label("Copy Text Escape Code", systemImage: "textformat") }
@@ -250,28 +262,15 @@ private struct ColorCubeReadout: View {
             Divider()
             Button(action: onClear) { Label("Deselect", systemImage: "xmark") }
         } label: {
-            HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(color.color())
-                    .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Color \(index)", comment: "One of the 256 terminal colors, by number")
-                        .font(.footnote.weight(.semibold))
-                    Text(verbatim: "\(color.hex)  \(color.contrast(with: background).formatted(.number.precision(.fractionLength(1))))∶1")
-                        .font(.caption.monospaced())
-                }
-                .monospacedDigit()
-                Image(systemName: showsCheck ? "checkmark" : "doc.on.doc")
-                    .font(.caption.weight(.semibold))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 18)
+            // Large text leaves no room for the name, and the comparison matters more.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { name(color); samples(color, improved) }
+                HStack(spacing: 8) { samples(color, improved) }
             }
             .lineLimit(1)
-            .padding(.leading, 7)
-            .padding(.trailing, 11)
-            .frame(minHeight: 42)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .minimumScaleFactor(0.7)
+            .padding(6)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -285,6 +284,45 @@ private struct ColorCubeReadout: View {
         .onChange(of: index) { _, _ in showsCheck = false }
     }
 
+    private func name(_ color: PreviewRGB) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("Color \(index)", comment: "One of the 256 terminal colors, by number")
+                .font(.footnote.weight(.semibold))
+            Group {
+                if showsCheck { Text("Copied") } else { Text(verbatim: color.hex).monospaced() }
+            }
+            .font(.caption)
+        }
+        .monospacedDigit()
+        .padding(.leading, 5)
+    }
+
+    @ViewBuilder
+    private func samples(_ color: PreviewRGB, _ improved: PreviewRGB) -> some View {
+        if improved == color {
+            sample(color, label: Text("Easy to read"), isInUse: false)
+        } else {
+            sample(color, label: Text("Original"), isInUse: !improves)
+            sample(improved, label: Text("Improved"), isInUse: improves)
+        }
+    }
+
+    private func sample(_ ink: PreviewRGB, label: Text, isInUse: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous), background = palette.background
+        return VStack(spacing: 0) {
+            Text(verbatim: "Abc 123")
+                .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                .foregroundStyle(ink.color())
+            Text("\(label) \(Text(verbatim: ink.contrastText(with: background)).monospacedDigit())", comment: "A word for how text in a color looks, then its contrast ratio, as in Original 1.7")
+                .font(.caption2)
+                .foregroundStyle(TerminalPalette.readable(palette.foreground, on: background).color())
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3)
+        .background(background.color(), in: shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(isInUse ? 0.9 : 0.15), lineWidth: isInUse ? 2 : 1) }
+    }
+
     private func copy(_ text: String) {
         UIPasteboard.general.string = text
         copied += 1
@@ -294,8 +332,9 @@ private struct ColorCubeReadout: View {
 // MARK: - Turning
 
 private extension View {
-    /// A drag that starts on the cube turns it any way. Beside the cube only a sideways one does, and
-    /// the rest is left to the sheet. `action` gets how far the finger has gone, or how fast it left.
+    /// A drag that starts on the cube turns it any way, and so does any drag with a mouse. A finger
+    /// beside the cube turns it only sideways, and the rest is left to the sheet. `action` gets how far
+    /// the drag has gone, or how fast it was let go.
     func onCubeTurn(isEnabled: Bool, isOnCube: @escaping (CGPoint) -> Bool,
                     action: @escaping (UIGestureRecognizer.State, CGPoint) -> Void) -> some View {
         #if os(visionOS)
@@ -351,11 +390,22 @@ private struct ColorCubeTurn: UIGestureRecognizerRepresentable {
     let action: (UIGestureRecognizer.State, CGPoint) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let converter: CoordinateSpaceConverter
         var isOnCube: (CGPoint) -> Bool = { _ in false }
+        private var isPointer = false
+
+        init(converter: CoordinateSpaceConverter) { self.converter = converter }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            isPointer = touch.type == .indirectPointer
+            return true
+        }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
-            let velocity = pan.velocity(in: pan.view), moved = pan.translation(in: pan.view), at = pan.location(in: pan.view)
+            // A mouse scrolls the page with its wheel, so every drag of it is for the cube.
+            guard let pan = recognizer as? UIPanGestureRecognizer, !isPointer else { return true }
+            // `pan.view` is the whole page, so only the converter knows where on the card this is.
+            let velocity = pan.velocity(in: pan.view), moved = pan.translation(in: pan.view), at = converter.localLocation
             return abs(velocity.x) > abs(velocity.y) || isOnCube(CGPoint(x: at.x - moved.x, y: at.y - moved.y))
         }
 
@@ -365,7 +415,7 @@ private struct ColorCubeTurn: UIGestureRecognizerRepresentable {
         }
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(converter: converter) }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()

@@ -37,7 +37,6 @@ struct Scene {
     float4 terminalArt, roomArt;
     float3 wood, keyColor;
     float light;                     // 0 for a dark theme, 1 for a light one
-    float dim;                       // on every color but the chosen one
     float open;                      // the room goes dark behind the chart
 };
 
@@ -315,13 +314,20 @@ static float3 spill(float3 p, thread const Scene &s) {
     }
     c *= h.open;
     float glow = clamp((s.colors[h.index * 4 + 3] - 1.0) * 10.0, 0.0, 1.0);
-    c = mix(c * (1.0 - s.dim), a * (1.0 + 0.5 * rim) + 0.05 * rim, glow);
+    c = mix(c, a * (1.0 + 0.5 * rim) + 0.05 * rim, glow);
     // The key light itself, small and bright.
     float3 halfway = normalize(keyDir - rd);
     c += s.keyColor * pow(clamp(dot(n, halfway), 0.0, 1.0), 420.0) * 1.6 * h.open;
     float cosine = clamp(-dot(n, rd), 0.0, 1.0);
     float fresnel = 0.035 + 0.62 * pow(1.0 - cosine, 5.0);
-    return c + reflected(layer, reflect(rd, n), s) * fresnel * h.open * (1.0 - 0.6 * s.dim);
+    c += reflected(layer, reflect(rd, n), s) * fresnel * h.open;
+    // The chosen one is outlined, in whichever of black and white shows on it.
+    float3 in_ = h.extent - abs(h.local);
+    float second = in_.x + in_.y + in_.z - max(in_.x, max(in_.y, in_.z)) - min(in_.x, min(in_.y, in_.z));
+    // Wider on a face seen at a slant, so all four sides of it show.
+    float wide = mix(0.17, 0.085, clamp(-dot(h.n, rd), 0.0, 1.0));
+    float line = glow * (1.0 - smoothstep(wide, wide + 0.02, second));
+    return mix(c, dot(a, float3(0.2126, 0.7152, 0.0722)) > 0.3 ? float3(0.005) : float3(0.95), line);
 }
 
 static float3 panelColor(thread const Hit &h, float3 p, float3 rd, SwiftUI::Layer layer, thread const Scene &s) {
@@ -332,7 +338,7 @@ static float3 panelColor(thread const Hit &h, float3 p, float3 rd, SwiftUI::Laye
     float3 screen = terminal(layer, h.local, s);
     float3 c = mix(screen, bezel, smoothstep(-0.02, 0.02, edge));
     // The cube's light across the glass.
-    return (c + spill(p + float3(0.0, 0.0, -1.5), s) * 0.16 * (1.0 - s.dim)) * backdrop(s);
+    return (c + spill(p + float3(0.0, 0.0, -1.5), s) * 0.16) * backdrop(s);
 }
 
 static float3 shadeSolid(thread const Hit &h, float3 p, float3 rd, SwiftUI::Layer layer, thread const Scene &s) {
@@ -353,7 +359,7 @@ static float3 shadeSolid(thread const Hit &h, float3 p, float3 rd, SwiftUI::Laye
     float near = clamp(field(p + float3(0.0, 0.35, 0.0), s) / 0.9, 0.0, 1.0);
     float pool = exp(-dot((p.xz - float2(1.0, -1.0)) * float2(0.055, 0.085), (p.xz - float2(1.0, -1.0)) * float2(0.055, 0.085)));
     float3 c = wood * (s.keyColor * lit * mix(mix(0.03, 0.72, pool), mix(0.55, 0.95, pool), s.light) + mix(0.055, 0.42, s.light)) * mix(0.45, 1.0, near);
-    c += (wood * 1.6 + 0.02) * spill(p, s) * 0.85 * (1.0 - s.dim);
+    c += (wood * 1.6 + 0.02) * spill(p, s) * 0.85;
     c *= mix(1.0, 0.2, s.open);
 
     // Varnish: one mirrored ray, softer the higher the thing it shows.
@@ -374,7 +380,7 @@ static float3 shadeSolid(thread const Hit &h, float3 p, float3 rd, SwiftUI::Laye
 [[ stitchable ]] half4 colorCube(
     float2 position, SwiftUI::Layer layer,
     float2 size, float4 eyeFocal, float4 view, float2 centre,
-    float4 panel, float4 panelSize, float4 ramp, float4 bound,
+    float4 panel, float3 panelSize, float4 ramp, float4 bound,
     float4 terminalArt, float4 roomArt,
     half4 wood, half4 key,
     device const void *layerData, int layerCount,
@@ -394,7 +400,7 @@ static float3 shadeSolid(thread const Hit &h, float3 p, float3 rd, SwiftUI::Laye
     s.wood = toLinear(float3(wood.rgb));
     s.keyColor = float3(key.rgb);
     s.light = view.z;
-    s.dim = panelSize.z; s.open = panelSize.w;
+    s.open = panelSize.z;
 
     float cp = cos(view.x), sp = sin(view.x);
     float3 fw = float3(0.0, -sp, cp), up = float3(0.0, cp, sp);
