@@ -989,6 +989,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             // MARK: Terminal › Session (inline)
             row("restore-sessions", String(localized: "Restore Sessions on Launch"), in: .terminal, icon: "arrow.counterclockwise",
                 keywords: ["session restore", "startup"], suggested: true),
+            row("animate-returning-sessions", String(localized: "Animate Returning Sessions"), in: .terminal, icon: "moon.zzz",
+                keywords: ["session restore", "animation", "reconnect", "tmux", "rex", "rootplex", "herdr", "glass"]),
             row("persist-scrollback", String(localized: "Persist Scrollback History"), in: .terminal, icon: "clock.arrow.circlepath",
                 keywords: ["history", "scrollback", "logs"]),
 

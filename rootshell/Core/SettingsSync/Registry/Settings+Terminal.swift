@@ -188,6 +188,10 @@ nonisolated extension Settings {
             "sessionPersistenceEnabled", default: true, group: .sessionRestore,
             configKey: "session-persistence-enabled",
             title: String(localized: "Restore Sessions on Launch", comment: "Setting title"))
+        static let animation = SettingKey(
+            "sessionRestoreAnimation", default: true, group: .sessionRestore,
+            configKey: "session-restore-animation",
+            title: String(localized: "Animate Returning Sessions", comment: "Setting title"))
         static let scrollbackPersistence = SettingKey(
             "scrollbackPersistenceEnabled", default: true, group: .sessionRestore,
             configKey: "scrollback-persistence-enabled",
@@ -206,7 +210,7 @@ nonisolated extension Settings {
             title: String(localized: "Restoration Last Failure", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            sessionPersistence.erased, scrollbackPersistence.erased, localShellHistory.erased,
+            sessionPersistence.erased, animation.erased, scrollbackPersistence.erased, localShellHistory.erased,
             restorationInProgress.erased,
             restorationConsecutiveFailures.erased, restorationLastFailureTimestamp.erased,
         ]

@@ -941,7 +941,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         cursorTransition.show(configuration.makeContentView(), in: self, duration: effect.trailDuration)
     }
 
-    private func cursorCell(of pane: Ghostty.TerminalView) -> CGRect? {
+    func cursorCell(of pane: Ghostty.TerminalView) -> CGRect? {
         guard pane.isTabVisible, pane.markedTextString == nil, let surface = pane.surface,
               let metrics = pane.surfaceSize else { return nil }
         let inScrollback = pane.scrollbar.map { $0.offset + $0.len < $0.total } ?? false

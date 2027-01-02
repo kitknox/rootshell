@@ -1064,6 +1064,8 @@ final class TabModel: Identifiable {
 @Observable
 final class TabsModel {
     @ObservationIgnored weak var tabCloseEffectStage: TabCloseEffectStage?
+    /// The session restore animation is on screen and stands in for a spinner.
+    var showsRestoreAnimation = false
     @ObservationIgnored private(set) var selectionRevision: UInt64 = 0
     /// Local pane choices only. A server replacing the focused leaf as
     /// part of a move must not cancel following that move.
