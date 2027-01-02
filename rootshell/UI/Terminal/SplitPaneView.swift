@@ -291,8 +291,9 @@ extension SplitPaneView {
 
     /// The part of the tab at `location`, whichever pane is there.
     func swipeArea(at location: (UIView) -> CGPoint) -> TerminalSwipeArea {
-        guard let host = enclosingSplitHost else { return TerminalSwipeArea(at: location(self), in: bounds) }
-        return TerminalSwipeArea(at: location(host), in: host.decoratedBounds)
+        let grid = SwipeGestureManager.shared.grid
+        guard let host = enclosingSplitHost else { return TerminalSwipeArea(at: location(self), in: bounds, grid: grid) }
+        return TerminalSwipeArea(at: location(host), in: host.decoratedBounds, grid: grid)
     }
 
     /// The area where `pan` started, matching the terminal's area-specific swipes.
@@ -303,28 +304,12 @@ extension SplitPaneView {
         }
     }
 
-    /// Briefly tints the area a swipe started in, if that is turned on.
-    func showSwipeArea(_ area: TerminalSwipeArea?) {
-        let manager = SwipeGestureManager.shared
-        guard let area, manager.separateAreasEnabled, manager.showsAreas,
+    /// Shows the swipe areas, if that is turned on: until `pan` ends, or briefly without one.
+    func showSwipeArea(_ area: TerminalSwipeArea?, during pan: UIPanGestureRecognizer? = nil) {
+        guard let area, !area.grid.areas.isEmpty, SwipeGestureManager.shared.showsAreas,
               let host = enclosingSplitHost, let window = host.window else { return }
-        let frame = area.frame(in: host.decoratedBounds, separateSides: manager.separateSidesEnabled)
-        // On the window, so it stays put while the tab slides or its zoom changes.
-        let tint = UIView(frame: host.convert(frame, to: window))
-        tint.isUserInteractionEnabled = false
-        tint.accessibilityElementsHidden = true
-        tint.backgroundColor = host.resolvedBorderColor().withAlphaComponent(0.14)
-        tint.alpha = 0
-        window.addSubview(tint)
-        UIView.animate(withDuration: 0.1, delay: 0, options: .allowUserInteraction) {
-            tint.alpha = 1
-        } completion: { _ in
-            UIView.animate(withDuration: 0.3, delay: 0.35, options: .allowUserInteraction) {
-                tint.alpha = 0
-            } completion: { _ in
-                tint.removeFromSuperview()
-            }
-        }
+        SwipeAreasOverlay.show(area, in: host.convert(host.decoratedBounds, to: window), of: window,
+                               color: host.resolvedBorderColor(), during: pan)
     }
 
     /// Ask the owning MainView to begin an app-tab swipe. Returns whether it

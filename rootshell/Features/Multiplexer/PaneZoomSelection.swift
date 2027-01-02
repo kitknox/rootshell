@@ -86,30 +86,44 @@ enum PaneSwipeMotion {
     }
 }
 
-/// The quarter of the tab a swipe starts in. While only top and bottom are
-/// separate, the left quarter stands for its whole half.
-enum TerminalSwipeArea: CaseIterable {
-    case topLeft, topRight, bottomLeft, bottomRight
+/// An even division of the tab, so swipes can act by where they start.
+struct TerminalSwipeGrid: Hashable, Codable {
+    static let limits = 1...4
 
-    init(at point: CGPoint, in bounds: CGRect) {
-        let isLeft = point.x < bounds.midX
-        self = point.y < bounds.midY ? (isLeft ? .topLeft : .topRight) : (isLeft ? .bottomLeft : .bottomRight)
-    }
+    var rows = 1
+    var columns = 1
 
-    /// The left quarter of the same half.
-    var half: Self {
-        switch self {
-        case .topLeft, .topRight: .topLeft
-        case .bottomLeft, .bottomRight: .bottomLeft
+    /// Row by row from the top left. Empty while the tab is undivided.
+    var areas: [TerminalSwipeArea] {
+        guard rows * columns > 1 else { return [] }
+        return (0..<rows).flatMap { row in
+            (0..<columns).map { TerminalSwipeArea(grid: self, row: row, column: $0) }
         }
     }
+}
 
-    func frame(in bounds: CGRect, separateSides: Bool) -> CGRect {
-        let (top, bottom) = bounds.divided(atDistance: bounds.height / 2, from: .minYEdge)
-        let row = half == .topLeft ? top : bottom
-        guard separateSides else { return row }
-        let (left, right) = row.divided(atDistance: row.width / 2, from: .minXEdge)
-        return self == half ? left : right
+/// One cell of a swipe grid.
+struct TerminalSwipeArea: Hashable, Codable {
+    let grid: TerminalSwipeGrid
+    let row: Int
+    let column: Int
+
+    func frame(in bounds: CGRect) -> CGRect {
+        let width = bounds.width / CGFloat(grid.columns), height = bounds.height / CGFloat(grid.rows)
+        return CGRect(x: bounds.minX + CGFloat(column) * width, y: bounds.minY + CGFloat(row) * height,
+                      width: width, height: height)
+    }
+}
+
+extension TerminalSwipeArea {
+    /// The area at `point`, or the nearest one if it is outside `bounds`.
+    init(at point: CGPoint, in bounds: CGRect, grid: TerminalSwipeGrid) {
+        func index(_ offset: CGFloat, _ length: CGFloat, _ count: Int) -> Int {
+            guard length > 0 else { return 0 }
+            return Int(min(max(offset / length * CGFloat(count), 0), CGFloat(count - 1)))
+        }
+        self.init(grid: grid, row: index(point.y - bounds.minY, bounds.height, grid.rows),
+                  column: index(point.x - bounds.minX, bounds.width, grid.columns))
     }
 }
 

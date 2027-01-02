@@ -869,7 +869,6 @@ extension KVMPaneView: UIGestureRecognizerDelegate {
         }
         activeAppTabSwipeDirection = direction
         activeAppTabSwipeAccepted = true
-        showSwipeArea(area)
         return true
     }
 
@@ -899,7 +898,11 @@ extension KVMPaneView: UIGestureRecognizerDelegate {
             if !activeAppTabSwipeAccepted {
                 activeAppTabSwipeAccepted = requestAppTabSwipeBegin(direction: direction, velocityX: velocityX)
             }
-            if !activeAppTabSwipeAccepted { activeAppTabSwipeDirection = nil }
+            guard activeAppTabSwipeAccepted else {
+                activeAppTabSwipeDirection = nil
+                return
+            }
+            showSwipeArea(swipeStartArea(of: gesture), during: gesture)
         case .changed:
             guard activeAppTabSwipeAccepted else { return }
             postAppTabSwipeNotification(.appTabSwipeChanged, direction: direction, translationX: translationX, velocityX: velocityX)

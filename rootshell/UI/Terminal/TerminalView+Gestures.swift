@@ -680,6 +680,7 @@ extension Ghostty.TerminalView {
                 activeAppTabSwipeDirection = nil
                 return
             }
+            showSwipeArea(swipeStartAreas[ObjectIdentifier(gesture)], during: gesture)
         case .changed:
             guard activeAppTabSwipeAccepted else { return }
             postAppTabSwipeNotification(.appTabSwipeChanged, direction: direction, translationX: normalizedTranslation, velocityX: velocityX, preset: preset)
@@ -3899,6 +3900,8 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
         if gestureRecognizer === navigation.left || gestureRecognizer === navigation.right {
             let direction: SwipeDirection = gestureRecognizer === navigation.left ? .left : .right
             let binding = SwipeGestureManager.shared.binding(for: direction, area: swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
+            // Still show where a swipe without an action landed.
+            if binding.isDisabled { showSwipeArea(swipeStartAreas[ObjectIdentifier(gestureRecognizer)]) }
             #if !targetEnvironment(macCatalyst)
             // The cursor's two-finger swipes run every binding, tab switching included.
             if let cursor = trackpadCursor, cursor.isShowing {
@@ -3935,7 +3938,6 @@ extension Ghostty.TerminalView: UIGestureRecognizerDelegate {
             }
             activeAppTabSwipeDirection = direction
             activeAppTabSwipeAccepted = true
-            showSwipeArea(swipeStartAreas[ObjectIdentifier(gestureRecognizer)])
             return true
         }
 
