@@ -3,12 +3,12 @@
 //  rootshell
 //
 
+import SwiftUI
 import UIKit
 
-/// Outlines the swipe areas and names the action of the one a swipe started in.
-/// That area fills as the finger nears the point where letting go commits, then
-/// its name inverts. It is on the window, so it stays put while the tab slides
-/// or its zoom changes.
+/// Lights up the area a swipe started in and names its action, for as long as the
+/// swipe lasts. It is on the window, so it stays put while the tab slides or its
+/// zoom changes.
 final class SwipeAreasOverlay: UIView {
     /// How far a translation and velocity are toward committing, where 1 commits
     /// at rest, and whether letting go now would commit.
@@ -16,39 +16,35 @@ final class SwipeAreasOverlay: UIView {
 
     private static weak var current: SwipeAreasOverlay?
 
-    private let color: UIColor
-    private let tile = UIView()
-    private let pill = UIView()
-    private let label = UILabel()
+    private let progress = SwipeProgress()
+    private let host: UIHostingController<SwipeAreasView>
     private weak var pan: UIPanGestureRecognizer?
     private var motion: Motion?
-    private var isArmed = false
 
     /// Follows `pan` until it ends.
     static func follow(
         _ pan: UIPanGestureRecognizer, motion: @escaping Motion,
-        from start: TerminalSwipeArea, action: String, in frame: CGRect, of window: UIWindow, color: UIColor
+        from start: TerminalSwipeArea, direction: SwipeDirection, action: String, in frame: CGRect, of window: UIWindow
     ) {
-        let overlay = present(start, action: action, in: frame, of: window, color: color)
+        let overlay = present(start, direction: direction, action: action, in: frame, of: window)
         overlay.pan = pan
         overlay.motion = motion
         pan.addTarget(overlay, action: #selector(panChanged(_:)))
-        overlay.update(toward: 0)
     }
 
     /// For a swipe that is already over.
     static func flash(
-        _ start: TerminalSwipeArea, action: String, triggered: Bool,
-        in frame: CGRect, of window: UIWindow, color: UIColor
+        _ start: TerminalSwipeArea, direction: SwipeDirection, action: String, triggered: Bool,
+        in frame: CGRect, of window: UIWindow
     ) {
-        present(start, action: action, in: frame, of: window, color: color).finish(triggered: triggered)
+        present(start, direction: direction, action: action, in: frame, of: window).finish(triggered: triggered)
     }
 
     private static func present(
-        _ start: TerminalSwipeArea, action: String, in frame: CGRect, of window: UIWindow, color: UIColor
+        _ start: TerminalSwipeArea, direction: SwipeDirection, action: String, in frame: CGRect, of window: UIWindow
     ) -> SwipeAreasOverlay {
         current?.removeFromSuperview()
-        let overlay = SwipeAreasOverlay(start, action: action, frame: frame, color: color)
+        let overlay = SwipeAreasOverlay(start, direction: direction, action: action, frame: frame)
         window.addSubview(overlay)
         current = overlay
         overlay.alpha = 0
@@ -56,42 +52,16 @@ final class SwipeAreasOverlay: UIView {
         return overlay
     }
 
-    private init(_ start: TerminalSwipeArea, action: String, frame: CGRect, color: UIColor) {
-        self.color = color
+    private init(_ start: TerminalSwipeArea, direction: SwipeDirection, action: String, frame: CGRect) {
+        host = UIHostingController(rootView: SwipeAreasView(
+            start: start, direction: direction, action: action, progress: progress))
         super.init(frame: frame)
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
-        for area in start.grid.areas {
-            let view = area == start ? tile : UIView()
-            view.frame = area.frame(in: bounds).insetBy(dx: 2, dy: 2)
-            view.layer.cornerRadius = 8
-            view.layer.borderWidth = 1
-            view.layer.borderColor = color.withAlphaComponent(0.35).cgColor
-            addSubview(view)
-        }
-        tile.backgroundColor = color.withAlphaComponent(0.15)
-
-        label.text = action
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.6
-        pill.layer.cornerRadius = 8
-        pill.addSubview(label)
-        tile.addSubview(pill)
-        pill.translatesAutoresizingMaskIntoConstraints = false
-        label.translatesAutoresizingMaskIntoConstraints = false
-        // At the top of the tile, clear of most fingers and the pane map.
-        NSLayoutConstraint.activate([
-            pill.topAnchor.constraint(equalTo: tile.topAnchor, constant: 8),
-            pill.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-            pill.widthAnchor.constraint(lessThanOrEqualTo: tile.widthAnchor, constant: -8),
-            label.topAnchor.constraint(equalTo: pill.topAnchor, constant: 5),
-            label.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -5),
-            label.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
-        ])
-        setArmed(false)
-        layoutIfNeeded()
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        host.view.frame = bounds
+        addSubview(host.view)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -100,42 +70,24 @@ final class SwipeAreasOverlay: UIView {
         guard let motion else { return }
         let state = motion(pan.translation(in: window).x, pan.velocity(in: window).x)
         switch pan.state {
-        case .began, .changed: update(toward: state.toward)
+        case .began, .changed: progress.level = state.toward
         case .ended: finish(triggered: state.commits)
         default: finish(triggered: false)
         }
-    }
-
-    private func update(toward: CGFloat) {
-        let toward = min(max(toward, 0), 1)
-        pill.alpha = 0.5 + 0.5 * toward
-        tile.backgroundColor = color.withAlphaComponent(0.05 + 0.15 * toward)
-        guard isArmed != (toward == 1) else { return }
-        UIView.animate(withDuration: 0.12, delay: 0, options: .allowUserInteraction) {
-            self.setArmed(toward == 1)
-        }
-    }
-
-    private func setArmed(_ armed: Bool) {
-        isArmed = armed
-        pill.backgroundColor = armed ? .white : .black.withAlphaComponent(0.65)
-        pill.transform = armed ? CGAffineTransform(scaleX: 1.1, y: 1.1) : .identity
-        label.textColor = armed ? .black : .white
     }
 
     /// A triggered action flashes its area; anything else just leaves.
     private func finish(triggered: Bool) {
         pan?.removeTarget(self, action: nil)
         motion = nil
+        progress.isNamed = triggered || pan == nil
         if triggered {
-            pill.alpha = 1
-            setArmed(true)
-            tile.backgroundColor = color.withAlphaComponent(0.5)
-            UIView.animate(withDuration: 0.35, delay: 0, options: .allowUserInteraction) {
-                self.tile.backgroundColor = self.color.withAlphaComponent(0.15)
+            progress.level = max(progress.level, 1)
+            progress.isFlashing = true
+            // Later, or the flash would never be drawn.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [progress] in
+                withAnimation(.easeOut(duration: 0.4)) { progress.isFlashing = false }
             }
-        } else {
-            setArmed(false)
         }
         // A swipe that was never followed has not been read yet.
         let delay = triggered || pan == nil ? 0.5 : 0
@@ -149,6 +101,95 @@ final class SwipeAreasOverlay: UIView {
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil { pan?.removeTarget(self, action: nil) }
+    }
+}
+
+@MainActor
+@Observable
+private final class SwipeProgress {
+    /// 0 where the swipe starts, 1 where letting go commits, and more past that.
+    /// It falls again as the swipe goes back.
+    var level: CGFloat = 0
+    /// Just committed.
+    var isFlashing = false
+    /// Reads clearly at any level.
+    var isNamed = false
+}
+
+/// The area and its action start out of focus and sharpen with the swipe, while color
+/// sweeps across. Both are crisp from the point where letting go commits. There is no
+/// outline, which would read as pane focus.
+private struct SwipeAreasView: View {
+    let start: TerminalSwipeArea
+    let direction: SwipeDirection
+    let action: String
+    let progress: SwipeProgress
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var manager: SwipeGestureManager { .shared }
+
+    private var along: CGFloat { min(max(progress.level, 0), 1) }
+    private var past: CGFloat { min(max(progress.level - 1, 0), 1) }
+    private var commits: Bool { progress.level >= 1 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+            if manager.showsAllAreas {
+                ForEach(start.grid.areas.filter { $0 != start }, id: \.self) { area in
+                    let blur = blur(of: area, in: bounds)
+                    place(area, in: bounds) {
+                        manager.color(for: area).opacity(0.1).padding(blur).blur(radius: blur)
+                    }
+                }
+            }
+            place(start, in: bounds) {
+                box(blur: commits ? 0 : blur(of: start, in: bounds) * (1 - 0.7 * along))
+                    .overlay(alignment: .top) { name.padding(.top, 12) }
+                    .scaleEffect(commits || reduceMotion ? 1 : 0.96)
+                    .animation(.spring(duration: 0.25, bounce: reduceMotion ? 0 : 0.5), value: commits)
+            }
+        }
+        // The same sides as on screen, in every language.
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func place(_ area: TerminalSwipeArea, in bounds: CGRect, @ViewBuilder content: () -> some View) -> some View {
+        let frame = area.frame(in: bounds)
+        return content()
+            .frame(width: frame.width, height: frame.height)
+            .position(x: frame.midX, y: frame.midY)
+    }
+
+    private func blur(of area: TerminalSwipeArea, in bounds: CGRect) -> CGFloat {
+        let size = area.frame(in: bounds).size
+        return min(size.width, size.height) * 0.1
+    }
+
+    private func box(blur: CGFloat) -> some View {
+        let color = manager.color(for: start)
+        return ZStack {
+            color.opacity(0.12)
+            color.opacity(progress.isFlashing ? 0.5 : 0.2 + 0.12 * past)
+                .scaleEffect(x: along, anchor: direction == .left ? .trailing : .leading)
+        }
+        .clipShape(.rect(cornerRadius: 10))
+        .padding(max(blur, 3))
+        .blur(radius: blur)
+    }
+
+    private var name: some View {
+        Text(verbatim: (direction == .left ? "\u{2190} " : "\u{2192} ") + action)
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(commits ? .black : .white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(commits ? .white : .black.opacity(0.65), in: .rect(cornerRadius: 8))
+            .blur(radius: progress.isNamed ? 0 : 3 * (1 - along))
+            .opacity(progress.isNamed ? 1 : 0.6 + 0.4 * along)
+            .padding(.horizontal, 4)
     }
 }
 

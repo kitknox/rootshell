@@ -48,4 +48,18 @@ final class TerminalSwipeAreaTests: XCTestCase {
         XCTAssertTrue(AppTabSwipeMotion.commits(distance: 10, velocity: 901, width: 400))
         XCTAssertFalse(AppTabSwipeMotion.commits(distance: 10, velocity: -2000, width: 400))
     }
+
+    func testAreasBesideEachOtherHaveDifferentHues() {
+        for rows in TerminalSwipeGrid.limits {
+            for columns in TerminalSwipeGrid.limits {
+                let areas = TerminalSwipeGrid(rows: rows, columns: columns).areas
+                for a in areas {
+                    for b in areas where abs(a.row - b.row) + abs(a.column - b.column) == 1 {
+                        let apart = abs(a.hue - b.hue)
+                        XCTAssertGreaterThan(min(apart, 1 - apart), 0.1)
+                    }
+                }
+            }
+        }
+    }
 }

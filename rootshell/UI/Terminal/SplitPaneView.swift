@@ -308,8 +308,8 @@ extension SplitPaneView {
     /// turned on. `triggered` is false when it had nothing to do.
     func flashSwipeArea(_ area: TerminalSwipeArea?, direction: SwipeDirection, triggered: Bool) {
         guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
-        SwipeAreasOverlay.flash(area, action: place.action, triggered: triggered,
-                                in: place.frame, of: place.window, color: place.color)
+        SwipeAreasOverlay.flash(area, direction: direction, action: place.action, triggered: triggered,
+                                in: place.frame, of: place.window)
     }
 
     /// The same while `pan` moves, filling in as it nears the point that commits. The
@@ -322,19 +322,19 @@ extension SplitPaneView {
         }
         SwipeCommitHaptic.follow(pan, motion: motion)
         guard let area, let place = swipeAreaPlace(area, direction: direction) else { return }
-        SwipeAreasOverlay.follow(pan, motion: motion, from: area, action: place.action, in: place.frame, of: place.window, color: place.color)
+        SwipeAreasOverlay.follow(pan, motion: motion, from: area, direction: direction, action: place.action,
+                                 in: place.frame, of: place.window)
     }
 
     private func swipeAreaPlace(
         _ area: TerminalSwipeArea, direction: SwipeDirection
-    ) -> (action: String, frame: CGRect, window: UIWindow, color: UIColor)? {
+    ) -> (action: String, frame: CGRect, window: UIWindow)? {
         guard !area.grid.areas.isEmpty, SwipeGestureManager.shared.showsAreas,
               let host = enclosingSplitHost, let window = host.window else { return nil }
         let binding = SwipeGestureManager.shared.binding(for: direction, area: area)
         // What happens now: a pane swipe can switch tabs instead.
         let action = interactivePreset(for: binding)?.displayName ?? binding.displaySummary
-        return ((direction == .left ? "\u{2190} " : "\u{2192} ") + action,
-                host.convert(host.decoratedBounds, to: window), window, host.resolvedBorderColor())
+        return (action, host.convert(host.decoratedBounds, to: window), window)
     }
 
     /// Where a swipe stands by the rule that decides it: the tab slide's, or the pane

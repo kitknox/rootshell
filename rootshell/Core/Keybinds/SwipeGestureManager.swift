@@ -40,20 +40,27 @@ final class SwipeGestureManager {
             for area in grid.areas where areaBindings[area] == nil {
                 let frame = area.frame(in: unit)
                 let old = TerminalSwipeArea(at: CGPoint(x: frame.midX, y: frame.midY), in: unit, grid: oldValue)
-                areaBindings[area] = areaBindings[old] ?? AreaBindings(left: leftBinding, right: rightBinding)
+                areaBindings[area] = AreaBindings(left: binding(for: .left, area: old),
+                                                  right: binding(for: .right, area: old))
             }
             isBatching = false
             save()
         }
     }
-    /// Outlines the areas during a swipe and fills the one it started in.
+    /// Lights up the area a swipe started in and names its action.
     var showsAreas = false {
+        didSet { if !isBatching { save() } }
+    }
+    /// Shows the other areas faintly too.
+    var showsAllAreas = false {
         didSet { if !isBatching { save() } }
     }
 
     struct AreaBindings: Codable, Equatable {
         var left = SwipeGestureManager.defaultLeftBinding
         var right = SwipeGestureManager.defaultRightBinding
+        /// Hex. Nil is the area's own hue.
+        var color: String?
     }
 
     /// Every division used so far, so going back to one restores it.
@@ -76,7 +83,7 @@ final class SwipeGestureManager {
     }
 
     var isCustomized: Bool {
-        grid != TerminalSwipeGrid() || showsAreas
+        grid != TerminalSwipeGrid() || showsAreas || showsAllAreas
             || leftBinding != Self.defaultLeftBinding || rightBinding != Self.defaultRightBinding
             || areaBindings.values.contains { $0 != AreaBindings() }
     }
@@ -158,6 +165,15 @@ final class SwipeGestureManager {
         }
     }
 
+    func color(for area: TerminalSwipeArea) -> Color {
+        areaBindings[area]?.color.flatMap { Color(hex: $0) }
+            ?? Color(hue: area.hue, saturation: 0.75, brightness: 1)
+    }
+
+    func setColor(_ color: Color, for area: TerminalSwipeArea) {
+        areaBindings[area, default: AreaBindings()].color = color.hexString
+    }
+
     /// Set both bindings in one operation. Saves and posts the change
     /// notification once instead of twice — important so the gesture
     /// recognizer doesn't rebuild itself in the middle of the update.
@@ -198,6 +214,7 @@ final class SwipeGestureManager {
         var grid: TerminalSwipeGrid?
         var areas: [StoredArea]?
         var showsAreas: Bool?
+        var showsAllAreas: Bool?
     }
 
     private struct StoredArea: Codable {
@@ -213,6 +230,7 @@ final class SwipeGestureManager {
         grid.rows = min(max(grid.rows, limits.lowerBound), limits.upperBound)
         grid.columns = min(max(grid.columns, limits.lowerBound), limits.upperBound)
         showsAreas = stored?.showsAreas ?? false
+        showsAllAreas = stored?.showsAllAreas ?? false
         if let areas = stored?.areas {
             areaBindings = Dictionary(areas.map { ($0.area, $0.bindings) }, uniquingKeysWith: { $1 })
         } else if let stored, stored.separateAreasEnabled != nil {
@@ -245,7 +263,7 @@ final class SwipeGestureManager {
             separateAreasEnabled: grid.rows > 1,
             topLeft: top?.left, topRight: top?.right, bottomLeft: bottom?.left, bottomRight: bottom?.right,
             grid: grid, areas: areaBindings.map { StoredArea(area: $0.key, bindings: $0.value) },
-            showsAreas: showsAreas)
+            showsAreas: showsAreas, showsAllAreas: showsAllAreas)
         do {
             let data = try JSONEncoder().encode(stored)
             SettingsStore.shared.set(Settings.Gestures.swipeBindings, data)

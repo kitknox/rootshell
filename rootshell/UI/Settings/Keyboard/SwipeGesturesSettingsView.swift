@@ -107,11 +107,15 @@ struct SwipeGesturesSettingsView: View {
                     areaGrid
                     Toggle("Show Areas While Swiping", isOn: $manager.showsAreas)
                         .themedRow()
+                    if manager.showsAreas {
+                        Toggle("Show All Areas", isOn: $manager.showsAllAreas)
+                            .themedRow()
+                    }
                 }
             } header: {
                 Text("Swipe Areas")
             } footer: {
-                Text("Divides the tab evenly, whichever panes are in it. Swipes act by the area they start in. Trackpad swipes always use the shared actions.")
+                Text("Divides the tab evenly, whichever panes are in it. Swipes act by the area they start in. Tap an action to change it or the area’s color. Trackpad swipes always use the shared actions.")
             }
             captureModeNoteSection
             if manager.isCustomized {
@@ -133,7 +137,11 @@ struct SwipeGesturesSettingsView: View {
             SwipeBindingPickerView(
                 direction: swipe.direction,
                 current: manager.binding(for: swipe.direction, area: swipe.area),
-                onSelect: { manager.setBinding($0, for: swipe.direction, area: swipe.area) }
+                onSelect: { manager.setBinding($0, for: swipe.direction, area: swipe.area) },
+                areaColor: Binding(
+                    get: { manager.color(for: swipe.area) },
+                    set: { manager.setColor($0, for: swipe.area) }
+                )
             )
             .settingsCloseItem()
         }
@@ -174,13 +182,15 @@ struct SwipeGesturesSettingsView: View {
     }
 
     private func areaCell(_ area: TerminalSwipeArea) -> some View {
-        VStack(spacing: 0) {
+        let color = manager.color(for: area)
+        return VStack(spacing: 0) {
             areaButton(.left, area: area)
             Divider()
             areaButton(.right, area: area)
         }
+        .background(color.opacity(0.2), in: .rect(cornerRadius: 8))
         .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary.opacity(0.5))
+            RoundedRectangle(cornerRadius: 8).strokeBorder(color.opacity(0.6))
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Row \(area.row + 1), Column \(area.column + 1)"))
@@ -375,6 +385,8 @@ private struct SwipeBindingPickerView: View {
     let direction: SwipeDirection
     let current: SwipeGestureBinding
     let onSelect: (SwipeGestureBinding) -> Void
+    /// The color of the area the swipe starts in, if it is for one.
+    var areaColor: Binding<Color>?
 
     @State private var toolbarManager = KeyboardToolbarManager.shared
 
@@ -386,6 +398,12 @@ private struct SwipeBindingPickerView: View {
 
     var body: some View {
         List {
+            if let areaColor {
+                Section {
+                    ColorPicker("Area Color", selection: areaColor, supportsOpacity: false)
+                        .themedRow()
+                }
+            }
             appPresetsSection
             panePresetsSection
             tmuxPresetsSection

@@ -125,6 +125,11 @@ struct TerminalSwipeArea: Hashable, Codable {
         return CGRect(x: bounds.minX + CGFloat(column) * width, y: bounds.minY + CGFloat(row) * height,
                       width: width, height: height)
     }
+
+    /// The hue it has until a color is picked, well apart from the areas beside it.
+    var hue: CGFloat {
+        (0.08 + CGFloat(row * grid.columns + column) * 0.618).truncatingRemainder(dividingBy: 1)
+    }
 }
 
 extension TerminalSwipeArea {

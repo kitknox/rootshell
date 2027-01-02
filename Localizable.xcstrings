@@ -126735,6 +126735,9 @@
         }
       }
     },
+    "Area Color" : {
+
+    },
     "Arrow Down" : {
       "comment" : "Mod-tap key action: arrow down",
       "localizations" : {
@@ -339118,7 +339121,7 @@
         }
       }
     },
-    "Divides the tab evenly, whichever panes are in it. Swipes act by the area they start in. Trackpad swipes always use the shared actions." : {
+    "Divides the tab evenly, whichever panes are in it. Swipes act by the area they start in. Tap an action to change it or the area’s color. Trackpad swipes always use the shared actions." : {
 
     },
     "DNS (SSHFP)" : {
@@ -925764,6 +925767,9 @@
           }
         }
       }
+    },
+    "Show All Areas" : {
+
     },
     "Show Areas While Swiping" : {
 
